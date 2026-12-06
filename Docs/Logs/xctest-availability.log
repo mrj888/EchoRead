@@ -1,0 +1,5 @@
+/Users/lizzo/Developer/EchoRead/Tests/CoreTests.swift:1:8: error: no such module 'XCTest'
+ 1 | import XCTest
+   |        `- error: no such module 'XCTest'
+ 2 | import PDFKit
+ 3 | @testable import EchoReadCore

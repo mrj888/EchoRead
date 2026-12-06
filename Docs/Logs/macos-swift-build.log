@@ -1,0 +1,158 @@
+warning: 'zipfoundation': /Users/lizzo/Developer/EchoRead/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for debugging...
+[Pre-planning 1 / 241]
+[Planning deferred tasks]
+[22 / 38] EchoReadKit
+[27 / 43] EchoReadKit
+error: SwiftCompile normal arm64 /Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift failed with a nonzero exit code. Command line:     cd /Users/lizzo/Developer
+    builtin-SwiftPerFileCompile BookRecord.swift
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:4:27: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 2 | import Foundation
+ 3 | import SwiftData
+ 4 | @Model public final class BookRecord {
+   |                           `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 5 |     public var id: UUID = UUID()
+ 6 |     public var title: String = ""
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:5:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 3 | import SwiftData
+ 4 | @Model public final class BookRecord {
+ 5 |     public var id: UUID = UUID()
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 6 |     public var title: String = ""
+ 7 |     public var author: String = ""
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:6:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 4 | @Model public final class BookRecord {
+ 5 |     public var id: UUID = UUID()
+ 6 |     public var title: String = ""
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 7 |     public var author: String = ""
+ 8 |     public var format: String = "epub"
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:7:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 5 |     public var id: UUID = UUID()
+ 6 |     public var title: String = ""
+ 7 |     public var author: String = ""
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 8 |     public var format: String = "epub"
+ 9 |     public var contentHash: String = ""
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:8:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 6 |     public var title: String = ""
+ 7 |     public var author: String = ""
+ 8 |     public var format: String = "epub"
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 9 |     public var contentHash: String = ""
+10 |     public var relativeFilePath: String = ""
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:9:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 7 |     public var author: String = ""
+ 8 |     public var format: String = "epub"
+ 9 |     public var contentHash: String = ""
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+10 |     public var relativeFilePath: String = ""
+11 |     public var addedAt: Date = Date()
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:10:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 8 |     public var format: String = "epub"
+ 9 |     public var contentHash: String = ""
+10 |     public var relativeFilePath: String = ""
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+11 |     public var addedAt: Date = Date()
+12 |     public init(title: String, author: String, format: BookFormat, contentHash: String, relativeFilePath: String) {
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:11:16: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 9 |     public var contentHash: String = ""
+10 |     public var relativeFilePath: String = ""
+11 |     public var addedAt: Date = Date()
+   |                `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+12 |     public init(title: String, author: String, format: BookFormat, contentHash: String, relativeFilePath: String) {
+13 |         self.title = title; self.author = author; self.format = format.rawValue
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:12:12: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+10 |     public var relativeFilePath: String = ""
+11 |     public var addedAt: Date = Date()
+12 |     public init(title: String, author: String, format: BookFormat, contentHash: String, relativeFilePath: String) {
+   |            `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+13 |         self.title = title; self.author = author; self.format = format.rawValue
+14 |         self.contentHash = contentHash; self.relativeFilePath = relativeFilePath
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+
+/Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift:4:27: error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 2 | import Foundation
+ 3 | import SwiftData
+ 4 | @Model public final class BookRecord {
+   |                           `- error: external macro implementation type 'SwiftDataMacros.PersistentModelMacro' could not be found for macro 'Model()'; plugin for module 'SwiftDataMacros' not found
+ 5 |     public var id: UUID = UUID()
+ 6 |     public var title: String = ""
+
+SwiftData.Model:3:373: note: 'Model()' declared here
+1 | @available(swift 5.9)
+2 | @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
+3 | @attached(member, conformances: Observable, PersistentModel, Sendable, names: named(_$backingData), named(persistentBackingData), named(schemaMetadata), named(init), named(_$observationRegistrar), named(_SwiftDataNoType), named(access), named(withMutation)) @attached(memberAttribute) @attached(extension, conformances: Observable, PersistentModel, Sendable) public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "PersistentModelMacro")
+  |                                                                                                                                                                                                                                                                                                                                                                                     `- note: 'Model()' declared here
+Failed frontend command:
+/Library/Developer/CommandLineTools/usr/bin/swift-frontend -frontend -c /Users/lizzo/Developer/EchoRead/Sources/Library/LibraryView.swift -primary-file /Users/lizzo/Developer/EchoRead/Sources/Persistence/BookRecord.swift /Users/lizzo/Developer/EchoRead/Sources/Platform/DocumentViews.swift /Users/lizzo/Developer/EchoRead/Sources/Platform/Exports.swift -emit-dependencies-path /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/BookRecord.d -emit-const-values-path /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/BookRecord.swiftconstvalues -emit-reference-dependencies-path /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/BookRecord.swiftdeps -serialize-diagnostics-path /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/BookRecord.dia -target arm64-apple-macos14.0 -disable-cross-import-overlay-search -swift-module-cross-import SwiftData /Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk/System/Library/Frameworks/SwiftData.framework/Modules/SwiftData.swiftcrossimport/CoreData.swiftoverlay -swift-module-cross-import SwiftData /Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk/System/Library/Frameworks/SwiftData.framework/Modules/SwiftData.swiftcrossimport/SwiftUI.swiftoverlay -swift-module-cross-import WebKit /Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk/System/Cryptexes/OS/System/Library/Frameworks/WebKit.framework/Modules/WebKit.swiftcrossimport/SwiftUI.swiftoverlay -swift-module-cross-import WebKit /Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk/System/Library/Frameworks/WebKit.framework/Modules/WebKit.swiftcrossimport/SwiftUI.swiftoverlay -load-resolved-plugin /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/libObservationMacros.dylib\#\#ObservationMacros -load-resolved-plugin /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/libSwiftMacros.dylib\#\#SwiftMacros -disable-implicit-swift-modules -Xcc -fno-implicit-modules -Xcc -fno-implicit-module-maps -explicit-swift-module-map-file /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/EchoReadKit-dependencies-1.json -Xllvm -aarch64-use-tbi -enable-objc-interop -stack-check -sdk /Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk -I /Users/lizzo/Developer/EchoRead/.build/out/Products/Debug -Isystem /Library/Developer/CommandLineTools/Developer/usr/lib -F /Users/lizzo/Developer/EchoRead/.build/out/Products/Debug/PackageFrameworks -F /Users/lizzo/Developer/EchoRead/.build/out/Products/Debug -F /Library/Developer/CommandLineTools/Library/Developer/Frameworks -F /Library/Developer/CommandLineTools/Developer/Library/Frameworks -module-cache-path /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules -no-color-diagnostics -Xcc -fno-color-diagnostics -enable-testing -g -debug-info-format\=dwarf -dwarf-version\=4 -swift-version 5 -Onone -D SWIFT_PACKAGE -D DEBUG -D SWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE -D Xcode -serialize-debugging-options -enable-experimental-feature DebugDescriptionMacro -empty-abi-descriptor -validate-clang-modules-once -clang-build-session-file /Users/lizzo/Developer/EchoRead/.build/out/ModuleCache.noindex/Session.modulevalidation -Xcc -working-directory -Xcc /Users/lizzo/Developer -enable-anonymous-context-mangled-names -file-compilation-dir /Users/lizzo/Developer -Xcc -D_LIBCPP_HARDENING_MODE\=_LIBCPP_HARDENING_MODE_DEBUG -Xcc -ivfsstatcache -Xcc /Users/lizzo/Developer/EchoRead/.build/out/SDKStatCaches.noindex/macosx27.2-26B118-a0facfad118c1a7a18f0aad9463f65495818d34bafcb1249783cb8b2c4efe0a2.sdkstatcache -Xcc -fmodules-prune-interval\=86400 -Xcc -fmodules-prune-after\=345600 -Xcc -I/Users/lizzo/Developer/EchoRead/.build/out/Products/Debug/include -Xcc -I/Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/DerivedSources-normal/arm64 -Xcc -I/Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/DerivedSources/arm64 -Xcc -I/Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/DerivedSources -Xcc -DSWIFT_PACKAGE -Xcc -DDEBUG\=1 -no-auto-bridging-header-chaining -module-name EchoReadKit -package-name echoread -const-gather-protocols-file /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/EchoReadKit_const_extract_protocols.json -disable-clang-spi -clang-target arm64-apple-macos27.2 -target-sdk-version 27.2 -target-sdk-name macosx27.2 -in-process-plugin-server-path /Library/Developer/CommandLineTools/usr/lib/swift/host/libSwiftInProcPluginServer.dylib -parse-as-library -o /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/BookRecord.o -debug-module-path /Users/lizzo/Developer/EchoRead/.build/out/Intermediates.noindex/EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/EchoReadKit.swiftmodule -index-unit-output-path /EchoRead.build/Debug/EchoReadKit-t.build/Objects-normal/arm64/BookRecord.o -index-store-path /Users/lizzo/Developer/EchoRead/.build/out -index-system-modules
+error: Build failed

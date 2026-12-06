@@ -1,0 +1,49 @@
+name: EchoRead
+options:
+  bundleIdPrefix: app.echoread
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+packages:
+  EchoReadCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  EchoRead:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources: [App]
+    dependencies:
+      - package: EchoReadCore
+        product: EchoReadKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.echoread.reader
+        INFOPLIST_KEY_CFBundleDisplayName: 阅声
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_USER_SELECTED_FILES: readonly
+  EchoReadUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources: [UITests]
+    dependencies:
+      - target: EchoRead
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.echoread.uitests
+schemes:
+  EchoRead:
+    build:
+      targets:
+        EchoRead: all
+    test:
+      targets: [EchoReadUITests]

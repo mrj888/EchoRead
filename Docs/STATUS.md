@@ -1,0 +1,67 @@
+# M0 实施记录 — 2026-12-07
+
+**状态：工程已建立，核心验证通过；M0 尚未完成验收。没有可宣称验收通过的完整 App。未进入 M1。**
+
+## 环境
+- Apple Silicon arm64；Swift 6.4.2；Command Line Tools SDK macOS 27.2。
+- 活跃开发目录 `/Library/Developer/CommandLineTools`，/Applications 和用户 Applications 未发现 Xcode。
+- 缺少 xcodebuild、simctl、iOS SDK/runtime、SwiftDataMacros、XCTest 开发框架。
+- 为生成工程安装了 Homebrew XcodeGen 2.49.0；未修改系统 developer directory。
+- 原项目目录与 DevKit 四文件不存在，依据聊天中的 V1.0 方案重建。不是从原 ZIP 解包。
+
+## 已建立
+- EchoRead.xcodeproj，单一 SwiftUI multiplatform app target，iOS/iPadOS 17、macOS 14；UI测试 target；本地 Swift Package。
+- EchoReadCore：共享模型、UTF-16定位、EPUB ZIP/XML/spine解析、语音断句及单条在途队列探针、SQLite FTS5与中文分词。
+- EchoReadKit：SwiftData BookRecord、真实空书架、EPUB/PDF临时打开验证界面、WKWebView/PDFKit平台桥接。
+- EPUB 限制解压总量128MiB、最多10000条目，拒绝越界路径和符号链接；禁用网页脚本，阻止HTTP(S)子资源与外部导航。
+- 全部规划模块目录；XCTest和XCUITest基础；原创EPUB/PDF及恶意ZIP测试样本。
+- Git本地仓库与固定依赖版本文件。无远程仓库、签名团队或 iCloud 权限。
+
+## 实测结果
+|项目|结果|证据/说明|
+|---|---|---|
+|Xcode项目格式|通过|plutil验证project.pbxproj；XcodeGen成功生成|
+|共享核心macOS编译|通过|swift build --target EchoReadCore；独立Verify也重新编译并链接成功|
+|EPUB解析|通过|真实ZIP容器、OPF标题、spine顺序|
+|PDFKit文字提取|通过|真实PDF一页，提取Architecture and light.|
+|路径保护|通过|恶意ZIP、../、编码越界、绝对路径、远端路径均拒绝|
+|定位编码/断句|通过|Codable往返；emoji和中英文UTF-16范围对应原文|
+|FTS5|通过|中文、英文、无命中、特殊查询字面转义|
+|WebKit/PDFKit macOS桥接类型检查|通过|swiftc -typecheck -target arm64-apple-macos14 Sources/Platform/DocumentViews.swift|
+|可执行验证总计|14/14通过|[core-verification.log](Logs/core-verification.log)|
+|完整macOS Swift构建|环境阻断|[缺少SwiftDataMacros](Logs/macos-swift-build.log)|
+|macOS Xcode构建|环境阻断|[缺少完整Xcode](Logs/macos-xcodebuild.log)|
+|iOS模拟器构建|环境阻断|[缺少完整Xcode](Logs/ios-xcodebuild.log)|
+|XCTest|未执行|[缺少XCTest模块](Logs/xctest-availability.log)；14项验证不是XCTest结果|
+|UI启动/交互/真实语音|未执行|无完整App运行证据；不宣称实际发声、高亮或连续性通过|
+|SwiftData重开测试|已编写，未运行|需要完整Xcode宏和测试框架|
+
+实测发现 NaturalLanguage 对混排段落直接分词会漏掉与中文相邻的英文，现按汉字与其他词分别处理后，中文和英文检索均通过。
+
+## 复现
+```sh
+cd ~/Developer/EchoRead
+swift run --package-path Verification Verify "$PWD/Tests/Fixtures"
+```
+完整Xcode可用后：
+```sh
+swift test
+xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+xcrun simctl list devices available
+```
+在Xcode选择实际iPhone模拟器和My Mac运行App，再执行EchoRead scheme UI测试。手动打开两个样本，确认WebKit与PDFKit显示，播放/暂停/继续/停止和范围回调。补充iPad窗口、Mac窗口、离线验证及截图后才能判定M0通过。
+
+## 已知范围与待办
+- 目前没有完成真实书库导入；临时打开不写入书库。没有伪造书籍、阅读进度或可用云同步。
+- EPUB探针支持未加密、XHTML spine的基础文档；尚无nav/NCX目录、重排翻页、规范化文本映射、封面、完整EPUB兼容性。探针按章节显示，但一次解压有128MiB上限；大书支持属于后续工作。
+- 探针文件打开目前为同步处理，仅用于小样本技术验证；M1须后台处理、取消、原子文件事务和错误恢复。
+- 语音仅验证接口基础和句子范围，尚无跨章加载、中断恢复、倍速/音色选择、后台/锁屏及30分钟持续播放验收；状态枚举不代表完整状态机。
+- PDF仅原版显示和首页文字提取，不含OCR、双栏顺序、跨页朗读、页眉过滤。
+- FTS为内存探针，尚无持久全文索引、命中位置映射、索引迁移；同步、笔记等只有共享模型。
+- ZIPFoundation 0.9.20有watchOS最低版本弃用警告，本项目不面向watchOS。
+- M1具体任务见 [ROADMAP.md](../ROADMAP.md)，须先完成M0。
+
+## 技术资料
+- [Apple语音范围回调](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizerdelegate/speechsynthesizer(_:willspeakrangeofspeechstring:utterance:))：回调范围属于当前utterance，需映射回原文。
+- [ZIPFoundation官方仓库](https://github.com/weichsel/ZIPFoundation)：跨Apple平台ZIP实现，工程固定0.9.20。

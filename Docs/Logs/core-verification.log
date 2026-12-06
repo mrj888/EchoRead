@@ -1,0 +1,34 @@
+warning: 'zipfoundation': /Users/lizzo/Developer/EchoRead/Verification/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for debugging...
+[2 / 8] EchoReadCore
+[4 / 10] EchoReadCore
+/Users/lizzo/Developer/EchoRead/Package.swift: EchoReadCore: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[10 / 14] Verify-product
+[12 / 16] Verify-product
+/Users/lizzo/Developer/EchoRead/Verification/Package.swift: Verify-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
+/Users/lizzo/Developer/EchoRead/Verification/Package.swift: Verify-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
+[15 / 16] Verify-product
+Build complete! (1.11秒)
+PASS: EPUB title
+PASS: EPUB spine order
+PASS: ZIP traversal rejected
+PASS: Path rejected: ../secret
+PASS: Path rejected: %2e%2e/secret
+PASS: Path rejected: /etc/passwd
+PASS: Path rejected: https://example.com/a
+PASS: PDFKit real text extraction
+PASS: Locator Codable round trip
+PASS: Speech UTF-16 ranges with emoji
+PASS: FTS5 Chinese segmentation
+PASS: FTS5 English search
+PASS: FTS5 missing query
+PASS: FTS5 literal query escaping
+14 checks passed

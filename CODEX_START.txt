@@ -1,0 +1,4 @@
+请先读取 AGENTS.md、PRODUCT_SPEC.md、ROADMAP.md、Docs/STATUS.md。
+检查 Xcode/Swift/SDK/模拟器。继续完成尚未验收的 M0，不要跳到 M1。
+打开 EchoRead.xcodeproj，依次构建 macOS 与 iOS Simulator，运行单元/UI测试和技术探针，修复实际错误并记录真实结果。
+本项目尚无开发团队签名或 iCloud 权限；不将此限制当作模拟器编译的阻碍。
