@@ -365,6 +365,7 @@ aside {
 .cluster { display: inline-flex; gap: 0.35rem; align-items: center; }
 .cluster span[id="font-size"] { min-width: 1.6rem; text-align: center; color: var(--muted); }
 .rate { color: var(--muted); font-size: 0.85rem; display: inline-flex; gap: 0.35rem; align-items: center; }
+.voice select { max-width: min(18rem, 70vw); }
 .rate select, .btn.ghost { border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); padding: 0.38rem 0.7rem; }
 .speech-status, .speech-note, .voice-hint {
   flex: 1 0 100%;

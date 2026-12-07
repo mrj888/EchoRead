@@ -4,6 +4,8 @@ import { bindSelection, bookStorageKey } from "./selection.js";
 const FONT_KEY = "echoread-preview-font";
 const THEME_KEY = "echoread-preview-theme";
 const RATE_KEY = "echoread-preview-rate";
+const VOICE_KEY = "echoread-preview-voice";
+const VOICE_BROWSER = "browser";
 const FONT_MIN = 16;
 const FONT_MAX = 28;
 
@@ -39,6 +41,7 @@ const themeButton = document.querySelector("#theme");
 const speakButton = document.querySelector("#speak");
 const pauseButton = document.querySelector("#pause");
 const stopButton = document.querySelector("#stop");
+const voiceSelect = document.querySelector("#voice");
 const rateSelect = document.querySelector("#rate");
 const speechStatus = document.querySelector("#speech-status");
 const voiceHint = document.querySelector("#voice-hint");
@@ -96,14 +99,16 @@ function init() {
   pauseButton.addEventListener("click", pauseSpeech);
   stopButton.addEventListener("click", stopSpeech);
   rateSelect.addEventListener("change", () => store(RATE_KEY, rateSelect.value));
+  voiceSelect.addEventListener("change", () => store(VOICE_KEY, voiceSelect.value || VOICE_BROWSER));
   document.addEventListener("keydown", onKeydown);
   window.addEventListener("pagehide", stopSpeech);
   bindDrop();
   if (canSpeak()) {
-    window.speechSynthesis.addEventListener?.("voiceschanged", updateVoiceHint);
-    window.speechSynthesis.onvoiceschanged = updateVoiceHint;
+    const refreshVoices = () => fillVoices();
+    window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
+    window.speechSynthesis.onvoiceschanged = refreshVoices;
   }
-  updateVoiceHint();
+  fillVoices();
   refreshControls();
   syncTocToggle();
   selectionApi = bindSelection({
@@ -407,11 +412,11 @@ function pump(token) {
   }
   const text = speech.sentences[speech.cursor];
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "zh-CN";
+  const voice = selectedVoice();
+  utterance.lang = voice?.lang || "zh-CN";
   utterance.rate = Number(rateSelect.value) || 1;
-  const voice = chineseVoice();
   if (voice) {
-    try { utterance.voice = voice; } catch { /* keep lang: zh-CN */ }
+    try { utterance.voice = voice; } catch { /* lang still names the voice */ }
   }
   utterance.onend = () => {
     if (token !== speech.token || speech.status !== "playing") return;
@@ -459,15 +464,127 @@ function speechChunks(text) {
   return chunks;
 }
 
-function chineseVoice() {
-  if (!canSpeak()) return null;
+function fillVoices() {
+  if (!canSpeak()) {
+    setVoicePlaceholder("这台设备没有朗读接口", true);
+    updateVoiceHint();
+    return;
+  }
   const voices = window.speechSynthesis.getVoices();
-  const chinese = voices.filter((voice) => /zh/i.test(voice.lang) || /chinese|中文/i.test(voice.name));
-  return chinese.find((voice) => /zh[-_]?cn/i.test(voice.lang) && voice.localService)
-    || chinese.find((voice) => /zh[-_]?cn/i.test(voice.lang))
-    || chinese.find((voice) => voice.localService)
-    || chinese[0]
-    || null;
+  if (!voices.length) {
+    setVoicePlaceholder("正在读取这台设备上的语音…", true);
+    updateVoiceHint();
+    return;
+  }
+  const saved = stored(VOICE_KEY);
+  const chinese = voices.filter(isChineseVoice).sort(compareChineseVoices);
+  const others = voices.filter((voice) => !isChineseVoice(voice)).sort(compareOtherVoices);
+  const chosen = resolveVoiceChoice(voices, chinese, saved);
+  voiceSelect.replaceChildren();
+  if (chinese.length) voiceSelect.append(voiceGroup("中文", chinese));
+  if (others.length) voiceSelect.append(voiceGroup("其他语言", others));
+  const browserDefault = document.createElement("option");
+  browserDefault.value = "";
+  browserDefault.textContent = "浏览器默认";
+  voiceSelect.append(browserDefault);
+  voiceSelect.disabled = false;
+  voiceSelect.value = chosen;
+  updateVoiceHint();
+}
+
+function setVoicePlaceholder(text, disabled) {
+  voiceSelect.replaceChildren();
+  const option = document.createElement("option");
+  option.value = "";
+  option.textContent = text;
+  voiceSelect.append(option);
+  voiceSelect.disabled = disabled;
+  voiceSelect.value = "";
+}
+
+function resolveVoiceChoice(voices, chinese, saved) {
+  if (saved && saved !== VOICE_BROWSER && voices.some((voice) => voiceId(voice) === saved)) return saved;
+  if (saved === VOICE_BROWSER) return "";
+  return chinese.length ? voiceId(chinese[0]) : "";
+}
+
+function selectedVoice() {
+  if (!canSpeak() || !voiceSelect.value) return null;
+  return window.speechSynthesis.getVoices().find((voice) => voiceId(voice) === voiceSelect.value) || null;
+}
+
+function voiceId(voice) {
+  return voice.voiceURI || `${voice.lang}::${voice.name}`;
+}
+
+function isChineseVoice(voice) {
+  const lang = normalizeLang(voice.lang);
+  return lang === "zh" || lang.startsWith("zh-") || /chinese|中文|普通话|粤语|国语/.test(voice.name || "");
+}
+
+function compareChineseVoices(left, right) {
+  const quality = qualityRank(right) - qualityRank(left);
+  if (quality) return quality;
+  const locale = localeGroup(left) - localeGroup(right);
+  if (locale) return locale;
+  if (left.localService !== right.localService) return left.localService ? -1 : 1;
+  return left.name.localeCompare(right.name, "zh");
+}
+
+function compareOtherVoices(left, right) {
+  const language = languageLabel(left.lang).localeCompare(languageLabel(right.lang), "zh");
+  if (language) return language;
+  return left.name.localeCompare(right.name, "zh");
+}
+
+function qualityRank(voice) {
+  const blob = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
+  return /premium|enhanced|neural|natural|wavenet|studio|高质量|增强|精品/.test(blob) ? 1 : 0;
+}
+
+function localeGroup(voice) {
+  const lang = normalizeLang(voice.lang);
+  if (lang.startsWith("zh-cn") || lang === "zh-hans") return 0;
+  if (lang.startsWith("zh-tw") || lang === "zh-hant") return 1;
+  if (lang.startsWith("zh-hk")) return 2;
+  return 3;
+}
+
+function languageLabel(lang) {
+  const key = normalizeLang(lang);
+  const known = {
+    "zh-cn": "普通话（中国）",
+    "zh-hans": "简体中文",
+    "zh-tw": "国语（台湾）",
+    "zh-hk": "粤语（香港）",
+    "zh-hant": "繁体中文",
+    zh: "中文",
+  };
+  if (known[key]) return known[key];
+  try {
+    const name = new Intl.DisplayNames(["zh-CN"], { type: "language" }).of(key);
+    if (name && name.toLowerCase() !== key) return name;
+  } catch {
+    // The language code is still readable.
+  }
+  return key || "未知语言";
+}
+
+function normalizeLang(lang) {
+  return String(lang || "").toLowerCase().replaceAll("_", "-");
+}
+
+function voiceGroup(label, voices) {
+  const group = document.createElement("optgroup");
+  group.label = label;
+  for (const voice of voices) {
+    const option = document.createElement("option");
+    option.value = voiceId(voice);
+    const where = voice.localService ? "" : " · 在线";
+    option.textContent = `${voice.name} · ${languageLabel(voice.lang)}${where}`;
+    group.append(option);
+  }
+  return group;
 }
 
 function updateVoiceHint() {
@@ -481,9 +598,9 @@ function updateVoiceHint() {
     voiceHint.hidden = true;
     return;
   }
-  const chinese = voices.some((voice) => /zh/i.test(voice.lang) || /chinese|中文/i.test(voice.name));
+  const chinese = voices.some(isChineseVoice);
   voiceHint.hidden = chinese;
-  if (!chinese) voiceHint.textContent = "没有找到中文语音，读出来可能不是中文。";
+  if (!chinese) voiceHint.textContent = "这台设备上没有中文语音。列表里是浏览器目前能用的其他人声。";
 }
 
 function canSpeak() {
