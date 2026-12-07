@@ -70,6 +70,11 @@
         <p id="bookmark-status" class="side-status"></p>
         <div id="bookmark-list"></div>
       </div>
+      <div id="mark-panel" class="side-panel" hidden>
+        <p class="note-label">划线和备注</p>
+        <p id="mark-status" class="side-status"></p>
+        <div id="mark-list"></div>
+      </div>
     </aside>
     <main class="reading">
       <div id="stage" class="stage">
@@ -93,6 +98,10 @@
         </article>
       </div>
       <div id="toolbar" class="toolbar" aria-label="阅读控制" hidden>
+        <div class="read-progress">
+          <div class="read-progress-track" aria-hidden="true"><div id="progress-bar"></div></div>
+          <p id="progress-label">第 1 / 1 节 · 全书 0%</p>
+        </div>
         <div class="cluster">
           <button type="button" id="toc-toggle" class="btn ghost toc-toggle" aria-expanded="false">目录</button>
           <button type="button" id="prev" class="btn ghost">上一节</button>
@@ -104,9 +113,30 @@
           <button type="button" id="font-up" class="btn ghost" aria-label="增大字号">A+</button>
         </div>
         <button type="button" id="theme" class="btn ghost" aria-pressed="false" title="切换暖白或夜间">暖白</button>
+        <label class="rate">行距
+          <select id="leading" aria-label="行距">
+            <option value="1.6">较密</option>
+            <option value="1.8" selected>适中</option>
+            <option value="2">较疏</option>
+          </select>
+        </label>
+        <label class="rate">字体
+          <select id="face" aria-label="字体">
+            <option value="song">宋体</option>
+            <option value="hei">黑体</option>
+          </select>
+        </label>
+        <div class="cluster swatches" aria-label="划线色">
+          <span>划线色</span>
+          <button type="button" class="swatch" data-default-color="amber" aria-label="暖黄" title="暖黄"></button>
+          <button type="button" class="swatch" data-default-color="rose" aria-label="豆沙" title="豆沙"></button>
+          <button type="button" class="swatch" data-default-color="moss" aria-label="苔绿" title="苔绿"></button>
+          <button type="button" class="swatch" data-default-color="sea" aria-label="雾蓝" title="雾蓝"></button>
+        </div>
         <div class="cluster">
           <button type="button" id="add-bookmark" class="btn ghost">加书签</button>
           <button type="button" id="show-bookmarks" class="btn ghost" aria-expanded="false">书签</button>
+          <button type="button" id="show-marks" class="btn ghost" aria-expanded="false">笔记</button>
           <button type="button" id="show-search" class="btn ghost" aria-expanded="false">查找</button>
         </div>
         <div class="cluster">
@@ -136,6 +166,12 @@
   </div>
   <div id="selbar" class="selbar" role="toolbar" aria-label="选区" hidden>
     <button type="button" id="mark-highlight">划线</button>
+    <span id="sel-colors" class="sel-colors" role="group" aria-label="这处划线的颜色">
+      <button type="button" class="swatch" data-sel-color="amber" aria-label="暖黄" title="暖黄"></button>
+      <button type="button" class="swatch" data-sel-color="rose" aria-label="豆沙" title="豆沙"></button>
+      <button type="button" class="swatch" data-sel-color="moss" aria-label="苔绿" title="苔绿"></button>
+      <button type="button" class="swatch" data-sel-color="sea" aria-label="雾蓝" title="雾蓝"></button>
+    </span>
     <button type="button" id="mark-underline">下划</button>
     <button type="button" id="sel-note">备注</button>
     <button type="button" id="sel-speak">朗读</button>

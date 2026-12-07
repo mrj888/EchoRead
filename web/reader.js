@@ -4,6 +4,10 @@ import { bindSelection, bookStorageKey } from "./selection.js";
 
 const FONT_KEY = "echoread-preview-font";
 const THEME_KEY = "echoread-preview-theme";
+const LEADING_KEY = "echoread-preview-leading";
+const FACE_KEY = "echoread-preview-face";
+const COLOR_KEY = "echoread-preview-mark-color";
+const MARK_COLORS = ["amber", "rose", "moss", "sea"];
 const RATE_KEY = "echoread-preview-rate";
 const VOICE_KEY = "echoread-preview-voice";
 const VOICE_BROWSER = "browser";
@@ -84,6 +88,7 @@ let chapterBuffer = null;
 let chapterOffset = 0;
 let textCache = new Map();
 let font = 19;
+let markColor = "amber";
 let selectionApi = {
   restore() {},
   reset() {},
@@ -96,6 +101,9 @@ function init() {
   applyTheme(stored(THEME_KEY) === "night" ? "night" : "warm");
   const savedFont = Number(stored(FONT_KEY));
   applyFont(Number.isFinite(savedFont) && savedFont ? savedFont : 19);
+  applyLeading(stored(LEADING_KEY) || "1.8");
+  applyFace(stored(FACE_KEY) || "song");
+  applyMarkColor(stored(COLOR_KEY) || "amber");
   const savedRate = stored(RATE_KEY);
   if (savedRate && [...rateSelect.options].some((option) => option.value === savedRate)) {
     rateSelect.value = savedRate;
@@ -137,11 +145,20 @@ function init() {
   document.querySelector("#show-bookmarks").addEventListener("click", () => {
     togglePanel(document.querySelector("#bookmark-panel"), document.querySelector("#show-bookmarks"), () => renderBookmarks());
   });
+  document.querySelector("#show-marks").addEventListener("click", () => {
+    togglePanel(document.querySelector("#mark-panel"), document.querySelector("#show-marks"), renderMarkList);
+  });
   document.querySelector("#show-search").addEventListener("click", () => {
     togglePanel(document.querySelector("#search-panel"), document.querySelector("#show-search"), () => {
       document.querySelector("#search-input").focus();
     });
   });
+  document.querySelector("#leading").addEventListener("change", () => applyLeading(document.querySelector("#leading").value));
+  document.querySelector("#face").addEventListener("change", () => applyFace(document.querySelector("#face").value));
+  for (const button of document.querySelectorAll("[data-default-color]")) {
+    button.addEventListener("click", () => applyMarkColor(button.dataset.defaultColor));
+  }
+  document.querySelector("#mark-list").addEventListener("click", onMarkClick);
   document.querySelector("#search-go").addEventListener("click", () => runSearch(0));
   document.querySelector("#search-next").addEventListener("click", () => stepSearch(1));
   document.querySelector("#search-prev").addEventListener("click", () => stepSearch(-1));
@@ -150,6 +167,7 @@ function init() {
   });
   document.querySelector("#bookmark-list").addEventListener("click", onBookmarkClick);
   stage.addEventListener("scroll", () => {
+    updateReadingProgress();
     if (state.holdProgress) return;
     window.clearTimeout(progressTimer);
     progressTimer = window.setTimeout(saveProgress, 700);
@@ -173,6 +191,12 @@ function init() {
     bookKey: () => state.bookKey || "",
     resource: () => state.book?.chapters[state.index]?.resource || "",
     speakPassage,
+    markColor: () => markColor,
+    rememberColor: applyMarkColor,
+    onMarksChange() {
+      const panel = document.querySelector("#mark-panel");
+      if (panel && !panel.hidden) renderMarkList();
+    },
   });
 }
 
@@ -431,6 +455,7 @@ function refreshControls() {
   fontDown.disabled = font <= FONT_MIN;
   fontUp.disabled = font >= FONT_MAX;
   updateSpeechButtons();
+  updateReadingProgress();
   if (state.book && state.speech.status === "idle" && !chapterText()) {
     speechStatus.textContent = "这一节没有可以朗读的文字。";
   }
@@ -971,6 +996,152 @@ function bindDrop() {
   });
 }
 
+function applyLeading(value) {
+  const leading = ["1.6", "1.8", "2"].includes(value) ? value : "1.8";
+  document.documentElement.style.setProperty("--read-leading", leading);
+  const select = document.querySelector("#leading");
+  if (select) select.value = leading;
+  store(LEADING_KEY, leading);
+}
+
+function applyFace(value) {
+  const face = value === "hei" ? "hei" : "song";
+  if (face === "hei") document.documentElement.dataset.face = "hei";
+  else delete document.documentElement.dataset.face;
+  const select = document.querySelector("#face");
+  if (select) select.value = face;
+  store(FACE_KEY, face);
+}
+
+function applyMarkColor(color) {
+  markColor = MARK_COLORS.includes(color) ? color : "amber";
+  store(COLOR_KEY, markColor);
+  for (const button of document.querySelectorAll("[data-default-color]")) {
+    button.setAttribute("aria-pressed", button.dataset.defaultColor === markColor ? "true" : "false");
+  }
+}
+
+function chapterRatio() {
+  const max = stage.scrollHeight - stage.clientHeight;
+  if (max <= 1) {
+    const last = state.book && state.index >= state.book.chapters.length - 1;
+    return last ? 1 : 0;
+  }
+  return Math.min(1, Math.max(0, stage.scrollTop / max));
+}
+
+function updateReadingProgress() {
+  const label = document.querySelector("#progress-label");
+  const bar = document.querySelector("#progress-bar");
+  if (!label || !bar) return;
+  if (!state.book) {
+    label.textContent = "";
+    bar.style.width = "0%";
+    return;
+  }
+  const total = state.book.chapters.length || 1;
+  const whole = Math.min(1, Math.max(0, (state.index + chapterRatio()) / total));
+  const percent = Math.round(whole * 100);
+  label.textContent = `第 ${state.index + 1} / ${total} 节 · 全书 ${percent}%`;
+  bar.style.width = `${percent}%`;
+}
+
+function renderMarkList(note = "") {
+  const list = document.querySelector("#mark-list");
+  const status = document.querySelector("#mark-status");
+  if (!list || !status) return;
+  status.textContent = typeof note === "string" ? note : "";
+  list.replaceChildren();
+  const marks = selectionApi.list ? selectionApi.list() : [];
+  if (!marks.length) {
+    const emptyNote = document.createElement("p");
+    emptyNote.className = "bookmark-empty";
+    emptyNote.textContent = "还没有划线。选中正文后可以划线或写备注。";
+    list.append(emptyNote);
+    return;
+  }
+  const order = new Map((state.book?.chapters || []).map((chapter, index) => [chapter.resource, index]));
+  const sorted = [...marks].sort((left, right) => {
+    const chapter = (order.get(left.resource) ?? 999) - (order.get(right.resource) ?? 999);
+    if (chapter) return chapter;
+    return (left.utf16Offset || 0) - (right.utf16Offset || 0);
+  });
+  for (const mark of sorted) {
+    const row = document.createElement("div");
+    row.className = "bookmark-item";
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "jump";
+    jump.dataset.mark = mark.id;
+    jump.dataset.action = "open";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.dataset.kind = mark.kind === "underline" ? "underline" : "highlight";
+    if (mark.kind !== "underline") dot.dataset.color = mark.color || "amber";
+    const text = document.createElement("span");
+    const excerpt = String(mark.quote || "").replace(/\s+/g, " ").trim().slice(0, 36);
+    text.textContent = `${chapterTitleFor(mark.resource)} · ${excerpt || "这一处"}`;
+    if (mark.note) {
+      const noted = document.createElement("span");
+      noted.className = "mark-note";
+      noted.textContent = String(mark.note).replace(/\s+/g, " ").trim().slice(0, 80);
+      text.append(noted);
+    }
+    jump.append(dot, text);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.dataset.mark = mark.id;
+    remove.dataset.action = "remove";
+    remove.textContent = "删除";
+    row.append(jump, remove);
+    list.append(row);
+  }
+}
+
+function chapterTitleFor(resource) {
+  return state.book?.chapters.find((chapter) => chapter.resource === resource)?.title || "这一节";
+}
+
+function onMarkClick(event) {
+  const button = event.target.closest("[data-mark]");
+  if (!button || !state.book) return;
+  const id = button.dataset.mark;
+  const mark = selectionApi.list().find((item) => item.id === id);
+  if (button.dataset.action === "remove") {
+    selectionApi.forget(id);
+    renderMarkList("已去掉这处划线。");
+    return;
+  }
+  if (!mark) {
+    renderMarkList("这处划线已经不在了。");
+    return;
+  }
+  const index = state.book.chapters.findIndex((chapter) => chapter.resource === mark.resource);
+  if (index < 0) {
+    document.querySelector("#mark-status").textContent = "这一处所在的章节已经不在书里。";
+    return;
+  }
+  const reveal = () => {
+    const target = prose.querySelector(`mark.user-mark[data-mark-id="${cssEscape(id)}"]`);
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+      document.querySelector("#mark-status").textContent = "已回到这一处。";
+      return;
+    }
+    if (!scrollToQuote(mark.quote)) document.querySelector("#mark-status").textContent = "没有在这一节里找到这处划线。";
+  };
+  if (index === state.index && state.ready) reveal();
+  else {
+    state.afterSearch = reveal;
+    showChapter(index, "");
+  }
+}
+
+function cssEscape(value) {
+  if (window.CSS?.escape) return window.CSS.escape(value);
+  return String(value).replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+}
+
 function applyFont(size) {
   font = Math.min(FONT_MAX, Math.max(FONT_MIN, size));
   document.documentElement.style.setProperty("--read-size", `${font}px`);
@@ -1364,9 +1535,11 @@ function chapterPlainText(resource) {
 function closeToolPanels() {
   document.querySelector("#search-panel").hidden = true;
   document.querySelector("#bookmark-panel").hidden = true;
+  document.querySelector("#mark-panel").hidden = true;
   document.querySelector("#key-panel").hidden = true;
   document.querySelector("#show-search").setAttribute("aria-expanded", "false");
   document.querySelector("#show-bookmarks").setAttribute("aria-expanded", "false");
+  document.querySelector("#show-marks").setAttribute("aria-expanded", "false");
   document.querySelector("#show-keys").setAttribute("aria-expanded", "false");
 }
 

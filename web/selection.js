@@ -4,6 +4,7 @@ import { hideDefinition, lookupSelection } from "./define.js";
 
 const MARK_PREFIX = "echoread-preview-marks:";
 const CONTEXT = 24;
+const MARK_COLORS = new Set(["amber", "rose", "moss", "sea"]);
 
 export async function bookStorageKey(buffer, book) {
   try {
@@ -40,6 +41,9 @@ export function bindSelection(api) {
   }
   highlightButton.addEventListener("click", () => applyKind("highlight"));
   underlineButton.addEventListener("click", () => applyKind("underline"));
+  for (const button of document.querySelectorAll("#sel-colors button")) {
+    button.addEventListener("click", () => recolor(button.dataset.selColor));
+  }
   document.querySelector("#sel-note").addEventListener("click", () => openNote());
   document.querySelector("#sel-speak").addEventListener("click", () => {
     const text = currentText();
@@ -104,6 +108,19 @@ export function bindSelection(api) {
     reposition() {
       if (!bar.hidden) reposition();
     },
+    list() {
+      return load().marks.map((mark) => ({ ...mark }));
+    },
+    forget(id) {
+      if (!id) return;
+      unwrapId(id);
+      api.prose.normalize();
+      const stored = load();
+      stored.marks = stored.marks.filter((mark) => mark.id !== id);
+      save(stored);
+      if (editingId === id) hide(false);
+      notify();
+    },
   };
 
   function schedule() {
@@ -133,6 +150,8 @@ export function bindSelection(api) {
     highlightButton.setAttribute("aria-pressed", kinds.has("highlight") ? "true" : "false");
     underlineButton.setAttribute("aria-pressed", kinds.has("underline") ? "true" : "false");
     removeButton.disabled = touching.length === 0 && !lastId && !editingId;
+    const highlight = touching.find((mark) => mark.dataset.kind !== "underline");
+    paintColorButtons(highlight?.dataset.color || api.markColor());
     const noted = touching.some((mark) => mark.dataset.hasNote === "true");
     document.querySelector("#sel-note").setAttribute("aria-pressed", noted ? "true" : "false");
     reposition();
@@ -214,11 +233,14 @@ export function bindSelection(api) {
       return "";
     }
     const id = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    wrapOffsets(found.start, found.end, id, kind, previous);
+    const previousColor = storedOverlaps.map((mark) => mark.color).find((color) => MARK_COLORS.has(color)) || "";
+    const color = kind === "highlight" ? (previousColor || normalizeColor(api.markColor())) : "";
+    wrapOffsets(found.start, found.end, id, kind, previous, color);
     stored.marks.push({
       id,
       kind,
       note: previous,
+      color,
       resource: api.resource(),
       utf16Offset: found.start,
       utf16Length: locator.quote.length,
@@ -230,7 +252,35 @@ export function bindSelection(api) {
     save(stored);
     lastId = id;
     selectId(id);
+    notify();
     return id;
+  }
+
+  function recolor(color) {
+    const next = normalizeColor(color);
+    api.rememberColor?.(next);
+    const range = proseRange() || rangeForEditing();
+    const highlights = range ? touchingMarks(range).filter((mark) => mark.dataset.kind !== "underline") : [];
+    const ids = [...new Set(highlights.map((mark) => mark.dataset.markId))];
+    if (!ids.length && lastId) {
+      const last = load().marks.find((mark) => mark.id === lastId);
+      if (last && last.kind !== "underline") ids.push(lastId);
+    }
+    if (ids.length) {
+      const stored = load();
+      for (const mark of stored.marks) {
+        if (ids.includes(mark.id) && mark.kind !== "underline") mark.color = next;
+      }
+      save(stored);
+      for (const id of ids) {
+        for (const node of marksById(id)) node.dataset.color = next;
+      }
+      paintColorButtons(next);
+      notify();
+      return;
+    }
+    if (range && touchingMarks(range).some((mark) => mark.dataset.kind === "underline")) return;
+    applyKind("highlight");
   }
 
   function openNote(explicitId = "") {
@@ -278,6 +328,7 @@ export function bindSelection(api) {
     if (!mark) return;
     mark.note = note;
     save(stored);
+    notify();
   }
 
   function storedNote(id) {
@@ -303,6 +354,7 @@ export function bindSelection(api) {
     stored.marks = stored.marks.filter((mark) => !idSet.has(mark.id));
     save(stored);
     hide(true);
+    notify();
   }
 
   function marksOverlapping(locator) {
@@ -326,7 +378,9 @@ export function bindSelection(api) {
     for (const mark of load().marks.filter((item) => item.resource === resource)) {
       const found = findSpan(chapterString(), mark);
       if (!found) continue;
-      wrapOffsets(found.start, found.end, mark.id, mark.kind === "underline" ? "underline" : "highlight", mark.note || "");
+      const kind = mark.kind === "underline" ? "underline" : "highlight";
+      const color = kind === "highlight" ? normalizeColor(mark.color) : "";
+      wrapOffsets(found.start, found.end, mark.id, kind, mark.note || "", color);
     }
   }
 
@@ -363,7 +417,22 @@ export function bindSelection(api) {
     return null;
   }
 
-  function wrapOffsets(start, end, id, kind, note) {
+  function notify() {
+    api.onMarksChange?.();
+  }
+
+  function normalizeColor(color) {
+    return MARK_COLORS.has(color) ? color : "amber";
+  }
+
+  function paintColorButtons(color) {
+    const chosen = normalizeColor(color);
+    for (const button of document.querySelectorAll("#sel-colors button")) {
+      button.setAttribute("aria-pressed", button.dataset.selColor === chosen ? "true" : "false");
+    }
+  }
+
+  function wrapOffsets(start, end, id, kind, note, color = "") {
     const slices = [];
     let seen = 0;
     const walker = document.createTreeWalker(api.prose, NodeFilter.SHOW_TEXT);
@@ -385,6 +454,7 @@ export function bindSelection(api) {
       mark.className = "user-mark";
       mark.dataset.markId = id;
       mark.dataset.kind = kind;
+      if (kind !== "underline") mark.dataset.color = normalizeColor(color);
       if (note) mark.dataset.hasNote = "true";
       target.parentNode.insertBefore(mark, target);
       mark.appendChild(target);

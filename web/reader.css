@@ -9,6 +9,12 @@
   --accent-soft: rgba(36, 99, 199, 0.14);
   --danger: #8c3a2f;
   --read-size: 19px;
+  --read-leading: 1.8;
+  --face: "Songti SC", "STSong", "Songti TC", "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Noto Serif CJK SC", PMingLiU, "Songti", SimSun, serif;
+  --mark-amber: rgba(214, 168, 62, 0.42);
+  --mark-rose: rgba(184, 112, 104, 0.34);
+  --mark-moss: rgba(104, 138, 96, 0.34);
+  --mark-sea: rgba(86, 124, 156, 0.3);
   --ui: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
   --reading: "Songti SC", "STSong", "Songti TC", "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Noto Serif CJK SC", PMingLiU, "Songti", SimSun, serif;
   color-scheme: light;
@@ -24,7 +30,14 @@
   --accent: #9cbcf2;
   --accent-soft: rgba(156, 188, 242, 0.18);
   --danger: #f0b2a8;
+  --mark-amber: rgba(214, 170, 72, 0.38);
+  --mark-rose: rgba(214, 150, 140, 0.34);
+  --mark-moss: rgba(150, 186, 140, 0.32);
+  --mark-sea: rgba(140, 176, 210, 0.32);
   color-scheme: dark;
+}
+:root[data-face="hei"] {
+  --face: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Source Han Sans CN", "Microsoft YaHei", "Heiti SC", sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -128,7 +141,7 @@ aside {
 .book-meta { padding: 1rem 0.95rem 0.4rem; }
 .book-title {
   margin: 0 0 0.25rem;
-  font-family: var(--reading);
+  font-family: var(--face);
   font-size: 1.18rem;
   font-weight: 600;
   line-height: 1.35;
@@ -169,7 +182,7 @@ aside {
   width: min(33em, 100%);
   margin: 0 auto;
   padding: 2.75rem 0 4.75rem;
-  font-family: var(--reading);
+  font-family: var(--face);
   font-size: var(--read-size);
   color: var(--ink);
 }
@@ -184,17 +197,17 @@ aside {
 }
 .chapter-title {
   margin: 0 0 1.15em;
-  font-family: var(--reading);
+  font-family: var(--face);
   font-size: 1.28em;
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: 0.06em;
 }
 .prose {
-  font-family: var(--reading);
+  font-family: var(--face);
   font-size: 1em;
   font-weight: 400;
-  line-height: 1.8;
+  line-height: var(--read-leading);
   letter-spacing: 0.04em;
   text-align: start;
   line-break: strict;
@@ -388,6 +401,48 @@ aside {
   line-height: 1.45;
 }
 .speech-status { min-height: 1.2em; }
+.read-progress {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.read-progress-track {
+  flex: 1;
+  height: 0.28rem;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+#progress-bar {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: #3984ed;
+}
+.read-progress p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.swatches { color: var(--muted); font-size: 0.85rem; }
+.swatch {
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--mark-amber);
+}
+.swatch[data-default-color="rose"],
+.swatch[data-sel-color="rose"] { background: var(--mark-rose); }
+.swatch[data-default-color="moss"],
+.swatch[data-sel-color="moss"] { background: var(--mark-moss); }
+.swatch[data-default-color="sea"],
+.swatch[data-sel-color="sea"] { background: var(--mark-sea); }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sel-colors { display: inline-flex; gap: 0.28rem; align-items: center; padding: 0 0.15rem; }
 .speech-note, .voice-hint { color: var(--muted); font-size: 0.78rem; }
 .toc-toggle { display: none; }
 body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px; }
@@ -424,7 +479,13 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   background: var(--paper-raised);
   box-shadow: 0 8px 22px rgba(40, 30, 16, 0.16);
 }
-.selbar button,
+.selbar .swatch {
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border-radius: 50%;
+}
+.selbar button:not(.swatch),
 .note-actions button {
   border: 0;
   border-radius: 999px;
@@ -432,7 +493,7 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   color: inherit;
   padding: 0.32rem 0.7rem;
 }
-.selbar button[aria-pressed="true"] {
+.selbar button:not(.swatch)[aria-pressed="true"] {
   background: var(--accent-soft);
 }
 .selbar button:disabled,
@@ -481,10 +542,13 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
 }
 :root[data-theme="night"] #note-save { color: #1b140e; }
 .prose mark.user-mark {
-  background: rgba(214, 168, 62, 0.42);
+  background: var(--mark-amber);
   color: inherit;
   border-radius: 0.12em;
 }
+.prose mark.user-mark[data-color="rose"] { background: var(--mark-rose); }
+.prose mark.user-mark[data-color="moss"] { background: var(--mark-moss); }
+.prose mark.user-mark[data-color="sea"] { background: var(--mark-sea); }
 .prose mark.user-mark[data-kind="underline"] {
   background: transparent;
   text-decoration: underline;
@@ -492,12 +556,29 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   text-underline-offset: 0.16em;
   text-decoration-color: #9a6230;
 }
-:root[data-theme="night"] .prose mark.user-mark {
-  background: rgba(214, 170, 72, 0.38);
-}
 :root[data-theme="night"] .prose mark.user-mark[data-kind="underline"] {
   background: transparent;
   text-decoration-color: #e0b15a;
+}
+.mark-note {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  flex: none;
+  background: var(--mark-amber);
+}
+.dot[data-color="rose"] { background: var(--mark-rose); }
+.dot[data-color="moss"] { background: var(--mark-moss); }
+.dot[data-color="sea"] { background: var(--mark-sea); }
+.dot[data-kind="underline"] {
+  background: transparent;
+  border-bottom: 2px solid #9a6230;
+  border-radius: 0;
 }
 .prose mark.user-mark[data-has-note="true"] {
   box-shadow: inset 0 -2px 0 var(--accent);
@@ -547,7 +628,7 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   margin-top: 0.4rem;
 }
 .bookmark-item button { border: 0; background: transparent; color: inherit; padding: 0.2rem 0.35rem; border-radius: 0.4rem; }
-.bookmark-item button.jump { flex: 1; text-align: left; }
+.bookmark-item button.jump { flex: 1; display: flex; align-items: flex-start; gap: 0.4rem; text-align: left; }
 .bookmark-empty { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.82rem; }
 .dict-body { margin: 0; white-space: pre-wrap; line-height: 1.55; font-size: 0.92rem; }
 
