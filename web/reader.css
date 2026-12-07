@@ -507,9 +507,10 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   border-radius: 0.75rem;
   background: var(--paper-raised);
 }
+.side-panel .note-label { margin-top: 0.45rem; }
 .side-panel input {
   width: 100%;
-  margin: 0.2rem 0 0.45rem;
+  margin: 0.2rem 0 0.15rem;
   padding: 0.4rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 0.45rem;
@@ -517,6 +518,12 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   color: var(--ink);
   font: inherit;
 }
+#keys-save {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+:root[data-theme="night"] #keys-save { color: #1b140e; }
 .side-status { margin: 0.45rem 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
 .bookmark-item {
   display: flex;

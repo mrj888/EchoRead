@@ -18,7 +18,7 @@
         <p>网页试读</p>
       </div>
     </div>
-    <p class="banner">这是浏览器里的试读，不是 iPhone、iPad 或 Mac 上的原生阅声。界面不同，没有书库、笔记和 iCloud，文件也不会上传。</p>
+    <p class="banner">这是浏览器里的试读，不是 iPhone、iPad 或 Mac 上的原生阅声。界面不同，没有书库、笔记和 iCloud。文件不会上传；只有选用专业人声时，当前这一句会发给对应的官方语音接口。</p>
     <label class="btn primary file-btn">
       选择 EPUB
       <input id="file" type="file" accept=".epub,application/epub+zip" aria-label="选择本地 EPUB">
@@ -31,6 +31,27 @@
         <p id="book-author" class="book-author" hidden></p>
         <p id="book-source" class="book-source"></p>
         <p id="file-name" class="file-name"></p>
+      </div>
+      <div id="key-panel" class="side-panel" hidden>
+        <p class="note-label">语音密钥</p>
+        <p class="side-status">只保存在这台浏览器。云希和晓晓发给微软 Azure。温柔女声和磁性男声发给火山引擎。不会写入仓库，也不会打进日志。</p>
+        <label class="note-label" for="azure-key">Azure 语音密钥</label>
+        <input id="azure-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <label class="note-label" for="azure-region">Azure 区域</label>
+        <input id="azure-region" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="eastasia" inputmode="latin">
+        <label class="note-label" for="volc-key">火山引擎 API Key</label>
+        <input id="volc-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <p class="side-status">新版控制台的 API Key。温柔女声的 3.0 需要它。</p>
+        <label class="note-label" for="volc-app">火山引擎 App ID</label>
+        <input id="volc-app" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <label class="note-label" for="volc-token">火山引擎 Access Token</label>
+        <input id="volc-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <p class="side-status">旧版控制台的 App ID 和 Access Token。没有 API Key 时，2.0 人声用这一对。火山引擎请用 python3 serve.py 打开本页，否则浏览器会拦住跨域。</p>
+        <div class="note-actions">
+          <button type="button" id="keys-save">保存</button>
+          <button type="button" id="keys-clear">清除</button>
+        </div>
+        <p id="keys-status" class="side-status"></p>
       </div>
       <p id="toc-placeholder" class="toc-placeholder">打开 EPUB 后，目录会显示在这里。</p>
       <nav id="toc" aria-label="目录"></nav>
@@ -87,10 +108,11 @@
           <button type="button" id="stop" class="btn ghost">停止</button>
         </div>
         <label class="rate voice">人声
-          <select id="voice" aria-label="人声" title="只列出这台设备上浏览器已经能用的语音">
+          <select id="voice" aria-label="人声" title="系统人声来自这台设备。专业人声走官方接口，没有密钥时不可选。">
             <option value="">正在读取这台设备上的语音…</option>
           </select>
         </label>
+        <button type="button" id="show-keys" class="btn ghost" aria-expanded="false">语音密钥</button>
         <label class="rate">语速
           <select id="rate" aria-label="语速">
             <option value="0.85">慢</option>
@@ -100,7 +122,7 @@
           </select>
         </label>
         <p id="speech-status" class="speech-status"></p>
-        <p class="speech-note">朗读使用浏览器语音，不是原生 App 的 AVSpeechSynthesizer。Safari 一般用本机语音；Chrome 可能把正在读的文字发给浏览器厂商。不想连网就不要点朗读。</p>
+        <p class="speech-note">系统人声用浏览器语音，不是原生 App 的 AVSpeechSynthesizer。Safari 一般用本机语音；Chrome 可能把正在读的文字发给浏览器厂商。专业人声会把这一句发给微软 Azure 或火山引擎的官方接口。不想连网就选系统人声，并且不要点朗读。</p>
         <p id="voice-hint" class="voice-hint" hidden></p>
       </div>
     </main>

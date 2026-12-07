@@ -1,3 +1,4 @@
+import { CloudSpeechError, CLOUD_VOICES, clearCredentials, cloudReady, cloudVoice, loadCredentials, saveCredentials, synthesizeCloud } from "./cloud-tts.js";
 import { EpubError, LIMIT_BYTES, openEpub, renderChapter } from "./epub.js";
 import { bindSelection, bookStorageKey } from "./selection.js";
 
@@ -64,7 +65,15 @@ const state = {
 
 let speechTimer = 0;
 let passageToken = 0;
+let passageAbort = null;
 let progressTimer = 0;
+let audioCtx = null;
+let chapterSource = null;
+let passageSource = null;
+let settleChapter = null;
+let settlePassage = null;
+let chapterBuffer = null;
+let chapterOffset = 0;
 let textCache = new Map();
 let font = 19;
 let selectionApi = {
@@ -108,7 +117,14 @@ function init() {
   pauseButton.addEventListener("click", pauseSpeech);
   stopButton.addEventListener("click", stopSpeech);
   rateSelect.addEventListener("change", () => store(RATE_KEY, rateSelect.value));
-  voiceSelect.addEventListener("change", () => store(VOICE_KEY, voiceSelect.value || VOICE_BROWSER));
+  voiceSelect.addEventListener("change", () => {
+    store(VOICE_KEY, voiceSelect.value || VOICE_BROWSER);
+    updateVoiceHint();
+    updateSpeechButtons();
+  });
+  document.querySelector("#show-keys").addEventListener("click", toggleKeys);
+  document.querySelector("#keys-save").addEventListener("click", saveKeys);
+  document.querySelector("#keys-clear").addEventListener("click", clearKeys);
   document.querySelector("#add-bookmark").addEventListener("click", addBookmark);
   document.querySelector("#show-bookmarks").addEventListener("click", () => {
     const panel = document.querySelector("#bookmark-panel");
@@ -419,26 +435,39 @@ function chapterText() {
 }
 
 function startSpeech(options = {}) {
-  if (!canSpeak()) {
+  const cloud = cloudVoice(voiceSelect.value);
+  if (cloud && !cloudReady(cloud.id)) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = `${cloud.label}还不能用。请在「语音密钥」里填写对应的密钥。系统人声不需要密钥。`;
+    return;
+  }
+  if (!cloud && !canSpeak()) {
     voiceHint.hidden = false;
     voiceHint.textContent = "这个浏览器没有朗读接口。";
     return;
   }
+  prepareAudio();
   const sentences = speechChunks(chapterString());
   window.clearTimeout(speechTimer);
-  passageToken += 1;
+  haltPassage();
   state.speech.token += 1;
   state.speech.auto = true;
   state.speech.sentences = sentences;
   state.speech.cursor = 0;
   state.speech.status = "playing";
+  state.speech.session = crypto.randomUUID();
   const token = state.speech.token;
-  window.speechSynthesis.cancel();
+  stopChapterAudio();
+  if (canSpeak()) window.speechSynthesis.cancel();
   clearSpeakHighlight();
   updateSpeechButtons();
   if (!sentences.length) {
     if (options.continue) finishChapter(token, options.hops || 0);
-    else state.speech.status = "idle";
+    else {
+      state.speech.status = "idle";
+      state.speech.auto = false;
+      updateSpeechButtons();
+    }
     return;
   }
   speechTimer = window.setTimeout(() => pump(token), 40);
@@ -448,28 +477,42 @@ function pauseSpeech() {
   if (state.speech.status !== "playing") return;
   window.clearTimeout(speechTimer);
   state.speech.status = "paused";
-  window.speechSynthesis.cancel();
+  if (canSpeak()) window.speechSynthesis.cancel();
+  if (chapterSource && settleChapter) settleChapter("pause");
+  else state.speech.abort?.abort();
   speechStatus.textContent = "已暂停。";
   updateSpeechButtons();
 }
 
 function resumeSpeech() {
-  if (state.speech.status !== "paused" || !canSpeak()) return;
+  if (state.speech.status !== "paused") return;
+  haltPassage();
+  const cloud = cloudVoice(voiceSelect.value);
+  if (cloud) {
+    if (!cloudReady(cloud.id)) return;
+  } else if (!canSpeak()) return;
+  prepareAudio();
   state.speech.status = "playing";
-  const token = state.speech.token;
   updateSpeechButtons();
+  speechStatus.textContent = "继续朗读。";
+  if (cloud && chapterBuffer) {
+    void runChapterBuffer(state.speech.token);
+    return;
+  }
+  const token = state.speech.token;
   speechTimer = window.setTimeout(() => pump(token), 40);
 }
 
 function stopSpeech() {
   window.clearTimeout(speechTimer);
-  passageToken += 1;
+  haltPassage();
   state.speech.token += 1;
   state.speech.auto = false;
   state.speech.status = "idle";
   state.speech.cursor = 0;
   state.speech.sentences = [];
   clearSpeakHighlight();
+  stopChapterAudio();
   if (canSpeak()) window.speechSynthesis.cancel();
   speechStatus.textContent = "";
   updateSpeechButtons();
@@ -478,6 +521,10 @@ function stopSpeech() {
 function pump(token) {
   const speech = state.speech;
   if (token !== speech.token || speech.status !== "playing") return;
+  if (cloudVoice(voiceSelect.value)) {
+    void pumpCloud(token);
+    return;
+  }
   if (speech.cursor >= speech.sentences.length) {
     finishChapter(token);
     return;
@@ -488,7 +535,7 @@ function pump(token) {
   const utterance = new SpeechSynthesisUtterance(text);
   const voice = selectedVoice();
   utterance.lang = voice?.lang || "zh-CN";
-  utterance.rate = Number(rateSelect.value) || 1;
+  utterance.rate = currentRate();
   if (voice) {
     try { utterance.voice = voice; } catch { /* lang still names the voice */ }
   }
@@ -509,10 +556,64 @@ function pump(token) {
   window.speechSynthesis.speak(utterance);
 }
 
+async function pumpCloud(token) {
+  const speech = state.speech;
+  if (token !== speech.token || speech.status !== "playing") return;
+  if (speech.cursor >= speech.sentences.length) {
+    finishChapter(token);
+    return;
+  }
+  const piece = speech.sentences[speech.cursor];
+  highlightSpoken(piece.start, piece.end);
+  speechStatus.textContent = `正在朗读：${piece.text}`;
+  const ctrl = new AbortController();
+  speech.abort = ctrl;
+  try {
+    const result = await synthesizeCloud({
+      voiceId: voiceSelect.value,
+      text: piece.text,
+      rate: currentRate(),
+      signal: ctrl.signal,
+      sessionId: speech.session,
+    });
+    if (token !== speech.token || speech.status !== "playing") return;
+    showCloudNote(result.note);
+    chapterBuffer = await decodeAudio(result.blob);
+    chapterOffset = 0;
+  } catch (error) {
+    if (error.name === "AbortError" || token !== speech.token || speech.status !== "playing") return;
+    failCloud(error);
+    return;
+  }
+  await runChapterBuffer(token);
+}
+
+async function runChapterBuffer(token) {
+  const speech = state.speech;
+  if (token !== speech.token || speech.status !== "playing" || !chapterBuffer) return;
+  const outcome = await playDecoded(chapterBuffer, chapterOffset, "chapter");
+  if (token !== speech.token) return;
+  if (outcome.reason === "pause") {
+    chapterOffset = outcome.offset;
+    return;
+  }
+  if (outcome.reason === "error" && speech.status === "playing") {
+    failCloud(new CloudSpeechError("这一句的音频没有播出来。"));
+    return;
+  }
+  chapterBuffer = null;
+  chapterOffset = 0;
+  if (outcome.reason !== "end" || speech.status !== "playing") return;
+  speech.cursor += 1;
+  void pumpCloud(token);
+}
+
 function updateSpeechButtons() {
   const status = state.speech.status;
   const hasText = Boolean(state.book && chapterText());
-  speakButton.disabled = !hasText || status === "playing" || !canSpeak();
+  const cloud = cloudVoice(voiceSelect.value);
+  const engineOk = cloud ? cloudReady(cloud.id) : canSpeak();
+  speakButton.disabled = !hasText || status === "playing" || !engineOk;
   speakButton.textContent = status === "paused" ? "继续" : "朗读";
   pauseButton.disabled = status !== "playing";
   stopButton.disabled = status === "idle";
@@ -560,17 +661,28 @@ function finishChapter(token, hops = 0) {
 }
 
 function speakPassage(text) {
-  if (!canSpeak()) {
+  const cloud = cloudVoice(voiceSelect.value);
+  if (cloud && !cloudReady(cloud.id)) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = `${cloud.label}还不能用。请在「语音密钥」里填写对应的密钥。系统人声不需要密钥。`;
+    return;
+  }
+  if (!cloud && !canSpeak()) {
     voiceHint.hidden = false;
     voiceHint.textContent = "这个浏览器没有朗读接口。";
     return;
   }
   const sentences = speechChunks(text);
   if (!sentences.length) return;
+  prepareAudio();
   if (state.speech.status === "playing") pauseSpeech();
-  else window.speechSynthesis.cancel();
+  else if (canSpeak()) window.speechSynthesis.cancel();
   clearSpeakHighlight();
-  passageToken += 1;
+  if (cloud) {
+    void speakCloudPassage(sentences);
+    return;
+  }
+  haltPassage();
   const token = passageToken;
   let cursor = 0;
   const step = () => {
@@ -582,7 +694,7 @@ function speakPassage(text) {
     const utterance = new SpeechSynthesisUtterance(sentences[cursor].text);
     const voice = selectedVoice();
     utterance.lang = voice?.lang || "zh-CN";
-    utterance.rate = Number(rateSelect.value) || 1;
+    utterance.rate = currentRate();
     if (voice) {
       try { utterance.voice = voice; } catch { /* keep the language */ }
     }
@@ -603,45 +715,82 @@ function speakPassage(text) {
   window.setTimeout(step, 40);
 }
 
+async function speakCloudPassage(sentences) {
+  haltPassage();
+  const token = passageToken;
+  const session = crypto.randomUUID();
+  for (let cursor = 0; cursor < sentences.length; cursor += 1) {
+    if (token !== passageToken) return;
+    const text = sentences[cursor].text;
+    speechStatus.textContent = `正在朗读选区：${text}`;
+    const ctrl = new AbortController();
+    passageAbort = ctrl;
+    try {
+      const result = await synthesizeCloud({
+        voiceId: voiceSelect.value,
+        text,
+        rate: currentRate(),
+        signal: ctrl.signal,
+        sessionId: session,
+      });
+      if (token !== passageToken) return;
+      showCloudNote(result.note);
+      const buffer = await decodeAudio(result.blob);
+      const outcome = await playDecoded(buffer, 0, "passage");
+      if (token !== passageToken || outcome.reason !== "end") return;
+    } catch (error) {
+      if (error.name === "AbortError" || token !== passageToken) return;
+      speechStatus.textContent = error instanceof CloudSpeechError ? error.message : "官方语音服务没有读出选区。";
+      return;
+    }
+  }
+  if (token === passageToken) speechStatus.textContent = "选区读完了。";
+}
+
 function fillVoices() {
-  if (!canSpeak()) {
-    setVoicePlaceholder("这台设备没有朗读接口", true);
-    updateVoiceHint();
-    return;
-  }
-  const voices = window.speechSynthesis.getVoices();
-  if (!voices.length) {
-    setVoicePlaceholder("正在读取这台设备上的语音…", true);
-    updateVoiceHint();
-    return;
-  }
+  const voices = canSpeak() ? window.speechSynthesis.getVoices() : [];
   const saved = stored(VOICE_KEY);
   const chinese = voices.filter(isChineseVoice).sort(compareChineseVoices);
   const others = voices.filter((voice) => !isChineseVoice(voice)).sort(compareOtherVoices);
   const chosen = resolveVoiceChoice(voices, chinese, saved);
   voiceSelect.replaceChildren();
-  if (chinese.length) voiceSelect.append(voiceGroup("中文", chinese));
-  if (others.length) voiceSelect.append(voiceGroup("其他语言", others));
-  const browserDefault = document.createElement("option");
-  browserDefault.value = "";
-  browserDefault.textContent = "浏览器默认";
-  voiceSelect.append(browserDefault);
+  voiceSelect.append(cloudGroup());
+  if (voices.length) {
+    if (chinese.length) voiceSelect.append(voiceGroup("中文", chinese));
+    if (others.length) voiceSelect.append(voiceGroup("其他语言", others));
+    const browserDefault = document.createElement("option");
+    browserDefault.value = "";
+    browserDefault.textContent = "浏览器默认";
+    voiceSelect.append(browserDefault);
+  } else {
+    const waiting = document.createElement("option");
+    waiting.value = "";
+    waiting.textContent = canSpeak() ? "正在读取这台设备上的语音…" : "这台设备没有系统朗读";
+    voiceSelect.append(waiting);
+  }
   voiceSelect.disabled = false;
-  voiceSelect.value = chosen;
+  if ([...voiceSelect.options].some((option) => option.value === chosen)) voiceSelect.value = chosen;
   updateVoiceHint();
+  updateSpeechButtons();
 }
 
-function setVoicePlaceholder(text, disabled) {
-  voiceSelect.replaceChildren();
-  const option = document.createElement("option");
-  option.value = "";
-  option.textContent = text;
-  voiceSelect.append(option);
-  voiceSelect.disabled = disabled;
-  voiceSelect.value = "";
+function cloudGroup() {
+  const group = document.createElement("optgroup");
+  group.label = "专业人声";
+  for (const voice of CLOUD_VOICES) {
+    const option = document.createElement("option");
+    const ready = cloudReady(voice.id);
+    option.value = voice.id;
+    option.disabled = !ready;
+    option.textContent = ready ? voice.label : `${voice.label}（需要密钥）`;
+    option.title = voice.note;
+    group.append(option);
+  }
+  return group;
 }
 
 function resolveVoiceChoice(voices, chinese, saved) {
+  if (saved && cloudVoice(saved)) return saved;
   if (saved && saved !== VOICE_BROWSER && voices.some((voice) => voiceId(voice) === saved)) return saved;
   if (saved === VOICE_BROWSER) return "";
   return chinese.length ? voiceId(chinese[0]) : "";
@@ -727,6 +876,17 @@ function voiceGroup(label, voices) {
 }
 
 function updateVoiceHint() {
+  const cloud = cloudVoice(voiceSelect.value);
+  if (cloud && !cloudReady(cloud.id)) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = `${cloud.label}还不能用。请在「语音密钥」里填写对应的密钥。系统人声不需要密钥。`;
+    return;
+  }
+  if (cloud) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = cloud.note;
+    return;
+  }
   if (!canSpeak()) {
     voiceHint.hidden = false;
     voiceHint.textContent = "这个浏览器没有朗读接口。";
@@ -1105,8 +1265,152 @@ function chapterPlainText(resource) {
 function closeToolPanels() {
   document.querySelector("#search-panel").hidden = true;
   document.querySelector("#bookmark-panel").hidden = true;
+  document.querySelector("#key-panel").hidden = true;
   document.querySelector("#show-search").setAttribute("aria-expanded", "false");
   document.querySelector("#show-bookmarks").setAttribute("aria-expanded", "false");
+  document.querySelector("#show-keys").setAttribute("aria-expanded", "false");
+}
+
+function toggleKeys() {
+  const panel = document.querySelector("#key-panel");
+  panel.hidden = !panel.hidden;
+  document.querySelector("#show-keys").setAttribute("aria-expanded", String(!panel.hidden));
+  if (panel.hidden) return;
+  document.body.classList.add("toc-open");
+  syncTocToggle();
+  fillKeyForm();
+  panel.scrollIntoView({ block: "nearest" });
+}
+
+function fillKeyForm() {
+  const creds = loadCredentials();
+  document.querySelector("#azure-key").value = creds.azureKey;
+  document.querySelector("#azure-region").value = creds.azureRegion;
+  document.querySelector("#volc-key").value = creds.volcApiKey;
+  document.querySelector("#volc-app").value = creds.volcAppId;
+  document.querySelector("#volc-token").value = creds.volcAccessKey;
+}
+
+function saveKeys() {
+  const creds = saveCredentials({
+    azureKey: document.querySelector("#azure-key").value,
+    azureRegion: document.querySelector("#azure-region").value,
+    volcApiKey: document.querySelector("#volc-key").value,
+    volcAppId: document.querySelector("#volc-app").value,
+    volcAccessKey: document.querySelector("#volc-token").value,
+  });
+  fillVoices();
+  const status = document.querySelector("#keys-status");
+  if (creds.azureKey && !/^[a-z0-9]+$/.test(creds.azureRegion)) {
+    status.textContent = "已保存在这台浏览器。Azure 还需要填写区域，例如 eastasia。";
+  } else {
+    status.textContent = "已保存在这台浏览器。";
+  }
+}
+
+function clearKeys() {
+  clearCredentials();
+  for (const id of ["#azure-key", "#azure-region", "#volc-key", "#volc-app", "#volc-token"]) {
+    document.querySelector(id).value = "";
+  }
+  fillVoices();
+  document.querySelector("#keys-status").textContent = "已从这台浏览器清除。";
+}
+
+function currentRate() {
+  const rate = Number(rateSelect.value);
+  return Number.isFinite(rate) && rate > 0 ? rate : 1;
+}
+
+function prepareAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === "suspended") void audioCtx.resume();
+  return audioCtx;
+}
+
+async function decodeAudio(blob) {
+  const ctx = prepareAudio();
+  if (!ctx) throw new CloudSpeechError("这个浏览器不能播放音频。");
+  const bytes = await blob.arrayBuffer();
+  try {
+    return await ctx.decodeAudioData(bytes.slice(0));
+  } catch {
+    throw new CloudSpeechError("这一句的音频没有播出来。");
+  }
+}
+
+function playDecoded(buffer, offset, kind) {
+  const ctx = audioCtx;
+  return new Promise((resolve) => {
+    if (!ctx || !buffer) {
+      resolve({ reason: "error", offset: 0 });
+      return;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    const startOffset = Math.min(Math.max(offset, 0), Math.max(0, buffer.duration - 0.01));
+    const startedAt = ctx.currentTime;
+    let settled = false;
+    const finish = (reason) => {
+      if (settled) return;
+      settled = true;
+      const played = Math.min(buffer.duration, startOffset + Math.max(0, ctx.currentTime - startedAt));
+      try { source.stop(); } catch { /* already stopped */ }
+      try { source.disconnect(); } catch { /* already disconnected */ }
+      if (kind === "chapter" && settleChapter === finish) settleChapter = null;
+      if (kind === "passage" && settlePassage === finish) settlePassage = null;
+      if (kind === "chapter" && chapterSource === source) chapterSource = null;
+      if (kind === "passage" && passageSource === source) passageSource = null;
+      resolve({ reason, offset: played });
+    };
+    source.onended = () => finish("end");
+    if (kind === "chapter") {
+      chapterSource = source;
+      settleChapter = finish;
+    } else {
+      passageSource = source;
+      settlePassage = finish;
+    }
+    try {
+      source.start(0, startOffset);
+    } catch {
+      finish("error");
+    }
+  });
+}
+
+function stopChapterAudio() {
+  state.speech.abort?.abort();
+  state.speech.abort = null;
+  chapterBuffer = null;
+  chapterOffset = 0;
+  if (settleChapter) settleChapter("stop");
+}
+
+function haltPassage() {
+  passageToken += 1;
+  passageAbort?.abort();
+  passageAbort = null;
+  if (settlePassage) settlePassage("stop");
+}
+
+function showCloudNote(note) {
+  if (!note) return;
+  voiceHint.hidden = false;
+  voiceHint.textContent = note;
+}
+
+function failCloud(error) {
+  state.speech.status = "idle";
+  state.speech.auto = false;
+  chapterBuffer = null;
+  chapterOffset = 0;
+  clearSpeakHighlight();
+  speechStatus.textContent = error instanceof CloudSpeechError ? error.message : "官方语音服务没有读出这一句。";
+  updateSpeechButtons();
 }
 
 function readJSON(key) {
