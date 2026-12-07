@@ -7,6 +7,13 @@ const THEME_KEY = "echoread-preview-theme";
 const RATE_KEY = "echoread-preview-rate";
 const VOICE_KEY = "echoread-preview-voice";
 const VOICE_BROWSER = "browser";
+const RECENT_KEY = "echoread-preview-recent";
+const NOVELTY_NAMES = new Set([
+  "albert", "bahh", "bells", "boing", "bubbles", "cellos", "deranged", "eddy", "flo",
+  "fred", "grandma", "grandpa", "hysterical", "jester", "junior", "kathy", "organ",
+  "princess", "ralph", "reed", "rocko", "sandy", "shelley", "superstar", "trinoids",
+  "whisper", "wobble", "zarvox",
+]);
 const PROGRESS_PREFIX = "echoread-preview-progress:";
 const BOOKMARK_PREFIX = "echoread-preview-bookmarks:";
 const FONT_MIN = 16;
@@ -61,6 +68,7 @@ const state = {
   holdProgress: false,
   searchHits: [],
   searchAt: -1,
+  searchTruncated: false,
 };
 
 let speechTimer = 0;
@@ -127,16 +135,12 @@ function init() {
   document.querySelector("#keys-clear").addEventListener("click", clearKeys);
   document.querySelector("#add-bookmark").addEventListener("click", addBookmark);
   document.querySelector("#show-bookmarks").addEventListener("click", () => {
-    const panel = document.querySelector("#bookmark-panel");
-    panel.hidden = !panel.hidden;
-    document.querySelector("#show-bookmarks").setAttribute("aria-expanded", String(!panel.hidden));
-    if (!panel.hidden) renderBookmarks();
+    togglePanel(document.querySelector("#bookmark-panel"), document.querySelector("#show-bookmarks"), () => renderBookmarks());
   });
   document.querySelector("#show-search").addEventListener("click", () => {
-    const panel = document.querySelector("#search-panel");
-    panel.hidden = !panel.hidden;
-    document.querySelector("#show-search").setAttribute("aria-expanded", String(!panel.hidden));
-    if (!panel.hidden) document.querySelector("#search-input").focus();
+    togglePanel(document.querySelector("#search-panel"), document.querySelector("#show-search"), () => {
+      document.querySelector("#search-input").focus();
+    });
   });
   document.querySelector("#search-go").addEventListener("click", () => runSearch(0));
   document.querySelector("#search-next").addEventListener("click", () => stepSearch(1));
@@ -160,6 +164,7 @@ function init() {
     window.speechSynthesis.onvoiceschanged = refreshVoices;
   }
   fillVoices();
+  renderRecent();
   refreshControls();
   syncTocToggle();
   selectionApi = bindSelection({
@@ -235,6 +240,7 @@ function adoptBook(book, label, key) {
   }
   showChapter(index, "", { force: true });
   toolbar.hidden = false;
+  rememberBook(book, label, key);
   renderBookmarks();
 }
 
@@ -750,8 +756,10 @@ async function speakCloudPassage(sentences) {
 function fillVoices() {
   const voices = canSpeak() ? window.speechSynthesis.getVoices() : [];
   const saved = stored(VOICE_KEY);
-  const chinese = voices.filter(isChineseVoice).sort(compareChineseVoices);
-  const others = voices.filter((voice) => !isChineseVoice(voice)).sort(compareOtherVoices);
+  const novelty = voices.filter(isNoveltyVoice).sort(compareOtherVoices);
+  const readable = voices.filter((voice) => !isNoveltyVoice(voice));
+  const chinese = readable.filter(isChineseVoice).sort(compareChineseVoices);
+  const others = readable.filter((voice) => !isChineseVoice(voice)).sort(compareOtherVoices);
   const chosen = resolveVoiceChoice(voices, chinese, saved);
   voiceSelect.replaceChildren();
   voiceSelect.append(cloudGroup());
@@ -762,6 +770,7 @@ function fillVoices() {
     browserDefault.value = "";
     browserDefault.textContent = "浏览器默认";
     voiceSelect.append(browserDefault);
+    if (novelty.length) voiceSelect.append(voiceGroup("趣味人声", novelty));
   } else {
     const waiting = document.createElement("option");
     waiting.value = "";
@@ -794,6 +803,13 @@ function resolveVoiceChoice(voices, chinese, saved) {
   if (saved && saved !== VOICE_BROWSER && voices.some((voice) => voiceId(voice) === saved)) return saved;
   if (saved === VOICE_BROWSER) return "";
   return chinese.length ? voiceId(chinese[0]) : "";
+}
+
+function isNoveltyVoice(voice) {
+  const blob = `${voice.name || ""} ${voice.voiceURI || ""}`.toLowerCase();
+  if (blob.includes("eloquence") || blob.includes("bad news") || blob.includes("good news")) return true;
+  const tokens = blob.split(/[^a-z0-9]+/).filter(Boolean);
+  return tokens.some((token) => NOVELTY_NAMES.has(token));
 }
 
 function selectedVoice() {
@@ -897,9 +913,15 @@ function updateVoiceHint() {
     voiceHint.hidden = true;
     return;
   }
-  const chinese = voices.some(isChineseVoice);
-  voiceHint.hidden = chinese;
-  if (!chinese) voiceHint.textContent = "这台设备上没有中文语音。列表里是浏览器目前能用的其他人声。";
+  const readableChinese = voices.some((voice) => isChineseVoice(voice) && !isNoveltyVoice(voice));
+  if (readableChinese) {
+    voiceHint.hidden = true;
+    return;
+  }
+  voiceHint.hidden = false;
+  voiceHint.textContent = voices.some((voice) => isChineseVoice(voice) && isNoveltyVoice(voice))
+    ? "「中文」里还没有美嘉、婷婷这类语音。Eddy、Flo 等在列表底部的「趣味人声」。"
+    : "这台设备上没有中文语音。列表里是浏览器目前能用的其他人声。";
 }
 
 function canSpeak() {
@@ -973,6 +995,50 @@ function syncTocToggle() {
 function sameText(left, right) {
   const flatten = (value) => String(value || "").split(/\s+/).filter(Boolean).join(" ");
   return flatten(left) === flatten(right);
+}
+
+function rememberBook(book, label, key) {
+  if (!key) return;
+  const title = displayTitle(book, label);
+  const items = readRecent().filter((item) => item.key !== key);
+  items.unshift({
+    key,
+    title,
+    author: book.creator || "",
+    file: label || "",
+    at: Date.now(),
+  });
+  writeJSON(RECENT_KEY, items.slice(0, 6));
+  renderRecent();
+}
+
+function readRecent() {
+  const stored = readJSON(RECENT_KEY);
+  return Array.isArray(stored) ? stored.filter((item) => item && item.title) : [];
+}
+
+function renderRecent() {
+  const host = document.querySelector("#recent");
+  const list = document.querySelector("#recent-list");
+  const status = document.querySelector("#recent-status");
+  if (!host || !list) return;
+  const items = readRecent();
+  host.hidden = items.length === 0;
+  list.replaceChildren();
+  if (status) status.textContent = "";
+  for (const item of items) {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "recent-book";
+    button.textContent = item.author ? `${item.title} · ${item.author}` : item.title;
+    button.addEventListener("click", () => {
+      const file = item.file && item.file !== item.title ? `文件「${item.file}」` : `「${item.title}」`;
+      status.textContent = `请再选择${file}。进度还在这台浏览器里，这个页面不能替你打开它。`;
+    });
+    row.append(button);
+    list.append(row);
+  }
 }
 
 function displayTitle(book, label) {
@@ -1117,21 +1183,30 @@ function addBookmark() {
   const quote = (selectedText || viewportQuote() || chapter.title).slice(0, 42);
   const stored = readJSON(BOOKMARK_PREFIX + state.bookKey) || { items: [] };
   stored.items = Array.isArray(stored.items) ? stored.items : [];
-  stored.items.unshift({
-    id: `b-${Date.now().toString(36)}`,
-    resource: chapter.resource,
-    title: chapter.title,
-    quote,
-  });
-  stored.items = stored.items.slice(0, 80);
+  const existing = stored.items.findIndex((item) => item.resource === chapter.resource && item.quote === quote);
+  let note = "已加上书签。";
+  if (existing >= 0) {
+    const [item] = stored.items.splice(existing, 1);
+    stored.items.unshift(item);
+    note = "这本书签已经在了。";
+  } else {
+    stored.items.unshift({
+      id: `b-${Date.now().toString(36)}`,
+      resource: chapter.resource,
+      title: chapter.title,
+      quote,
+    });
+    stored.items = stored.items.slice(0, 80);
+  }
   writeJSON(BOOKMARK_PREFIX + state.bookKey, stored);
-  document.querySelector("#bookmark-panel").hidden = false;
-  document.querySelector("#show-bookmarks").setAttribute("aria-expanded", "true");
-  renderBookmarks();
+  showSidePanel(document.querySelector("#bookmark-panel"), document.querySelector("#show-bookmarks"));
+  renderBookmarks(note);
 }
 
-function renderBookmarks() {
+function renderBookmarks(note = "") {
   const list = document.querySelector("#bookmark-list");
+  const status = document.querySelector("#bookmark-status");
+  if (status) status.textContent = note;
   list.replaceChildren();
   const stored = state.bookKey ? readJSON(BOOKMARK_PREFIX + state.bookKey) : null;
   const items = stored?.items || [];
@@ -1173,10 +1248,19 @@ function onBookmarkClick(event) {
     return;
   }
   const item = items.find((entry) => entry.id === button.dataset.bookmark);
-  if (!item) return;
+  if (!item || !state.book) return;
   const index = state.book.chapters.findIndex((chapter) => chapter.resource === item.resource);
-  if (index < 0) return;
-  state.afterSearch = () => scrollToQuote(item.quote);
+  if (index < 0) {
+    document.querySelector("#bookmark-status").textContent = "这一章已经不在书里。";
+    return;
+  }
+  if (index === state.index && state.ready) {
+    if (!scrollToQuote(item.quote)) document.querySelector("#bookmark-status").textContent = "没有在这一节里找到书签上的句子。";
+    return;
+  }
+  state.afterSearch = () => {
+    if (!scrollToQuote(item.quote)) document.querySelector("#bookmark-status").textContent = "没有在这一节里找到书签上的句子。";
+  };
   showChapter(index, "");
 }
 
@@ -1184,21 +1268,33 @@ function runSearch(at) {
   const query = document.querySelector("#search-input").value.trim();
   const status = document.querySelector("#search-status");
   clearSearchHighlight();
-  if (!query || !state.book) {
+  state.searchTruncated = false;
+  if (!state.book) {
     state.searchHits = [];
     state.searchAt = -1;
-    status.textContent = query ? "" : "请输入要查找的词。";
+    status.textContent = "请先打开一本书。";
+    return;
+  }
+  if (!query) {
+    state.searchHits = [];
+    state.searchAt = -1;
+    status.textContent = "请输入要查找的词。";
     return;
   }
   const needle = query.toLowerCase();
   const hits = [];
+  let truncated = false;
   for (const chapter of state.book.chapters) {
     const text = chapterPlainText(chapter.resource);
     const hay = text.toLowerCase();
     let from = 0;
-    while (hits.length < 80) {
+    while (!truncated) {
       const found = hay.indexOf(needle, from);
       if (found < 0) break;
+      if (hits.length >= 80) {
+        truncated = true;
+        break;
+      }
       hits.push({
         resource: chapter.resource,
         title: chapter.title,
@@ -1207,8 +1303,10 @@ function runSearch(at) {
       });
       from = found + Math.max(query.length, 1);
     }
+    if (truncated) break;
   }
   state.searchHits = hits;
+  state.searchTruncated = truncated;
   if (!hits.length) {
     state.searchAt = -1;
     status.textContent = `没有找到「${query}」。`;
@@ -1231,7 +1329,8 @@ function showHit(index) {
   if (!hit) return;
   state.searchAt = index;
   const status = document.querySelector("#search-status");
-  status.textContent = `第 ${index + 1} / ${state.searchHits.length} 处 · ${hit.title}`;
+  const limit = state.searchTruncated ? "。只列出前 80 处" : "";
+  status.textContent = `第 ${index + 1} / ${state.searchHits.length} 处 · ${hit.title}${limit}`;
   const reveal = () => highlightSearch(hit.offset, hit.offset + hit.length);
   const chapterIndex = state.book.chapters.findIndex((chapter) => chapter.resource === hit.resource);
   if (chapterIndex < 0) return;
@@ -1272,13 +1371,26 @@ function closeToolPanels() {
 }
 
 function toggleKeys() {
-  const panel = document.querySelector("#key-panel");
-  panel.hidden = !panel.hidden;
-  document.querySelector("#show-keys").setAttribute("aria-expanded", String(!panel.hidden));
-  if (panel.hidden) return;
-  document.body.classList.add("toc-open");
-  syncTocToggle();
-  fillKeyForm();
+  togglePanel(document.querySelector("#key-panel"), document.querySelector("#show-keys"), fillKeyForm);
+}
+
+function togglePanel(panel, button, onOpen) {
+  if (!panel.hidden) {
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    return;
+  }
+  showSidePanel(panel, button);
+  onOpen?.();
+}
+
+function showSidePanel(panel, button) {
+  panel.hidden = false;
+  button?.setAttribute("aria-expanded", "true");
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    document.body.classList.add("toc-open");
+    syncTocToggle();
+  }
   panel.scrollIntoView({ block: "nearest" });
 }
 
@@ -1301,10 +1413,15 @@ function saveKeys() {
   });
   fillVoices();
   const status = document.querySelector("#keys-status");
+  const ready = [];
+  if (creds.azureKey && /^[a-z0-9]+$/.test(creds.azureRegion)) ready.push("云希和晓晓");
+  if (creds.volcApiKey || (creds.volcAppId && creds.volcAccessKey)) ready.push("温柔女声和磁性男声");
   if (creds.azureKey && !/^[a-z0-9]+$/.test(creds.azureRegion)) {
     status.textContent = "已保存在这台浏览器。Azure 还需要填写区域，例如 eastasia。";
+  } else if (!ready.length) {
+    status.textContent = "没有可用的密钥。专业人声仍不可选，系统人声不受影响。";
   } else {
-    status.textContent = "已保存在这台浏览器。";
+    status.textContent = `已保存在这台浏览器。${ready.join("、")}可以选了。`;
   }
 }
 

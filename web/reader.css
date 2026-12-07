@@ -344,6 +344,21 @@ aside {
 }
 .loading { font-size: 1.2rem; color: var(--muted); }
 .empty p { margin: 0.4rem 0; color: var(--muted); line-height: 1.7; }
+.recent { margin-top: 1.5rem; text-align: start; }
+.recent-title { margin: 0 0 0.25rem; color: var(--ink); font-size: 0.95rem; }
+.recent-list { list-style: none; margin: 0; padding: 0; }
+.recent-book {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.28rem 0.15rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+}
+.recent-note { margin: 0.45rem 0 0; color: var(--muted); font-size: 0.82rem; line-height: 1.55; }
 .message {
   max-width: 42rem;
   margin: 1rem auto 0;

@@ -67,6 +67,7 @@
       </div>
       <div id="bookmark-panel" class="side-panel" hidden>
         <p class="note-label">书签</p>
+        <p id="bookmark-status" class="side-status"></p>
         <div id="bookmark-list"></div>
       </div>
     </aside>
@@ -78,6 +79,12 @@
           <h2>还没有打开书</h2>
           <p>选一本本地的 .epub，就可以按目录试读，也可以把文件拖到这个窗口。</p>
           <p>请用本地服务打开这个页面，不要直接双击 HTML 文件。</p>
+          <div id="recent" class="recent" hidden>
+            <p class="recent-title">最近读过</p>
+            <ul id="recent-list" class="recent-list"></ul>
+            <p class="recent-note">浏览器不能替你重新打开本地文件。再选一次同一个 EPUB，进度、划线和书签还会在。</p>
+            <p id="recent-status" class="recent-note"></p>
+          </div>
         </section>
         <article id="chapter" class="sheet" hidden>
           <p id="chapter-kicker" class="kicker"></p>
