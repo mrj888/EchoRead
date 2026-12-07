@@ -75,3 +75,9 @@ xcrun simctl list devices available
 - 脚本本机实测：核心检查通过，然后以退出码2明确报告Xcode缺失；未误报完整验收通过。见 Logs/m0-script.log。
 - 添加 Docs/M0-MANUAL-CHECKLIST.md，保留真实朗读及视觉验收项目。
 - 已准备 .github/workflows/m0.yml：手动触发、macos-15、35分钟超时、只读仓库权限、日志保留7天。配置尚未上传或在云端执行；GitHub CLI账号mrj888已登录，本项目没有远程仓库，待确定目标仓库。
+
+## 云端资源已配置
+- 经用户授权创建私有仓库：https://github.com/mrj888/EchoRead ，本地origin与main已关联并上传。
+- 2026-12-07首次手动启动：https://github.com/mrj888/EchoRead/actions/runs/47797030552 。
+- 已确认macOS runner成功分配、检出代码成功，任务进入Xcode及模拟器环境检查。启动时尚无完整编译/测试结果，M0仍未验收。
+- 工作流采用macos-15、35分钟超时、只读仓库权限、手动触发、7天结果保留；未配置Apple签名、iCloud或付费额度变更。
