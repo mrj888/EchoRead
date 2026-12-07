@@ -100,12 +100,14 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
 - 接受 `text/html` spine，去掉 href 片段；`dc:title` / `dc:creator` 只取第一个。`mimetype` 允许首尾空白。
 - `META-INF/encryption.xml` 里只要加密了非字体，或算法不是 IDPF 字体混淆（`http://www.idpf.org/2008/embedding`），就拒绝并删掉探针自己创建的目录。只混淆 ttf/otf/woff/woff2 的书仍可打开。
 - 目录 href 越界与 ZIP 路径一样拒绝。
-- 样本：`nav.epub`、`ncx.epub`、`encrypted.epub`、`fontenc.epub`、`badnav.epub`，由 `Scripts/make-epub-fixtures.py` 生成。核心检查在原 21 项上增加上述断言，脚本成功时应打印 33 项。XCTest 在原 11 项上增加 5 项 EPUB 用例，合计 16 项。这些新数字尚未在本环境执行。
+- 样本：`nav.epub`、`ncx.epub`、`encrypted.epub`、`fontenc.epub`、`badnav.epub`，由 `Scripts/make-epub-fixtures.py` 生成。
 
 同时处理已确认的 iOS UI 阻塞：
 
-- UI 测试目标写明 `TEST_HOST` 为 `EchoRead.app` 内的可执行文件。Swift 包里的可执行产品改名为 `EchoReadApp`，避免和 App 产品同名后，测试主机被解析成不存在的 `Debug-iphonesimulator/EchoRead`。
-- 侧栏增加可点击的“技术验证”（`openProbeSidebar`）。UI 测试在 10 秒内点击当前可见的 `openProbe` 或 `openProbeSidebar`。`preferredCompactColumn = .detail` 仍保留。Run 47799954878 没有跑到用例，所以这次是否已在 iPhone 模拟器通过，要等新的 Actions 结果。
+- Swift 包里的可执行产品改名为 `EchoReadApp`，避免和 App 产品同名后，测试主机被解析成不存在的 `Debug-iphonesimulator/EchoRead`。UI 测试包继续使用 XCTRunner，不设置 `TEST_HOST`。
+- 侧栏增加可点击的“技术验证”（`openProbeSidebar`）。UI 测试在 10 秒内点击当前可见的 `openProbe` 或 `openProbeSidebar`。`preferredCompactColumn = .detail` 仍保留。
 - iOS 测试目的地加上 `arch=arm64`。发往 `main` 的 pull request 会跑现有 `m0.yml`，手动触发仍然保留。
 
-本代理环境是 Linux，没有 `swift`、`xcodebuild` 或模拟器。不能把本机未执行写成编译或测试通过。Mac 与 iOS 的结果以该 pull request 的 Actions 为准。M0 人工清单仍未执行，M0 不验收。
+[Run 47803888936](https://github.com/mrj888/EchoRead/actions/runs/47803888936)（`b8d7f5e`，pull request）在 macos-15 上：33 项核心检查通过，16 项 XCTest 通过，macOS 与 iOS Simulator 构建成功。macOS UI 测试在编译配置阶段失败：`EchoReadUITests sets both USES_XCTRUNNER and either TEST_HOST or RUNTIME_TEST_HOST`。该提交曾给 UI 测试目标加上 `TEST_HOST`，与 Xcode 16 的 UI 测试运行器冲突。随后已去掉 `TEST_HOST`。iOS UI 测试没有开始。M0 仍未验收。
+
+本代理环境是 Linux，没有 `swift`、`xcodebuild` 或模拟器。上面的 33 项和 16 项是 Actions 产物，不是本机结果。M0 人工清单仍未执行。

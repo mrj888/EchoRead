@@ -38,6 +38,7 @@ sys.exit('No available iPhone simulator. Install an iOS runtime in Xcode.')
 PY
 )}"
 # arch=arm64 avoids the arm64/x86_64 duplicate-destination warning on Apple Silicon runners.
-# TEST_HOST in the UI test target points at EchoRead.app; the package executable is named EchoReadApp so it cannot shadow that bundle.
+# UI tests use the XCTRunner, so the test bundle must not set TEST_HOST.
+# The package executable is named EchoReadApp so it cannot shadow EchoRead.app.
 run ios-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$simulator_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iOS-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
 echo "Automated checks passed. Complete Docs/M0-MANUAL-CHECKLIST.md before accepting M0. Logs: $output"
