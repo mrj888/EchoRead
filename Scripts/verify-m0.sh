@@ -23,8 +23,9 @@ fi
 run unit-tests swift test
 run macos-build xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' -derivedDataPath "$output/DerivedData" CODE_SIGNING_ALLOWED=NO build
 run ios-build xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' -derivedDataPath "$output/DerivedData" CODE_SIGNING_ALLOWED=NO build
-# Use Xcode signing for UI test runners. Choose an installed simulator, not a hardcoded model.
-run macos-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/macOS-UI.xcresult" test
+# Ad-hoc signing supports local macOS/simulator test runners without a development team.
+# This is not a distribution signature. Choose an installed simulator dynamically.
+run macos-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/macOS-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
 xcrun simctl list devices available --json > "$output/simulators.json"
 simulator_id="${ECHOREAD_SIMULATOR_ID:-$(python3 - "$output/simulators.json" <<'PY'
 import json,sys
@@ -36,5 +37,5 @@ for runtime,devices in json.load(open(sys.argv[1]))['devices'].items():
 sys.exit('No available iPhone simulator. Install an iOS runtime in Xcode.')
 PY
 )}"
-run ios-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$simulator_id" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iOS-UI.xcresult" test
+run ios-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$simulator_id" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iOS-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
 echo "Automated checks passed. Complete Docs/M0-MANUAL-CHECKLIST.md before accepting M0. Logs: $output"
