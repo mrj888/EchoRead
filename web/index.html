@@ -55,7 +55,17 @@
       </div>
       <div id="sync-panel" class="side-panel" hidden>
         <p class="note-label">同步</p>
-        <p class="side-status">划线、备注、书签和阅读进度。语音密钥不会写进这个文件。</p>
+        <p class="side-status">划线、备注、书签和阅读进度。语音密钥和登录令牌不会写进同步文件。</p>
+        <div class="note-actions">
+          <button type="button" id="google-sign-in">用 Google 账号登录</button>
+          <button type="button" id="google-sign-out" hidden>退出</button>
+        </div>
+        <label class="note-label" for="google-client">Google OAuth 客户端 ID</label>
+        <input id="google-client" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="….apps.googleusercontent.com">
+        <p class="side-status">只保存在这台浏览器。这不是 Gmail 地址。还没填写时，登录按钮看得见，但登录不能用。</p>
+        <div class="note-actions">
+          <button type="button" id="google-client-save">保存客户端 ID</button>
+        </div>
         <div class="note-actions">
           <button type="button" id="sync-export">导出</button>
           <button type="button" id="sync-import-btn">导入</button>

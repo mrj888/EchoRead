@@ -1,6 +1,6 @@
 // Highlights, bookmarks, and progress for this browser.
-// Manual JSON export/import, and optional sync through serve.py.
-// API keys are never included.
+// Manual JSON export/import, optional sync through serve.py, and optional Google Drive.
+// API keys, the OAuth client ID, and access tokens are never included.
 
 const FORMAT = "echoread-preview-sync";
 const VERSION = 1;
@@ -9,6 +9,20 @@ const BOOKMARK_PREFIX = "echoread-preview-bookmarks:";
 const PROGRESS_PREFIX = "echoread-preview-progress:";
 const RECENT_KEY = "echoread-preview-recent";
 
+import {
+  DriveAuth,
+  DriveConflict,
+  DriveFailure,
+  hasStoredSession,
+  loadClientId,
+  pullDrive,
+  pushDrive,
+  saveClientId,
+  signIn,
+  signOut,
+  signedIn,
+} from "./google-drive.js";
+
 let quiet = 0;
 let transport = null;
 let lastStatus = null;
@@ -16,6 +30,7 @@ let timer = 0;
 let running = false;
 let again = false;
 let onApplied = () => {};
+let panelStamp = 0;
 
 export function touchLibrary() {
   if (quiet) return;
@@ -49,6 +64,22 @@ export function bindLibrary(options = {}) {
   });
   document.querySelector("#sync-save")?.addEventListener("click", () => {
     void saveSyncPath(document.querySelector("#sync-path").value);
+  });
+  document.querySelector("#google-client-save")?.addEventListener("click", () => {
+    try {
+      saveClientId(document.querySelector("#google-client").value);
+      setSyncStatus(savedClientMessage());
+    } catch (error) {
+      setSyncStatus(error.message || "没有保存客户端 ID。");
+    }
+  });
+  document.querySelector("#google-sign-in")?.addEventListener("click", () => {
+    void signInGoogle();
+  });
+  document.querySelector("#google-sign-out")?.addEventListener("click", () => {
+    signOut();
+    paintGoogleButtons();
+    setSyncStatus(`已退出。云端文件和这台浏览器里的划线都还在。${modeText()}`);
   });
   window.addEventListener("echoread-library", () => scheduleSync());
   void refreshSyncPanel();
@@ -169,55 +200,142 @@ async function runSync() {
 }
 
 async function pullMergePush() {
-  const ready = await detectServer();
-  if (!ready || !lastStatus?.configured) return;
+  const localOn = (await detectServer()) && Boolean(lastStatus?.configured);
+  const googleOn = loadClientId() && hasStoredSession();
+  if (!localOn && !googleOn) return;
+  let driveCursor = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const remote = await fetch("/sync/file", { cache: "no-store" });
-    if (!remote.ok) {
-      setSyncStatus("没有读到同步文件。");
-      return;
+    let changed = false;
+    let localRevision = "";
+    if (localOn) {
+      const remote = await fetch("/sync/file", { cache: "no-store" });
+      if (!remote.ok) {
+        setSyncStatus("没有读到本机同步文件。");
+        return;
+      }
+      localRevision = remote.headers.get("X-Sync-Revision") || "0";
+      const counts = mergeLibrary(await remote.json());
+      changed = changed || Boolean(counts.marks || counts.notes || counts.bookmarks || counts.progress);
     }
-    const revision = remote.headers.get("X-Sync-Revision") || "0";
-    const doc = await remote.json();
-    const counts = mergeLibrary(doc);
-    if (counts.marks || counts.notes || counts.bookmarks || counts.progress) onApplied();
+    let useGoogle = googleOn;
+    if (googleOn) {
+      try {
+        const remote = await pullDrive();
+        if (!remote) {
+          useGoogle = false;
+          setSyncStatus(`Google 登录已过期，请重新登录。${modeText()}`);
+          paintGoogleButtons();
+        } else {
+          driveCursor = { id: remote.id, etag: remote.etag };
+          const counts = mergeLibrary(remote.doc);
+          changed = changed || Boolean(counts.marks || counts.notes || counts.bookmarks || counts.progress);
+        }
+      } catch (error) {
+        if (error instanceof DriveAuth) {
+          useGoogle = false;
+          setSyncStatus(`Google 登录已过期，请重新登录。${modeText()}`);
+          paintGoogleButtons();
+        } else if (!localOn) {
+          setSyncStatus("没有连上 Google Drive。");
+          return;
+        } else {
+          useGoogle = false;
+          setSyncStatus("没有连上 Google Drive。本机同步文件仍会写入。");
+        }
+      }
+    }
+    if (changed) onApplied();
     const body = JSON.stringify(collectLibrary());
-    const saved = await fetch("/sync/file", {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Sync-Revision": revision,
-      },
-      body,
-    });
-    if (saved.status === 409) continue;
-    if (!saved.ok) {
-      setSyncStatus("同步文件没有写上。");
-      return;
+    if (localOn) {
+      const saved = await fetch("/sync/file", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-Sync-Revision": localRevision },
+        body,
+      });
+      if (saved.status === 409) continue;
+      if (!saved.ok) {
+        setSyncStatus("本机同步文件没有写上。");
+        return;
+      }
+      const info = await saved.json().catch(() => ({}));
+      if (info.revision) lastStatus = { ...lastStatus, revision: info.revision };
     }
-    const info = await saved.json().catch(() => ({}));
-    if (info.revision) lastStatus = { ...lastStatus, revision: info.revision };
-    if (!document.querySelector("#sync-status")?.textContent) setSyncStatus("已和同步文件对齐。");
+    if (useGoogle && driveCursor) {
+      try {
+        driveCursor = await pushDrive(JSON.parse(body), driveCursor);
+      } catch (error) {
+        if (error instanceof DriveConflict) continue;
+        if (error instanceof DriveAuth) {
+          setSyncStatus(`Google 登录已过期，请重新登录。${modeText()}`);
+          paintGoogleButtons();
+          return;
+        }
+        setSyncStatus("Google Drive 没有写上。");
+        return;
+      }
+    }
+    setSyncStatus(`已对齐。${modeText()}`);
+    paintGoogleButtons();
     return;
   }
-  setSyncStatus("同步文件刚被另一台设备写过，这次没有覆盖它。");
+  setSyncStatus("同步目标刚被另一台设备写过，这次没有覆盖它。");
 }
 
 async function refreshSyncPanel() {
-  const status = document.querySelector("#sync-status");
+  const stamp = ++panelStamp;
   const input = document.querySelector("#sync-path");
+  const client = document.querySelector("#google-client");
   transport = null;
-  const ready = await detectServer();
-  if (!ready) {
-    if (status) status.textContent = "自动同步需要用 python3 serve.py 打开本页。导出和导入仍然可用。";
-    return;
-  }
+  await detectServer();
+  if (stamp !== panelStamp) return;
   if (input && lastStatus?.path && !input.value) input.value = lastStatus.path;
-  if (!lastStatus?.configured) {
-    if (status) status.textContent = "还没有设置同步文件。导出和导入仍然可用。";
+  if (client && !client.value) client.value = loadClientId();
+  paintGoogleButtons();
+  setSyncStatus(modeText());
+}
+
+function modeText() {
+  const google = signedIn();
+  const local = Boolean(lastStatus?.configured);
+  let where = "当前只保存在这台浏览器。";
+  if (google && local) where = "当前同步：Google Drive 和本机同步文件。";
+  else if (google) where = "当前同步：Google Drive。文件在应用数据文件夹里，云端硬盘的普通文件列表中看不见。";
+  else if (local) where = "当前同步：本机同步文件。";
+  if (!loadClientId()) return `${where}用 Google 登录需要先填写 OAuth 客户端 ID，否则登录不能用。`;
+  if (!google && hasStoredSession()) return `${where}Google 登录已过期，请重新登录。`;
+  if (!local && !google) return `${where}本机自动同步需要 python3 serve.py，并填写同步文件路径。`;
+  return where;
+}
+
+function savedClientMessage() {
+  return loadClientId()
+    ? "已把客户端 ID 保存在这台浏览器。可以点「用 Google 账号登录」。"
+    : "已清除客户端 ID。登录不能用。";
+}
+
+async function signInGoogle() {
+  panelStamp += 1;
+  try {
+    await signIn();
+  } catch (error) {
+    paintGoogleButtons();
+    if (error instanceof DriveAuth) {
+      setSyncStatus("登录没有完成。若应用还在测试中，请在 Google Cloud 里把你的 Gmail 加为测试用户。");
+    } else if (error instanceof DriveFailure) {
+      setSyncStatus("没有连上 Google 登录服务。");
+    } else {
+      setSyncStatus(error.message || "登录没有完成。");
+    }
     return;
   }
-  if (status && !status.textContent) status.textContent = "已设置同步文件。打开页面和修改划线时会自动对齐。";
+  paintGoogleButtons();
+  setSyncStatus(`已登录。${modeText()}`);
+  scheduleSync();
+}
+
+function paintGoogleButtons() {
+  const out = document.querySelector("#google-sign-out");
+  if (out) out.hidden = !signedIn() && !hasStoredSession();
 }
 
 async function saveSyncPath(value) {
