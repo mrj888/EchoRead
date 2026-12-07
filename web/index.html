@@ -34,6 +34,20 @@
       </div>
       <p id="toc-placeholder" class="toc-placeholder">打开 EPUB 后，目录会显示在这里。</p>
       <nav id="toc" aria-label="目录"></nav>
+      <div id="search-panel" class="side-panel" hidden>
+        <label class="note-label" for="search-input">在本书中查找</label>
+        <input id="search-input" type="search" placeholder="输入词语" autocomplete="off">
+        <div class="note-actions">
+          <button type="button" id="search-go">查找</button>
+          <button type="button" id="search-prev">上一处</button>
+          <button type="button" id="search-next">下一处</button>
+        </div>
+        <p id="search-status" class="side-status"></p>
+      </div>
+      <div id="bookmark-panel" class="side-panel" hidden>
+        <p class="note-label">书签</p>
+        <div id="bookmark-list"></div>
+      </div>
     </aside>
     <main class="reading">
       <div id="stage" class="stage">
@@ -63,6 +77,11 @@
         </div>
         <button type="button" id="theme" class="btn ghost" aria-pressed="false" title="切换暖白或夜间">暖白</button>
         <div class="cluster">
+          <button type="button" id="add-bookmark" class="btn ghost">加书签</button>
+          <button type="button" id="show-bookmarks" class="btn ghost" aria-expanded="false">书签</button>
+          <button type="button" id="show-search" class="btn ghost" aria-expanded="false">查找</button>
+        </div>
+        <div class="cluster">
           <button type="button" id="speak" class="btn primary">朗读</button>
           <button type="button" id="pause" class="btn ghost">暂停</button>
           <button type="button" id="stop" class="btn ghost">停止</button>
@@ -90,7 +109,16 @@
     <button type="button" id="mark-highlight">划线</button>
     <button type="button" id="mark-underline">下划</button>
     <button type="button" id="sel-note">备注</button>
+    <button type="button" id="sel-speak">朗读</button>
+    <button type="button" id="sel-dict">查词</button>
     <button type="button" id="sel-remove">去掉</button>
+  </div>
+  <div id="dict-panel" class="note-panel dict-panel" hidden>
+    <p id="dict-title" class="note-label">查词</p>
+    <p id="dict-body" class="dict-body"></p>
+    <div class="note-actions">
+      <button type="button" id="dict-close">关闭</button>
+    </div>
   </div>
   <div id="note-panel" class="note-panel" hidden>
     <label class="note-label" for="note-input">备注</label>

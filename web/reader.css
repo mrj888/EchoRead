@@ -487,6 +487,47 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
 .prose mark.user-mark[data-has-note="true"] {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+.prose mark.speak-current {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: 0.12em;
+}
+.prose mark.search-hit {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.16em;
+  text-decoration-color: var(--accent);
+}
+.side-panel {
+  margin: 0 0.7rem 0.9rem;
+  padding: 0.7rem 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--paper-raised);
+}
+.side-panel input {
+  width: 100%;
+  margin: 0.2rem 0 0.45rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.side-status { margin: 0.45rem 0 0; color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+.bookmark-item {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+.bookmark-item button { border: 0; background: transparent; color: inherit; padding: 0.2rem 0.35rem; border-radius: 0.4rem; }
+.bookmark-item button.jump { flex: 1; text-align: left; }
+.bookmark-empty { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.82rem; }
+.dict-body { margin: 0; white-space: pre-wrap; line-height: 1.55; font-size: 0.92rem; }
 
 @media print {
   .top, aside, .toolbar, .skip, .message { display: none !important; }

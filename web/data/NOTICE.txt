@@ -1,0 +1,4 @@
+STCharacters.txt 来自 Open Chinese Convert（OpenCC），Apache License 2.0。
+https://github.com/BYVoid/OpenCC
+网页试读只用它把简体查词转成繁体，再向台湾萌典查询。萌典接口公开、无需登录。
+英文释义来自英文维基词典的公开接口，同样无需登录。

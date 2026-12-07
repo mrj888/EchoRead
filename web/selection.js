@@ -1,5 +1,7 @@
 // Highlight, underline, and a note on that passage. Stored only in this browser.
 
+import { hideDefinition, lookupSelection } from "./define.js";
+
 const MARK_PREFIX = "echoread-preview-marks:";
 const CONTEXT = 24;
 
@@ -39,6 +41,15 @@ export function bindSelection(api) {
   highlightButton.addEventListener("click", () => applyKind("highlight"));
   underlineButton.addEventListener("click", () => applyKind("underline"));
   document.querySelector("#sel-note").addEventListener("click", () => openNote());
+  document.querySelector("#sel-speak").addEventListener("click", () => {
+    const text = currentText();
+    if (text) api.speakPassage(text);
+  });
+  document.querySelector("#sel-dict").addEventListener("click", () => {
+    const text = currentText();
+    if (text) lookupSelection(text);
+  });
+  document.querySelector("#dict-close").addEventListener("click", hideDefinition);
   removeButton.addEventListener("click", removeTouching);
   document.querySelector("#note-save").addEventListener("click", saveNote);
   deleteNoteButton.addEventListener("click", deleteNote);
@@ -48,7 +59,8 @@ export function bindSelection(api) {
   });
   document.addEventListener("pointerdown", (event) => {
     pointing = true;
-    if (bar.contains(event.target) || notePanel.contains(event.target)) return;
+    const dictPanel = document.querySelector("#dict-panel");
+    if (bar.contains(event.target) || notePanel.contains(event.target) || dictPanel.contains(event.target)) return;
     if (event.target.closest?.("mark.user-mark")) return;
     hide(false);
   });
@@ -58,7 +70,8 @@ export function bindSelection(api) {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (bar.hidden && notePanel.hidden) return;
+    const dictPanel = document.querySelector("#dict-panel");
+    if (bar.hidden && notePanel.hidden && dictPanel.hidden) return;
     hide(true);
   });
   api.prose.addEventListener("pointerup", (event) => {
@@ -128,6 +141,7 @@ export function bindSelection(api) {
   function hide(clearSelection) {
     bar.hidden = true;
     notePanel.hidden = true;
+    hideDefinition();
     noteOpen = false;
     editingId = "";
     lastId = "";
@@ -162,6 +176,10 @@ export function bindSelection(api) {
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     panel.style.top = `${Math.round(top)}px`;
     panel.style.left = `${Math.round(left)}px`;
+  }
+
+  function currentText() {
+    return proseRange()?.toString().replace(/\s+/g, " ").trim() || "";
   }
 
   function proseRange() {

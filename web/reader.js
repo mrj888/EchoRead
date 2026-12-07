@@ -6,6 +6,8 @@ const THEME_KEY = "echoread-preview-theme";
 const RATE_KEY = "echoread-preview-rate";
 const VOICE_KEY = "echoread-preview-voice";
 const VOICE_BROWSER = "browser";
+const PROGRESS_PREFIX = "echoread-preview-progress:";
+const BOOKMARK_PREFIX = "echoread-preview-bookmarks:";
 const FONT_MIN = 16;
 const FONT_MAX = 28;
 
@@ -53,10 +55,17 @@ const state = {
   fragment: "",
   ready: false,
   blobs: [],
-  speech: { token: 0, sentences: [], cursor: 0, status: "idle" },
+  speech: { token: 0, sentences: [], cursor: 0, status: "idle", auto: false },
+  pendingProgress: null,
+  holdProgress: false,
+  searchHits: [],
+  searchAt: -1,
 };
 
 let speechTimer = 0;
+let passageToken = 0;
+let progressTimer = 0;
+let textCache = new Map();
 let font = 19;
 let selectionApi = {
   restore() {},
@@ -100,6 +109,32 @@ function init() {
   stopButton.addEventListener("click", stopSpeech);
   rateSelect.addEventListener("change", () => store(RATE_KEY, rateSelect.value));
   voiceSelect.addEventListener("change", () => store(VOICE_KEY, voiceSelect.value || VOICE_BROWSER));
+  document.querySelector("#add-bookmark").addEventListener("click", addBookmark);
+  document.querySelector("#show-bookmarks").addEventListener("click", () => {
+    const panel = document.querySelector("#bookmark-panel");
+    panel.hidden = !panel.hidden;
+    document.querySelector("#show-bookmarks").setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) renderBookmarks();
+  });
+  document.querySelector("#show-search").addEventListener("click", () => {
+    const panel = document.querySelector("#search-panel");
+    panel.hidden = !panel.hidden;
+    document.querySelector("#show-search").setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) document.querySelector("#search-input").focus();
+  });
+  document.querySelector("#search-go").addEventListener("click", () => runSearch(0));
+  document.querySelector("#search-next").addEventListener("click", () => stepSearch(1));
+  document.querySelector("#search-prev").addEventListener("click", () => stepSearch(-1));
+  document.querySelector("#search-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") runSearch(0);
+  });
+  document.querySelector("#bookmark-list").addEventListener("click", onBookmarkClick);
+  stage.addEventListener("scroll", () => {
+    if (state.holdProgress) return;
+    window.clearTimeout(progressTimer);
+    progressTimer = window.setTimeout(saveProgress, 700);
+  }, { passive: true });
+  window.addEventListener("pagehide", saveProgress);
   document.addEventListener("keydown", onKeydown);
   window.addEventListener("pagehide", stopSpeech);
   bindDrop();
@@ -116,6 +151,7 @@ function init() {
     stage,
     bookKey: () => state.bookKey || "",
     resource: () => state.book?.chapters[state.index]?.resource || "",
+    speakPassage,
   });
 }
 
@@ -159,6 +195,11 @@ function adoptBook(book, label, key) {
   state.index = 0;
   state.fragment = "";
   state.ready = false;
+  state.holdProgress = true;
+  state.pendingProgress = readJSON(PROGRESS_PREFIX + (key || ""));
+  state.searchHits = [];
+  state.searchAt = -1;
+  textCache = new Map();
   document.title = `${displayTitle(book, label)} · 阅声试读`;
   bookTitle.textContent = displayTitle(book, label);
   bookAuthor.hidden = !book.creator;
@@ -169,8 +210,16 @@ function adoptBook(book, label, key) {
   paintToc(book);
   document.body.classList.remove("toc-open");
   syncTocToggle();
-  showChapter(0, "", { force: true });
+  const progress = state.pendingProgress;
+  let index = 0;
+  if (progress) {
+    const found = book.chapters.findIndex((chapter) => chapter.resource === progress.resource);
+    index = found >= 0 ? found : 0;
+    if (found < 0) state.pendingProgress = null;
+  }
+  showChapter(index, "", { force: true });
   toolbar.hidden = false;
+  renderBookmarks();
 }
 
 function clearBook() {
@@ -178,6 +227,11 @@ function clearBook() {
   clearBlobs();
   state.book = null;
   state.bookKey = "";
+  state.pendingProgress = null;
+  state.holdProgress = false;
+  state.searchHits = [];
+  state.searchAt = -1;
+  textCache = new Map();
   state.ready = false;
   selectionApi.reset();
   state.index = 0;
@@ -240,8 +294,9 @@ function showChapter(index, fragment, options = {}) {
   state.index = index;
   state.fragment = fragment || "";
   if (!same) {
-    stopSpeech();
+    if (!options.keepSpeech) stopSpeech();
     paintChapter();
+    if (!state.holdProgress) saveProgress();
   }
   window.requestAnimationFrame(() => revealFragment(state.fragment));
   markToc();
@@ -272,13 +327,23 @@ function paintChapter() {
   state.ready = true;
   stage.scrollTop = 0;
   selectionApi.restore();
+  const pending = state.pendingProgress;
+  state.pendingProgress = null;
+  const searchJob = state.afterSearch;
+  state.afterSearch = null;
+  if (pending || searchJob) {
+    window.requestAnimationFrame(() => {
+      if (pending && pending.resource === current.resource) applySavedPosition(pending);
+      if (searchJob) searchJob();
+      state.holdProgress = false;
+    });
+  } else {
+    state.holdProgress = false;
+  }
 }
 
 function revealFragment(fragment) {
-  if (!fragment) {
-    stage.scrollTop = 0;
-    return;
-  }
+  if (!fragment) return;
   const target = findFragment(prose, fragment);
   if (!target) {
     stage.scrollTop = 0;
@@ -353,22 +418,29 @@ function chapterText() {
   return (prose.innerText || "").replace(/\u00a0/g, " ").trim();
 }
 
-function startSpeech() {
+function startSpeech(options = {}) {
   if (!canSpeak()) {
     voiceHint.hidden = false;
     voiceHint.textContent = "这个浏览器没有朗读接口。";
     return;
   }
-  const sentences = speechChunks(chapterText());
-  if (!sentences.length) return;
+  const sentences = speechChunks(chapterString());
   window.clearTimeout(speechTimer);
+  passageToken += 1;
   state.speech.token += 1;
+  state.speech.auto = true;
   state.speech.sentences = sentences;
   state.speech.cursor = 0;
   state.speech.status = "playing";
   const token = state.speech.token;
   window.speechSynthesis.cancel();
+  clearSpeakHighlight();
   updateSpeechButtons();
+  if (!sentences.length) {
+    if (options.continue) finishChapter(token, options.hops || 0);
+    else state.speech.status = "idle";
+    return;
+  }
   speechTimer = window.setTimeout(() => pump(token), 40);
 }
 
@@ -391,10 +463,13 @@ function resumeSpeech() {
 
 function stopSpeech() {
   window.clearTimeout(speechTimer);
+  passageToken += 1;
   state.speech.token += 1;
+  state.speech.auto = false;
   state.speech.status = "idle";
   state.speech.cursor = 0;
   state.speech.sentences = [];
+  clearSpeakHighlight();
   if (canSpeak()) window.speechSynthesis.cancel();
   speechStatus.textContent = "";
   updateSpeechButtons();
@@ -404,13 +479,12 @@ function pump(token) {
   const speech = state.speech;
   if (token !== speech.token || speech.status !== "playing") return;
   if (speech.cursor >= speech.sentences.length) {
-    speech.status = "idle";
-    speech.cursor = 0;
-    speechStatus.textContent = "这一节读完了。";
-    updateSpeechButtons();
+    finishChapter(token);
     return;
   }
-  const text = speech.sentences[speech.cursor];
+  const piece = speech.sentences[speech.cursor];
+  const text = piece.text;
+  highlightSpoken(piece.start, piece.end);
   const utterance = new SpeechSynthesisUtterance(text);
   const voice = selectedVoice();
   utterance.lang = voice?.lang || "zh-CN";
@@ -445,23 +519,88 @@ function updateSpeechButtons() {
 }
 
 function speechChunks(text) {
-  const cleaned = text.replace(/\u00a0/g, " ").replace(/\r/g, "").trim();
-  if (!cleaned) return [];
+  const source = String(text || "").replace(/\u00a0/g, " ").replace(/\r/g, "");
   const chunks = [];
-  let buffer = "";
-  const flush = () => {
-    const piece = buffer.replace(/\s+/g, " ").trim();
-    buffer = "";
-    if (piece) chunks.push(piece);
+  let start = 0;
+  const flush = (end) => {
+    const piece = source.slice(start, end).replace(/\s+/g, " ").trim();
+    if (piece) chunks.push({ text: piece, start, end });
+    start = end;
   };
-  for (const character of cleaned) {
-    buffer += character;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
     const sentenceEnd = "。！？!?；;\n".includes(character);
-    const softBreak = buffer.length >= 80 && "，、,：:".includes(character);
-    if (sentenceEnd || softBreak || buffer.length >= 120) flush();
+    const length = index + 1 - start;
+    const softBreak = length >= 80 && "，、,：:".includes(character);
+    if (sentenceEnd || softBreak || length >= 120) flush(index + 1);
   }
-  flush();
+  if (start < source.length) flush(source.length);
   return chunks;
+}
+
+function finishChapter(token, hops = 0) {
+  clearSpeakHighlight();
+  if (token !== state.speech.token || !state.speech.auto || !state.book) {
+    state.speech.status = "idle";
+    state.speech.auto = false;
+    speechStatus.textContent = "这一节读完了。";
+    updateSpeechButtons();
+    return;
+  }
+  if (hops > state.book.chapters.length || state.index + 1 >= state.book.chapters.length) {
+    state.speech.status = "idle";
+    state.speech.auto = false;
+    speechStatus.textContent = "全书读完了。";
+    updateSpeechButtons();
+    return;
+  }
+  speechStatus.textContent = "继续下一节。";
+  showChapter(state.index + 1, "", { keepSpeech: true });
+  startSpeech({ continue: true, hops: hops + 1 });
+}
+
+function speakPassage(text) {
+  if (!canSpeak()) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = "这个浏览器没有朗读接口。";
+    return;
+  }
+  const sentences = speechChunks(text);
+  if (!sentences.length) return;
+  if (state.speech.status === "playing") pauseSpeech();
+  else window.speechSynthesis.cancel();
+  clearSpeakHighlight();
+  passageToken += 1;
+  const token = passageToken;
+  let cursor = 0;
+  const step = () => {
+    if (token !== passageToken) return;
+    if (cursor >= sentences.length) {
+      speechStatus.textContent = "选区读完了。";
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(sentences[cursor].text);
+    const voice = selectedVoice();
+    utterance.lang = voice?.lang || "zh-CN";
+    utterance.rate = Number(rateSelect.value) || 1;
+    if (voice) {
+      try { utterance.voice = voice; } catch { /* keep the language */ }
+    }
+    utterance.onend = () => {
+      if (token !== passageToken) return;
+      cursor += 1;
+      step();
+    };
+    utterance.onerror = (event) => {
+      const reason = event.error || "";
+      if (reason === "interrupted" || reason === "canceled" || reason === "cancelled") return;
+      if (token !== passageToken) return;
+      speechStatus.textContent = "浏览器没有读出选区。";
+    };
+    speechStatus.textContent = `正在朗读选区：${sentences[cursor].text}`;
+    window.speechSynthesis.speak(utterance);
+  };
+  window.setTimeout(step, 40);
 }
 
 function fillVoices() {
@@ -608,6 +747,10 @@ function canSpeak() {
 }
 
 function onKeydown(event) {
+  if (event.key === "Escape") {
+    closeToolPanels();
+    return;
+  }
   if (event.altKey || event.metaKey || event.ctrlKey) return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
@@ -696,4 +839,285 @@ function store(key, value) {
 
 function yieldToPaint() {
   return new Promise((resolve) => { window.setTimeout(resolve, 0); });
+}
+
+function chapterString() {
+  let text = "";
+  const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) text += walker.currentNode.nodeValue;
+  return text;
+}
+
+function clearSpeakHighlight() {
+  for (const mark of [...prose.querySelectorAll("mark.speak-current")]) unwrapMark(mark);
+}
+
+function highlightSpoken(start, end) {
+  clearSpeakHighlight();
+  const mark = wrapTextOffsets(start, end, "speak-current");
+  mark?.scrollIntoView({ block: "nearest" });
+}
+
+function clearSearchHighlight() {
+  for (const mark of [...prose.querySelectorAll("mark.search-hit")]) unwrapMark(mark);
+}
+
+function highlightSearch(start, end) {
+  clearSearchHighlight();
+  const mark = wrapTextOffsets(start, end, "search-hit");
+  mark?.scrollIntoView({ block: "center" });
+}
+
+function wrapTextOffsets(start, end, className) {
+  const slices = [];
+  let seen = 0;
+  const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const next = seen + node.nodeValue.length;
+    const from = Math.max(start, seen);
+    const to = Math.min(end, next);
+    if (from < to) slices.push({ node, start: from - seen, end: to - seen });
+    seen = next;
+  }
+  let first = null;
+  for (const slice of slices.reverse()) {
+    let target = slice.node;
+    if (!target.nodeValue) continue;
+    if (slice.end < target.nodeValue.length) target.splitText(slice.end);
+    if (slice.start > 0) target = target.splitText(slice.start);
+    if (!target.nodeValue) continue;
+    const mark = document.createElement("mark");
+    mark.className = className;
+    target.parentNode.insertBefore(mark, target);
+    mark.appendChild(target);
+    first = mark;
+  }
+  return first;
+}
+
+function unwrapMark(mark) {
+  const parent = mark.parentNode;
+  if (!parent) return;
+  while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+  mark.remove();
+}
+
+function saveProgress() {
+  if (state.holdProgress || !state.bookKey || !state.ready || !state.book) return;
+  const chapter = state.book.chapters[state.index];
+  if (!chapter) return;
+  const max = Math.max(1, stage.scrollHeight - stage.clientHeight);
+  writeJSON(PROGRESS_PREFIX + state.bookKey, {
+    resource: chapter.resource,
+    index: state.index,
+    ratio: stage.scrollTop / max,
+    quote: viewportQuote(),
+  });
+}
+
+function applySavedPosition(progress) {
+  if (progress.quote && scrollToQuote(progress.quote)) return;
+  const max = stage.scrollHeight - stage.clientHeight;
+  if (max > 0 && Number.isFinite(progress.ratio)) stage.scrollTop = progress.ratio * max;
+}
+
+function viewportQuote() {
+  const limit = stage.getBoundingClientRect().top + 12;
+  const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const rect = node.parentElement?.getBoundingClientRect();
+    if (!rect || rect.bottom < limit) continue;
+    const text = node.nodeValue.replace(/\s+/g, " ").trim();
+    if (text) return text.slice(0, 24);
+  }
+  return "";
+}
+
+function scrollToQuote(quote) {
+  if (!quote) return false;
+  const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    if (!walker.currentNode.nodeValue.includes(quote)) continue;
+    (walker.currentNode.parentElement || prose).scrollIntoView({ block: "start" });
+    return true;
+  }
+  return false;
+}
+
+function addBookmark() {
+  if (!state.bookKey || !state.book) return;
+  const chapter = state.book.chapters[state.index];
+  if (!chapter) return;
+  const selected = document.getSelection();
+  const selectedText = selected && !selected.isCollapsed && prose.contains(selected.anchorNode)
+    ? selected.toString().replace(/\s+/g, " ").trim()
+    : "";
+  const quote = (selectedText || viewportQuote() || chapter.title).slice(0, 42);
+  const stored = readJSON(BOOKMARK_PREFIX + state.bookKey) || { items: [] };
+  stored.items = Array.isArray(stored.items) ? stored.items : [];
+  stored.items.unshift({
+    id: `b-${Date.now().toString(36)}`,
+    resource: chapter.resource,
+    title: chapter.title,
+    quote,
+  });
+  stored.items = stored.items.slice(0, 80);
+  writeJSON(BOOKMARK_PREFIX + state.bookKey, stored);
+  document.querySelector("#bookmark-panel").hidden = false;
+  document.querySelector("#show-bookmarks").setAttribute("aria-expanded", "true");
+  renderBookmarks();
+}
+
+function renderBookmarks() {
+  const list = document.querySelector("#bookmark-list");
+  list.replaceChildren();
+  const stored = state.bookKey ? readJSON(BOOKMARK_PREFIX + state.bookKey) : null;
+  const items = stored?.items || [];
+  if (!items.length) {
+    const emptyNote = document.createElement("p");
+    emptyNote.className = "bookmark-empty";
+    emptyNote.textContent = "还没有书签。";
+    list.append(emptyNote);
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "bookmark-item";
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "jump";
+    jump.dataset.bookmark = item.id;
+    jump.dataset.action = "open";
+    jump.textContent = `${item.title} · ${item.quote}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.dataset.bookmark = item.id;
+    remove.dataset.action = "remove";
+    remove.textContent = "删除";
+    row.append(jump, remove);
+    list.append(row);
+  }
+}
+
+function onBookmarkClick(event) {
+  const button = event.target.closest("[data-bookmark]");
+  if (!button || !state.bookKey) return;
+  const stored = readJSON(BOOKMARK_PREFIX + state.bookKey) || { items: [] };
+  const items = Array.isArray(stored.items) ? stored.items : [];
+  if (button.dataset.action === "remove") {
+    stored.items = items.filter((item) => item.id !== button.dataset.bookmark);
+    writeJSON(BOOKMARK_PREFIX + state.bookKey, stored);
+    renderBookmarks();
+    return;
+  }
+  const item = items.find((entry) => entry.id === button.dataset.bookmark);
+  if (!item) return;
+  const index = state.book.chapters.findIndex((chapter) => chapter.resource === item.resource);
+  if (index < 0) return;
+  state.afterSearch = () => scrollToQuote(item.quote);
+  showChapter(index, "");
+}
+
+function runSearch(at) {
+  const query = document.querySelector("#search-input").value.trim();
+  const status = document.querySelector("#search-status");
+  clearSearchHighlight();
+  if (!query || !state.book) {
+    state.searchHits = [];
+    state.searchAt = -1;
+    status.textContent = query ? "" : "请输入要查找的词。";
+    return;
+  }
+  const needle = query.toLowerCase();
+  const hits = [];
+  for (const chapter of state.book.chapters) {
+    const text = chapterPlainText(chapter.resource);
+    const hay = text.toLowerCase();
+    let from = 0;
+    while (hits.length < 80) {
+      const found = hay.indexOf(needle, from);
+      if (found < 0) break;
+      hits.push({
+        resource: chapter.resource,
+        title: chapter.title,
+        offset: found,
+        length: query.length,
+      });
+      from = found + Math.max(query.length, 1);
+    }
+  }
+  state.searchHits = hits;
+  if (!hits.length) {
+    state.searchAt = -1;
+    status.textContent = `没有找到「${query}」。`;
+    return;
+  }
+  showHit(Math.min(Math.max(at, 0), hits.length - 1));
+}
+
+function stepSearch(delta) {
+  if (!state.searchHits.length) {
+    runSearch(0);
+    return;
+  }
+  const next = (state.searchAt + delta + state.searchHits.length) % state.searchHits.length;
+  showHit(next);
+}
+
+function showHit(index) {
+  const hit = state.searchHits[index];
+  if (!hit) return;
+  state.searchAt = index;
+  const status = document.querySelector("#search-status");
+  status.textContent = `第 ${index + 1} / ${state.searchHits.length} 处 · ${hit.title}`;
+  const reveal = () => highlightSearch(hit.offset, hit.offset + hit.length);
+  const chapterIndex = state.book.chapters.findIndex((chapter) => chapter.resource === hit.resource);
+  if (chapterIndex < 0) return;
+  if (chapterIndex !== state.index) {
+    state.afterSearch = reveal;
+    showChapter(chapterIndex, "");
+  } else {
+    reveal();
+  }
+}
+
+function chapterPlainText(resource) {
+  if (textCache.has(resource)) return textCache.get(resource);
+  const host = document.createElement("div");
+  let text = "";
+  try {
+    const rendered = renderChapter(state.book, resource);
+    host.append(rendered.fragment);
+    rendered.blobs.forEach((url) => URL.revokeObjectURL(url));
+    const chapter = state.book.chapters.find((item) => item.resource === resource);
+    const first = host.firstElementChild;
+    if (first && chapter && /^H[1-3]$/i.test(first.tagName) && sameText(first.textContent, chapter.title)) first.remove();
+    text = host.textContent || "";
+  } catch {
+    text = "";
+  }
+  textCache.set(resource, text);
+  return text;
+}
+
+function closeToolPanels() {
+  document.querySelector("#search-panel").hidden = true;
+  document.querySelector("#bookmark-panel").hidden = true;
+  document.querySelector("#show-search").setAttribute("aria-expanded", "false");
+  document.querySelector("#show-bookmarks").setAttribute("aria-expanded", "false");
+}
+
+function readJSON(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "");
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJSON(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or private storage */ }
 }
