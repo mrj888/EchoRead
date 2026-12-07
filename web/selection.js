@@ -49,6 +49,9 @@ export function bindSelection(api) {
     const text = currentText();
     if (text) api.speakPassage(text);
   });
+  document.querySelector("#sel-from").addEventListener("click", () => {
+    api.speakFromHere();
+  });
   document.querySelector("#sel-dict").addEventListener("click", () => {
     const text = currentText();
     if (text) lookupSelection(text);

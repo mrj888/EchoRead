@@ -191,6 +191,7 @@ function init() {
     bookKey: () => state.bookKey || "",
     resource: () => state.book?.chapters[state.index]?.resource || "",
     speakPassage,
+    speakFromHere,
     markColor: () => markColor,
     rememberColor: applyMarkColor,
     onMarksChange() {
@@ -478,7 +479,15 @@ function startSpeech(options = {}) {
     return;
   }
   prepareAudio();
-  const sentences = speechChunks(chapterString());
+  let sentences = speechChunks(chapterString());
+  if (Number.isFinite(options.fromOffset)) {
+    const located = speechFromOffset(sentences, options.fromOffset);
+    if (!located) {
+      speechStatus.textContent = "选区对不上这一节的正文，没有从这里接着读。";
+      return;
+    }
+    sentences = located;
+  }
   window.clearTimeout(speechTimer);
   haltPassage();
   state.speech.token += 1;
@@ -689,6 +698,51 @@ function finishChapter(token, hops = 0) {
   speechStatus.textContent = "继续下一节。";
   showChapter(state.index + 1, "", { keepSpeech: true });
   startSpeech({ continue: true, hops: hops + 1 });
+}
+
+function speakFromHere() {
+  const offset = selectionTextOffset();
+  if (offset == null) {
+    speechStatus.textContent = "选区对不上这一节的正文，没有从这里接着读。";
+    return;
+  }
+  startSpeech({ fromOffset: offset });
+}
+
+function selectionTextOffset() {
+  const selection = document.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!prose.contains(range.startContainer)) return null;
+  let probe;
+  try {
+    probe = document.createRange();
+    probe.selectNodeContents(prose);
+    probe.setEnd(range.startContainer, range.startOffset);
+  } catch {
+    return null;
+  }
+  let count = 0;
+  const walker = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (!probe.intersectsNode(node)) continue;
+    if (probe.endContainer === node) return count + probe.endOffset;
+    count += node.nodeValue.length;
+  }
+  return count;
+}
+
+function speechFromOffset(sentences, offset) {
+  const index = sentences.findIndex((piece) => offset < piece.end);
+  if (index < 0) return null;
+  const tail = sentences.slice(index);
+  const piece = tail[0];
+  if (offset <= piece.start) return tail;
+  const spoken = chapterString().slice(offset, piece.end).replace(/\s+/g, " ").trim();
+  if (!spoken) return tail.length > 1 ? tail.slice(1) : null;
+  tail[0] = { text: spoken, start: offset, end: piece.end };
+  return tail;
 }
 
 function speakPassage(text) {
