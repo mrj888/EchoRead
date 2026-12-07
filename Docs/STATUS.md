@@ -108,6 +108,8 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
 - 侧栏增加可点击的“技术验证”（`openProbeSidebar`）。UI 测试在 10 秒内点击当前可见的 `openProbe` 或 `openProbeSidebar`。`preferredCompactColumn = .detail` 仍保留。
 - iOS 测试目的地加上 `arch=arm64`。发往 `main` 的 pull request 会跑现有 `m0.yml`，手动触发仍然保留。
 
-[Run 47803888936](https://github.com/mrj888/EchoRead/actions/runs/47803888936)（`b8d7f5e`，pull request）在 macos-15 上：33 项核心检查通过，16 项 XCTest 通过，macOS 与 iOS Simulator 构建成功。macOS UI 测试在编译配置阶段失败：`EchoReadUITests sets both USES_XCTRUNNER and either TEST_HOST or RUNTIME_TEST_HOST`。该提交曾给 UI 测试目标加上 `TEST_HOST`，与 Xcode 16 的 UI 测试运行器冲突。随后已去掉 `TEST_HOST`。iOS UI 测试没有开始。M0 仍未验收。
+[Run 47803888936](https://github.com/mrj888/EchoRead/actions/runs/47803888936)（`b8d7f5e`）在 macos-15 上：33 项核心检查通过，16 项 XCTest 通过，macOS 与 iOS Simulator 构建成功。macOS UI 测试在编译配置阶段失败：`EchoReadUITests sets both USES_XCTRUNNER and either TEST_HOST or RUNTIME_TEST_HOST`。该提交曾给 UI 测试目标加上 `TEST_HOST`，与 Xcode 16 的 UI 测试运行器冲突。随后已去掉 `TEST_HOST`。
 
-本代理环境是 Linux，没有 `swift`、`xcodebuild` 或模拟器。上面的 33 项和 16 项是 Actions 产物，不是本机结果。M0 人工清单仍未执行。
+[Run 47804275184](https://github.com/mrj888/EchoRead/actions/runs/47804275184)（`da33777`，去掉 `TEST_HOST` 之后）成功，用时约 2 分 55 秒。产物结果：33 项核心检查、16 项 XCTest、macOS 构建、iOS Simulator 构建、macOS UI 测试（1 项，约 3.3 秒）、iOS UI 测试（iPhone 16 Pro / iOS 18.5，1 项，约 13.1 秒）全部通过。Xcode 16.4（16F6）。这只说明自动脚本跑完；`Scripts/verify-m0.sh` 仍要求完成 [M0-MANUAL-CHECKLIST.md](M0-MANUAL-CHECKLIST.md)。真实朗读、iPad、离线和截图验收没有做。M0 仍未验收，未进入 M1。
+
+本代理环境是 Linux，没有 `swift`、`xcodebuild` 或模拟器。上面的数字来自 Actions 产物，不是本机结果。
