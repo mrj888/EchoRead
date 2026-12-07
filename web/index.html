@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>阅声 · 网页试读</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23241e18'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' fill='%23f6f0e6' font-family='serif'%3E声%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <a class="skip" href="#stage">跳到正文</a>
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">声</div>
+      <div>
+        <h1>阅声</h1>
+        <p>网页试读</p>
+      </div>
+    </div>
+    <p class="banner">这是浏览器里的试读，不是 iPhone、iPad 或 Mac 上的原生阅声。界面不同，没有书库、笔记和 iCloud，文件也不会上传。</p>
+    <label class="btn primary file-btn">
+      选择 EPUB
+      <input id="file" type="file" accept=".epub,application/epub+zip" aria-label="选择本地 EPUB">
+    </label>
+  </header>
+  <div class="shell">
+    <aside aria-label="书籍和目录">
+      <div class="book-meta">
+        <h2 id="book-title" class="book-title"></h2>
+        <p id="book-author" class="book-author" hidden></p>
+        <p id="book-source" class="book-source"></p>
+        <p id="file-name" class="file-name"></p>
+      </div>
+      <p id="toc-placeholder" class="toc-placeholder">打开 EPUB 后，目录会显示在这里。</p>
+      <nav id="toc" aria-label="目录"></nav>
+    </aside>
+    <main class="reading">
+      <div id="stage" class="stage">
+        <p id="message" class="message" role="alert" hidden></p>
+        <p id="loading" class="loading" hidden>正在打开…</p>
+        <section id="empty" class="empty">
+          <h2>还没有打开书</h2>
+          <p>选一本本地的 .epub，就可以按目录试读，也可以把文件拖到这个窗口。</p>
+          <p>请用本地服务打开这个页面，不要直接双击 HTML 文件。</p>
+        </section>
+        <article id="chapter" class="sheet" hidden>
+          <p id="chapter-kicker" class="kicker"></p>
+          <h2 id="chapter-title" class="chapter-title"></h2>
+          <div id="prose" class="prose" lang="zh-CN"></div>
+        </article>
+      </div>
+      <div id="toolbar" class="toolbar" aria-label="阅读控制" hidden>
+        <div class="cluster">
+          <button type="button" id="toc-toggle" class="btn ghost toc-toggle" aria-expanded="false">目录</button>
+          <button type="button" id="prev" class="btn ghost">上一节</button>
+          <button type="button" id="next" class="btn ghost">下一节</button>
+        </div>
+        <div class="cluster" aria-label="字号">
+          <button type="button" id="font-down" class="btn ghost" aria-label="减小字号">A−</button>
+          <span id="font-size">19</span>
+          <button type="button" id="font-up" class="btn ghost" aria-label="增大字号">A+</button>
+        </div>
+        <button type="button" id="theme" class="btn ghost" aria-pressed="false" title="切换暖白或夜间">暖白</button>
+        <div class="cluster">
+          <button type="button" id="speak" class="btn primary">朗读</button>
+          <button type="button" id="pause" class="btn ghost">暂停</button>
+          <button type="button" id="stop" class="btn ghost">停止</button>
+        </div>
+        <label class="rate">语速
+          <select id="rate" aria-label="语速">
+            <option value="0.85">慢</option>
+            <option value="1" selected>正常</option>
+            <option value="1.15">较快</option>
+            <option value="1.4">快</option>
+          </select>
+        </label>
+        <p id="speech-status" class="speech-status"></p>
+        <p class="speech-note">朗读使用浏览器语音，不是原生 App 的 AVSpeechSynthesizer。Safari 一般用本机语音；Chrome 可能把正在读的文字发给浏览器厂商。不想连网就不要点朗读。</p>
+        <p id="voice-hint" class="voice-hint" hidden></p>
+      </div>
+    </main>
+  </div>
+  <noscript>请启用 JavaScript。试读页的脚本都在这个文件夹里，不从网上加载。</noscript>
+  <script type="module" src="reader.js"></script>
+</body>
+</html>

@@ -1,0 +1,561 @@
+import { EpubError, LIMIT_BYTES, openEpub, renderChapter } from "./epub.js";
+
+const FONT_KEY = "echoread-preview-font";
+const THEME_KEY = "echoread-preview-theme";
+const RATE_KEY = "echoread-preview-rate";
+const FONT_MIN = 16;
+const FONT_MAX = 28;
+
+const SOURCE_LABEL = {
+  nav: "目录来自 EPUB 3 导航",
+  ncx: "目录来自 EPUB 2 NCX",
+  spine: "没有导航目录，按章节顺序",
+};
+
+const fileInput = document.querySelector("#file");
+const message = document.querySelector("#message");
+const loading = document.querySelector("#loading");
+const empty = document.querySelector("#empty");
+const placeholder = document.querySelector("#toc-placeholder");
+const bookTitle = document.querySelector("#book-title");
+const bookAuthor = document.querySelector("#book-author");
+const bookSource = document.querySelector("#book-source");
+const fileName = document.querySelector("#file-name");
+const toc = document.querySelector("#toc");
+const tocToggle = document.querySelector("#toc-toggle");
+const stage = document.querySelector("#stage");
+const chapter = document.querySelector("#chapter");
+const kicker = document.querySelector("#chapter-kicker");
+const chapterTitle = document.querySelector("#chapter-title");
+const prose = document.querySelector("#prose");
+const toolbar = document.querySelector("#toolbar");
+const prevButton = document.querySelector("#prev");
+const nextButton = document.querySelector("#next");
+const fontDown = document.querySelector("#font-down");
+const fontUp = document.querySelector("#font-up");
+const fontSize = document.querySelector("#font-size");
+const themeButton = document.querySelector("#theme");
+const speakButton = document.querySelector("#speak");
+const pauseButton = document.querySelector("#pause");
+const stopButton = document.querySelector("#stop");
+const rateSelect = document.querySelector("#rate");
+const speechStatus = document.querySelector("#speech-status");
+const voiceHint = document.querySelector("#voice-hint");
+
+const state = {
+  book: null,
+  fileLabel: "",
+  index: 0,
+  fragment: "",
+  ready: false,
+  blobs: [],
+  speech: { token: 0, sentences: [], cursor: 0, status: "idle" },
+};
+
+let speechTimer = 0;
+let font = 19;
+
+init();
+
+function init() {
+  applyTheme(stored(THEME_KEY) === "night" ? "night" : "warm");
+  const savedFont = Number(stored(FONT_KEY));
+  applyFont(Number.isFinite(savedFont) && savedFont ? savedFont : 19);
+  const savedRate = stored(RATE_KEY);
+  if (savedRate && [...rateSelect.options].some((option) => option.value === savedRate)) {
+    rateSelect.value = savedRate;
+  }
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = "";
+    if (file) void openFile(file);
+  });
+  prevButton.addEventListener("click", () => step(-1));
+  nextButton.addEventListener("click", () => step(1));
+  fontDown.addEventListener("click", () => applyFont(font - 1));
+  fontUp.addEventListener("click", () => applyFont(font + 1));
+  themeButton.addEventListener("click", () => {
+    applyTheme(document.documentElement.dataset.theme === "night" ? "warm" : "night");
+  });
+  tocToggle.addEventListener("click", () => {
+    document.body.classList.toggle("toc-open");
+    syncTocToggle();
+  });
+  toc.addEventListener("click", onTocClick);
+  prose.addEventListener("click", onProseClick);
+  speakButton.addEventListener("click", () => {
+    if (state.speech.status === "paused") resumeSpeech();
+    else startSpeech();
+  });
+  pauseButton.addEventListener("click", pauseSpeech);
+  stopButton.addEventListener("click", stopSpeech);
+  rateSelect.addEventListener("change", () => store(RATE_KEY, rateSelect.value));
+  document.addEventListener("keydown", onKeydown);
+  window.addEventListener("pagehide", stopSpeech);
+  bindDrop();
+  if (canSpeak()) {
+    window.speechSynthesis.addEventListener?.("voiceschanged", updateVoiceHint);
+    window.speechSynthesis.onvoiceschanged = updateVoiceHint;
+  }
+  updateVoiceHint();
+  refreshControls();
+  syncTocToggle();
+}
+
+async function openFile(file) {
+  stopSpeech();
+  setMessage("");
+  if (!/\.epub$/i.test(file.name)) {
+    setMessage("请选择以 .epub 结尾的文件。这个试读不打开 PDF、Mobi、Kindle 或漫画包。");
+    return;
+  }
+  if (file.size > LIMIT_BYTES) {
+    setMessage("这本书超过网页试读的限制（文件或解压后 128 MB，或超过 10000 个文件）。");
+    return;
+  }
+  empty.hidden = true;
+  chapter.hidden = true;
+  toolbar.hidden = true;
+  loading.hidden = false;
+  loading.textContent = `正在打开「${file.name}」…`;
+  document.body.setAttribute("aria-busy", "true");
+  try {
+    await yieldToPaint();
+    const book = await openEpub(await file.arrayBuffer());
+    adoptBook(book, file.name);
+  } catch (error) {
+    clearBook();
+    setMessage(error instanceof EpubError ? error.message : "打开这本书时出错了。可以换一本未加密的 EPUB 再试。");
+  } finally {
+    loading.hidden = true;
+    document.body.removeAttribute("aria-busy");
+  }
+}
+
+function adoptBook(book, label) {
+  clearBlobs();
+  state.book = book;
+  state.fileLabel = label;
+  state.index = 0;
+  state.fragment = "";
+  state.ready = false;
+  document.title = `${displayTitle(book, label)} · 阅声试读`;
+  bookTitle.textContent = displayTitle(book, label);
+  bookAuthor.hidden = !book.creator;
+  bookAuthor.textContent = book.creator;
+  bookSource.textContent = SOURCE_LABEL[book.navigationSource] || SOURCE_LABEL.spine;
+  fileName.textContent = label;
+  placeholder.hidden = true;
+  paintToc(book);
+  document.body.classList.remove("toc-open");
+  syncTocToggle();
+  showChapter(0, "", { force: true });
+  toolbar.hidden = false;
+}
+
+function clearBook() {
+  stopSpeech();
+  clearBlobs();
+  state.book = null;
+  state.ready = false;
+  state.index = 0;
+  state.fragment = "";
+  toc.replaceChildren();
+  prose.replaceChildren();
+  bookTitle.textContent = "";
+  bookAuthor.textContent = "";
+  bookAuthor.hidden = true;
+  bookSource.textContent = "";
+  fileName.textContent = "";
+  placeholder.hidden = false;
+  chapter.hidden = true;
+  toolbar.hidden = true;
+  empty.hidden = false;
+  document.title = "阅声 · 网页试读";
+  refreshControls();
+}
+
+function paintToc(book) {
+  toc.replaceChildren();
+  const authored = book.toc.length
+    ? book.toc
+    : book.chapters.map((item) => ({ title: item.title, resource: item.resource, fragment: "", depth: 0 }));
+  for (const item of authored) toc.append(tocButton(item));
+  if (!book.toc.length) return;
+  const covered = new Set(book.toc.map((item) => item.resource));
+  const extras = [];
+  for (const item of book.chapters) {
+    if (covered.has(item.resource)) continue;
+    covered.add(item.resource);
+    extras.push(item);
+  }
+  if (!extras.length) return;
+  const note = document.createElement("p");
+  note.className = "toc-note";
+  note.textContent = "目录未列出的章节";
+  toc.append(note);
+  for (const item of extras) {
+    toc.append(tocButton({ title: item.title, resource: item.resource, fragment: "", depth: 0 }));
+  }
+}
+
+function tocButton(item) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "toc-item";
+  button.textContent = item.title;
+  button.title = item.title;
+  button.dataset.resource = item.resource;
+  button.dataset.fragment = item.fragment || "";
+  button.style.paddingLeft = `${0.75 + Math.min(item.depth || 0, 8) * 1.05}rem`;
+  return button;
+}
+
+function showChapter(index, fragment, options = {}) {
+  if (!state.book) return;
+  if (index < 0 || index >= state.book.chapters.length) return;
+  const same = state.ready && state.index === index && !options.force;
+  state.index = index;
+  state.fragment = fragment || "";
+  if (!same) {
+    stopSpeech();
+    paintChapter();
+  }
+  window.requestAnimationFrame(() => revealFragment(state.fragment));
+  markToc();
+  refreshControls();
+}
+
+function paintChapter() {
+  const current = state.book.chapters[state.index];
+  clearBlobs();
+  kicker.textContent = `第 ${state.index + 1} / ${state.book.chapters.length} 节`;
+  chapterTitle.textContent = current.title;
+  prose.replaceChildren();
+  try {
+    const rendered = renderChapter(state.book, current.resource);
+    state.blobs = rendered.blobs;
+    prose.append(rendered.fragment);
+    const first = prose.firstElementChild;
+    if (first && /^H[1-3]$/.test(first.tagName) && !first.id && !first.querySelector("[id], a") && sameText(first.textContent, current.title)) {
+      first.remove();
+    }
+  } catch (error) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = error instanceof EpubError ? error.message : "这一节无法显示。";
+    prose.append(paragraph);
+  }
+  chapter.hidden = false;
+  empty.hidden = true;
+  state.ready = true;
+  stage.scrollTop = 0;
+}
+
+function revealFragment(fragment) {
+  if (!fragment) {
+    stage.scrollTop = 0;
+    return;
+  }
+  const target = findFragment(prose, fragment);
+  if (!target) {
+    stage.scrollTop = 0;
+    return;
+  }
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+}
+
+function findFragment(root, fragment) {
+  const nodes = root.querySelectorAll("[id],[name]");
+  for (const node of nodes) {
+    if (node.id === fragment || node.getAttribute("name") === fragment) return node;
+  }
+  return null;
+}
+
+function markToc() {
+  const current = state.book?.chapters[state.index];
+  const buttons = [...toc.querySelectorAll(".toc-item")];
+  for (const button of buttons) button.removeAttribute("aria-current");
+  if (!current) return;
+  const fragment = state.fragment || "";
+  const match = buttons.find((button) => button.dataset.resource === current.resource && (button.dataset.fragment || "") === fragment)
+    || buttons.find((button) => button.dataset.resource === current.resource && !(button.dataset.fragment))
+    || buttons.find((button) => button.dataset.resource === current.resource);
+  if (!match) return;
+  match.setAttribute("aria-current", "true");
+  match.scrollIntoView({ block: "nearest" });
+}
+
+function step(delta) {
+  if (!state.book) return;
+  showChapter(state.index + delta, "");
+}
+
+function onTocClick(event) {
+  const button = event.target.closest(".toc-item");
+  if (!button || !state.book) return;
+  const index = state.book.chapters.findIndex((item) => item.resource === button.dataset.resource);
+  if (index < 0) return;
+  showChapter(index, button.dataset.fragment || "");
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    document.body.classList.remove("toc-open");
+    syncTocToggle();
+  }
+}
+
+function onProseClick(event) {
+  const anchor = event.target.closest("a");
+  if (!anchor || !prose.contains(anchor) || !state.book) return;
+  const resource = anchor.dataset.resource;
+  if (!resource) return;
+  event.preventDefault();
+  const index = state.book.chapters.findIndex((item) => item.resource === resource);
+  if (index >= 0) showChapter(index, anchor.dataset.fragment || "");
+}
+
+function refreshControls() {
+  const total = state.book ? state.book.chapters.length : 0;
+  prevButton.disabled = !state.book || state.index <= 0;
+  nextButton.disabled = !state.book || state.index >= total - 1;
+  fontDown.disabled = font <= FONT_MIN;
+  fontUp.disabled = font >= FONT_MAX;
+  updateSpeechButtons();
+  if (state.book && state.speech.status === "idle" && !chapterText()) {
+    speechStatus.textContent = "这一节没有可以朗读的文字。";
+  }
+}
+
+function chapterText() {
+  return (prose.innerText || "").replace(/\u00a0/g, " ").trim();
+}
+
+function startSpeech() {
+  if (!canSpeak()) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = "这个浏览器没有朗读接口。";
+    return;
+  }
+  const sentences = speechChunks(chapterText());
+  if (!sentences.length) return;
+  window.clearTimeout(speechTimer);
+  state.speech.token += 1;
+  state.speech.sentences = sentences;
+  state.speech.cursor = 0;
+  state.speech.status = "playing";
+  const token = state.speech.token;
+  window.speechSynthesis.cancel();
+  updateSpeechButtons();
+  speechTimer = window.setTimeout(() => pump(token), 40);
+}
+
+function pauseSpeech() {
+  if (state.speech.status !== "playing") return;
+  window.clearTimeout(speechTimer);
+  state.speech.status = "paused";
+  window.speechSynthesis.cancel();
+  speechStatus.textContent = "已暂停。";
+  updateSpeechButtons();
+}
+
+function resumeSpeech() {
+  if (state.speech.status !== "paused" || !canSpeak()) return;
+  state.speech.status = "playing";
+  const token = state.speech.token;
+  updateSpeechButtons();
+  speechTimer = window.setTimeout(() => pump(token), 40);
+}
+
+function stopSpeech() {
+  window.clearTimeout(speechTimer);
+  state.speech.token += 1;
+  state.speech.status = "idle";
+  state.speech.cursor = 0;
+  state.speech.sentences = [];
+  if (canSpeak()) window.speechSynthesis.cancel();
+  speechStatus.textContent = "";
+  updateSpeechButtons();
+}
+
+function pump(token) {
+  const speech = state.speech;
+  if (token !== speech.token || speech.status !== "playing") return;
+  if (speech.cursor >= speech.sentences.length) {
+    speech.status = "idle";
+    speech.cursor = 0;
+    speechStatus.textContent = "这一节读完了。";
+    updateSpeechButtons();
+    return;
+  }
+  const text = speech.sentences[speech.cursor];
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "zh-CN";
+  utterance.rate = Number(rateSelect.value) || 1;
+  const voice = chineseVoice();
+  if (voice) {
+    try { utterance.voice = voice; } catch { /* keep lang: zh-CN */ }
+  }
+  utterance.onend = () => {
+    if (token !== speech.token || speech.status !== "playing") return;
+    speech.cursor += 1;
+    pump(token);
+  };
+  utterance.onerror = (event) => {
+    if (token !== speech.token || speech.status !== "playing") return;
+    const reason = event.error || "";
+    if (reason === "interrupted" || reason === "canceled" || reason === "cancelled") return;
+    speech.status = "idle";
+    speechStatus.textContent = "浏览器没有读出这一节。可以换 Safari，或检查系统里的中文语音。";
+    updateSpeechButtons();
+  };
+  speechStatus.textContent = `正在朗读：${text}`;
+  window.speechSynthesis.speak(utterance);
+}
+
+function updateSpeechButtons() {
+  const status = state.speech.status;
+  const hasText = Boolean(state.book && chapterText());
+  speakButton.disabled = !hasText || status === "playing" || !canSpeak();
+  speakButton.textContent = status === "paused" ? "继续" : "朗读";
+  pauseButton.disabled = status !== "playing";
+  stopButton.disabled = status === "idle";
+}
+
+function speechChunks(text) {
+  const cleaned = text.replace(/\u00a0/g, " ").replace(/\r/g, "").trim();
+  if (!cleaned) return [];
+  const chunks = [];
+  let buffer = "";
+  const flush = () => {
+    const piece = buffer.replace(/\s+/g, " ").trim();
+    buffer = "";
+    if (piece) chunks.push(piece);
+  };
+  for (const character of cleaned) {
+    buffer += character;
+    const sentenceEnd = "。！？!?；;\n".includes(character);
+    const softBreak = buffer.length >= 80 && "，、,：:".includes(character);
+    if (sentenceEnd || softBreak || buffer.length >= 120) flush();
+  }
+  flush();
+  return chunks;
+}
+
+function chineseVoice() {
+  if (!canSpeak()) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const chinese = voices.filter((voice) => /zh/i.test(voice.lang) || /chinese|中文/i.test(voice.name));
+  return chinese.find((voice) => /zh[-_]?cn/i.test(voice.lang) && voice.localService)
+    || chinese.find((voice) => /zh[-_]?cn/i.test(voice.lang))
+    || chinese.find((voice) => voice.localService)
+    || chinese[0]
+    || null;
+}
+
+function updateVoiceHint() {
+  if (!canSpeak()) {
+    voiceHint.hidden = false;
+    voiceHint.textContent = "这个浏览器没有朗读接口。";
+    return;
+  }
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) {
+    voiceHint.hidden = true;
+    return;
+  }
+  const chinese = voices.some((voice) => /zh/i.test(voice.lang) || /chinese|中文/i.test(voice.name));
+  voiceHint.hidden = chinese;
+  if (!chinese) voiceHint.textContent = "没有找到中文语音，读出来可能不是中文。";
+}
+
+function canSpeak() {
+  return "speechSynthesis" in window && typeof SpeechSynthesisUtterance === "function";
+}
+
+function onKeydown(event) {
+  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    step(-1);
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    step(1);
+  }
+}
+
+function bindDrop() {
+  let depth = 0;
+  window.addEventListener("dragenter", (event) => {
+    if (!event.dataTransfer) return;
+    event.preventDefault();
+    depth += 1;
+    document.body.classList.add("dragover");
+  });
+  window.addEventListener("dragover", (event) => event.preventDefault());
+  window.addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) document.body.classList.remove("dragover");
+  });
+  window.addEventListener("drop", (event) => {
+    event.preventDefault();
+    depth = 0;
+    document.body.classList.remove("dragover");
+    const files = [...(event.dataTransfer?.files || [])];
+    const file = files.find((item) => /\.epub$/i.test(item.name)) || files[0];
+    if (file) void openFile(file);
+  });
+}
+
+function applyFont(size) {
+  font = Math.min(FONT_MAX, Math.max(FONT_MIN, size));
+  document.documentElement.style.setProperty("--read-size", `${font}px`);
+  fontSize.textContent = String(font);
+  store(FONT_KEY, String(font));
+  refreshControls();
+}
+
+function applyTheme(theme) {
+  if (theme === "night") document.documentElement.dataset.theme = "night";
+  else delete document.documentElement.dataset.theme;
+  const night = theme === "night";
+  themeButton.textContent = night ? "夜间" : "暖白";
+  themeButton.setAttribute("aria-pressed", night ? "true" : "false");
+  store(THEME_KEY, night ? "night" : "warm");
+}
+
+function syncTocToggle() {
+  tocToggle.setAttribute("aria-expanded", document.body.classList.contains("toc-open") ? "true" : "false");
+}
+
+function sameText(left, right) {
+  const flatten = (value) => String(value || "").split(/\s+/).filter(Boolean).join(" ");
+  return flatten(left) === flatten(right);
+}
+
+function displayTitle(book, label) {
+  return book.title || label.replace(/\.epub$/i, "") || "未命名";
+}
+
+function setMessage(text) {
+  message.hidden = !text;
+  message.textContent = text || "";
+}
+
+function clearBlobs() {
+  for (const url of state.blobs) URL.revokeObjectURL(url);
+  state.blobs = [];
+}
+
+function stored(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* private mode */ }
+}
+
+function yieldToPaint() {
+  return new Promise((resolve) => { window.setTimeout(resolve, 0); });
+}
