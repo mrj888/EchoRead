@@ -3,7 +3,8 @@
 先运行 `Scripts/verify-m0.sh`；自动检查通过后，分别在 My Mac、iPhone Simulator 和 iPad Simulator 记录以下结果、系统版本和截图。真实音频行为必须在能听见输出的设备上确认。
 
 - [ ] 启动显示空书架，可打开/关闭技术验证面板；窗口缩放或横竖屏布局正常。
-- [ ] 打开 Tests/Fixtures/sample.epub，显示“空间与感知”和中英文正文。
+- [ ] 打开 Tests/Fixtures/sample.epub，显示“空间与感知”和中英文正文。无目录时章节名为“第 1 节”。
+- [ ] 打开 nav.epub，章节为“第一章 光线”“第二章 材料”，而不是 NCX 里的标题。打开 ncx.epub，可见“序言”“正文”“注释”。
 - [ ] 打开 encoded.epub，含空格和百分号的章节可正常显示。
 - [ ] 打开 sample.pdf，显示英文原版，首页文字提取正确。
 - [ ] 打开 unsafe.epub / malformed.epub，有错误反馈且没有残留解压目录。

@@ -54,7 +54,7 @@ xcrun simctl list devices available
 
 ## 已知范围与待办
 - 目前没有完成真实书库导入；临时打开不写入书库。没有伪造书籍、阅读进度或可用云同步。
-- EPUB探针支持未加密、XHTML spine的基础文档；尚无nav/NCX目录、重排翻页、规范化文本映射、封面、完整EPUB兼容性。探针按章节显示，但一次解压有128MiB上限；大书支持属于后续工作。
+- EPUB探针支持未加密 spine（`application/xhtml+xml` 与 `text/html`）。EPUB 3 `nav` 与 EPUB 2 NCX 会给 spine 文档标题和深度；同一文件里的片段锚点不会额外分章。没有目录时标题仍是“第 N 节”。重排翻页、规范化文本映射、封面和完整兼容性仍未做。一次解压有128MiB上限；大书支持属于后续工作。IDPF 字体混淆可以打开，其他 `encryption.xml` 内容加密会拒绝。
 - 探针文件打开目前为同步处理，仅用于小样本技术验证；M1须后台处理、取消、原子文件事务和错误恢复。
 - 语音仅验证接口基础和句子范围，尚无跨章加载、中断恢复、倍速/音色选择、后台/锁屏及30分钟持续播放验收；状态枚举不代表完整状态机。
 - PDF仅原版显示和首页文字提取，不含OCR、双栏顺序、跨页朗读、页眉过滤。
@@ -77,7 +77,39 @@ xcrun simctl list devices available
 - 已准备 .github/workflows/m0.yml：手动触发、macos-15、35分钟超时、只读仓库权限、日志保留7天。配置尚未上传或在云端执行；GitHub CLI账号mrj888已登录，本项目没有远程仓库，待确定目标仓库。
 
 ## 云端资源已配置
-- 经用户授权创建私有仓库：https://github.com/mrj888/EchoRead ，本地origin与main已关联并上传。
-- 2026-12-07首次手动启动：https://github.com/mrj888/EchoRead/actions/runs/47797030552 。
-- 已确认macOS runner成功分配、检出代码成功，任务进入Xcode及模拟器环境检查。启动时尚无完整编译/测试结果，M0仍未验收。
-- 工作流采用macos-15、35分钟超时、只读仓库权限、手动触发、7天结果保留；未配置Apple签名、iCloud或付费额度变更。
+- 经用户授权创建私有仓库：https://github.com/mrj888/EchoRead ，本地 origin 与 main 已关联并上传。
+- 工作流 `.github/workflows/m0.yml`：macos-15、35 分钟超时、只读仓库权限、结果保留 7 天。未配置 Apple 开发团队或 iCloud。
+- 2026-12-07 三次手动运行均已结束，三次结论都是 failure。M0 仍未验收。Mac 上未提交的 STATUS 草稿没有这些结论；以下以 GitHub Actions 产物为准。
+
+|运行|提交|结果|
+|---|---|---|
+|[47797030552](https://github.com/mrj888/EchoRead/actions/runs/47797030552)|`91d2639`|失败。随后由 `3bca14b` 改为 ad-hoc 签名后再跑 UI 测试|
+|[47799150017](https://github.com/mrj888/EchoRead/actions/runs/47799150017)|`3bca14b`|21 项核心检查、11 项 XCTest、macOS 与 iOS Simulator 构建、macOS UI 测试通过。iOS UI 测试启动了 App，但 10 秒内找不到 `openProbe`：紧凑宽度停在侧栏|
+|[47799954878](https://github.com/mrj888/EchoRead/actions/runs/47799954878)|`d27a396`|同上的核心检查、11 项 XCTest、双端构建和 macOS UI 测试通过。iOS UI 测试在启动前失败：`xcodebuild` 读取包标识时查找 `Debug-iphonesimulator/EchoRead`，该路径不存在；同一次构建已经签好 `EchoRead.app`。测试用例没有执行，因此还不能证明 `preferredCompactColumn = .detail` 已修好紧凑宽度|
+
+Xcode 16.4（16F6），模拟器 iPhone 16 Pro / iOS 18.5。产物中的 Derived Data 不是新的验收证据。上文“配置尚未上传”是更早的本地记录，以本节为准。
+
+## 2026-12-07 EPUB 目录探针
+
+Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、Comics（.cbz/.cbr）只记在 [ROADMAP.md](../ROADMAP.md) 的「后续格式 — 2026-12-07」，本轮没有解析或导入。PDF 仍只保持 M0 探针和 M1 导入计划，没有扩展 OCR 或版面分析。
+
+本轮 EPUB 仍停在探针，没有进入 M1 书库导入：
+
+- 阅读顺序仍是 spine。EPUB 3 `properties="nav"` 的 `epub:type="toc"` 优先于 NCX；没有 nav 时用 spine `toc` 或 `application/x-dtbncx+xml`。
+- 标题写回对应 spine 文档。同一文件里的片段只保留第一条标题，不增加章节。没有命中的文档仍叫“第 N 节”。
+- 接受 `text/html` spine，去掉 href 片段；`dc:title` / `dc:creator` 只取第一个。`mimetype` 允许首尾空白。
+- `META-INF/encryption.xml` 里只要加密了非字体，或算法不是 IDPF 字体混淆（`http://www.idpf.org/2008/embedding`），就拒绝并删掉探针自己创建的目录。只混淆 ttf/otf/woff/woff2 的书仍可打开。
+- 目录 href 越界与 ZIP 路径一样拒绝。
+- 样本：`nav.epub`、`ncx.epub`、`encrypted.epub`、`fontenc.epub`、`badnav.epub`，由 `Scripts/make-epub-fixtures.py` 生成。
+
+同时处理已确认的 iOS UI 阻塞：
+
+- Swift 包里的可执行产品改名为 `EchoReadApp`，避免和 App 产品同名后，测试主机被解析成不存在的 `Debug-iphonesimulator/EchoRead`。UI 测试包继续使用 XCTRunner，不设置 `TEST_HOST`。
+- 侧栏增加可点击的“技术验证”（`openProbeSidebar`）。UI 测试在 10 秒内点击当前可见的 `openProbe` 或 `openProbeSidebar`。`preferredCompactColumn = .detail` 仍保留。
+- iOS 测试目的地加上 `arch=arm64`。发往 `main` 的 pull request 会跑现有 `m0.yml`，手动触发仍然保留。
+
+[Run 47803888936](https://github.com/mrj888/EchoRead/actions/runs/47803888936)（`b8d7f5e`）在 macos-15 上：33 项核心检查通过，16 项 XCTest 通过，macOS 与 iOS Simulator 构建成功。macOS UI 测试在编译配置阶段失败：`EchoReadUITests sets both USES_XCTRUNNER and either TEST_HOST or RUNTIME_TEST_HOST`。该提交曾给 UI 测试目标加上 `TEST_HOST`，与 Xcode 16 的 UI 测试运行器冲突。随后已去掉 `TEST_HOST`。
+
+[Run 47804275184](https://github.com/mrj888/EchoRead/actions/runs/47804275184)（`da33777`，去掉 `TEST_HOST` 之后）成功，用时约 2 分 55 秒。产物结果：33 项核心检查、16 项 XCTest、macOS 构建、iOS Simulator 构建、macOS UI 测试（1 项，约 3.3 秒）、iOS UI 测试（iPhone 16 Pro / iOS 18.5，1 项，约 13.1 秒）全部通过。Xcode 16.4（16F6）。这只说明自动脚本跑完；`Scripts/verify-m0.sh` 仍要求完成 [M0-MANUAL-CHECKLIST.md](M0-MANUAL-CHECKLIST.md)。真实朗读、iPad、离线和截图验收没有做。M0 仍未验收，未进入 M1。
+
+本代理环境是 Linux，没有 `swift`、`xcodebuild` 或模拟器。上面的数字来自 Actions 产物，不是本机结果。

@@ -8,7 +8,53 @@ final class CoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let book = try EPUBProbe.open(file, into: root)
         XCTAssertEqual(book.title, "空间与感知")
+        XCTAssertEqual(book.creator, "")
+        XCTAssertEqual(book.navigationSource, .spine)
+        XCTAssertEqual(book.chapters.map(\.title), ["第 1 节"])
         XCTAssertEqual(book.chapters.map(\.resource), ["OEBPS/chapter.xhtml"])
+    }
+    func testNavigationDocumentPrefersNavOverNCX() throws {
+        let file = Bundle.module.url(forResource: "nav", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let book = try EPUBProbe.open(file, into: root)
+        XCTAssertEqual(book.title, "光的尺度")
+        XCTAssertEqual(book.creator, "阅声样本")
+        XCTAssertEqual(book.navigationSource, .nav)
+        XCTAssertEqual(book.chapters.map(\.title), ["第一章 光线", "第二章 材料"])
+        XCTAssertEqual(book.chapters.map(\.resource), ["OEBPS/Text/one.xhtml", "OEBPS/Text/two.xhtml"])
+        XCTAssertEqual(book.chapters.map(\.depth), [0, 0])
+    }
+    func testNCXSuppliesNestedTitles() throws {
+        let file = Bundle.module.url(forResource: "ncx", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let book = try EPUBProbe.open(file, into: root)
+        XCTAssertEqual(book.navigationSource, .ncx)
+        XCTAssertEqual(book.chapters.map(\.title), ["序言", "正文", "注释"])
+        XCTAssertEqual(book.chapters.map(\.depth), [0, 0, 1])
+        XCTAssertEqual(book.chapters.map(\.resource), ["OEBPS/Text/intro.html", "OEBPS/Text/body.html", "OEBPS/Text/notes.html"])
+    }
+    func testContentEncryptionRejected() throws {
+        let file = Bundle.module.url(forResource: "encrypted", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertThrowsError(try EPUBProbe.open(file, into: root)) { XCTAssertEqual($0 as? EPUBError, .encrypted) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+    func testFontObfuscationStillOpens() throws {
+        let file = Bundle.module.url(forResource: "fontenc", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let book = try EPUBProbe.open(file, into: root)
+        XCTAssertEqual(book.title, "字体混淆")
+        XCTAssertEqual(book.chapters.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(book.chapters[0].resource).path))
+    }
+    func testNavigationEscapeRejected() throws {
+        let file = Bundle.module.url(forResource: "badnav", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertThrowsError(try EPUBProbe.open(file, into: root)) { XCTAssertEqual($0 as? EPUBError, .unsafePath) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
     func testMaliciousArchiveRejected() throws {
         let file = Bundle.module.url(forResource: "unsafe", withExtension: "epub", subdirectory: "Fixtures")!

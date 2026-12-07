@@ -10,7 +10,11 @@ public struct LibraryView: View {
     public init() {}
     public var body: some View {
         NavigationSplitView(preferredCompactColumn: $preferredCompactColumn) {
-            List { Button { preferredCompactColumn = .detail } label: { Label("全部书籍", systemImage: "books.vertical") }; Text("本地书库 · M0").foregroundStyle(.secondary) }.navigationTitle("阅声")
+            List {
+                Button { preferredCompactColumn = .detail } label: { Label("全部书籍", systemImage: "books.vertical") }
+                Button { showProbe = true } label: { Label("技术验证", systemImage: "wrench.and.screwdriver") }.accessibilityIdentifier("openProbeSidebar")
+                Text("本地书库 · M0").foregroundStyle(.secondary)
+            }.navigationTitle("阅声")
         } detail: {
             Group {
                 if books.isEmpty {
@@ -88,7 +92,10 @@ struct ProbeView: View {
                 pdf = document; text = document.page(at: 0)?.string ?? ""; message = "PDF：\(document.pageCount) 页；已提取首页文字。扫描件 OCR 不属于 M0。"
             } else {
                 let root = FileManager.default.temporaryDirectory.appendingPathComponent("EchoRead-" + UUID().uuidString)
-                epub = try EPUBProbe.open(url, into: root); message = "EPUB：\(epub!.title)，\(epub!.chapters.count) 个 spine 文档。"
+                epub = try EPUBProbe.open(url, into: root)
+                let book = epub!
+                let who = book.creator.isEmpty ? "" : " · \(book.creator)"
+                message = "EPUB：\(book.title)\(who)，\(book.chapters.count) 个 spine 文档，目录来源：\(book.navigationSource.label)。临时打开，未写入书库。"
             }
         } catch { message = "打开失败：\(error)" }
     }
