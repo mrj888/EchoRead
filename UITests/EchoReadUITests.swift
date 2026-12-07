@@ -3,8 +3,16 @@ final class EchoReadUITests: XCTestCase {
     func testOpenTechnicalProbe() {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launch()
-        let button = app.buttons["openProbe"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), app.debugDescription)
+        let detail = app.buttons["openProbe"]
+        let sidebar = app.buttons["openProbeSidebar"]
+        let deadline = Date().addingTimeInterval(10)
+        var button: XCUIElement?
+        while Date() < deadline {
+            if detail.exists, detail.isHittable { button = detail; break }
+            if sidebar.exists, sidebar.isHittable { button = sidebar; break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        guard let button else { XCTFail(app.debugDescription); return }
         capture(app, name: "Bookshelf")
         button.tap()
         XCTAssertTrue(app.staticTexts["probeTitle"].waitForExistence(timeout: 5))

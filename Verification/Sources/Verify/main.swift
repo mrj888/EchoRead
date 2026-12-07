@@ -15,6 +15,8 @@ let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().
 defer { try? FileManager.default.removeItem(at: root) }
 let publication = try EPUBProbe.open(fixtures.appendingPathComponent("sample.epub"), into: root)
 try check(publication.title == "空间与感知", "EPUB title")
+try check(publication.creator.isEmpty && publication.navigationSource == .spine, "EPUB without navigation keeps spine titles")
+try check(publication.chapters.map(\.title) == ["第 1 节"], "EPUB placeholder chapter title")
 try check(publication.chapters.map(\.resource) == ["OEBPS/chapter.xhtml"], "EPUB spine order")
 let unsafeRoot = root.appendingPathComponent("unsafe")
 var rejected = false
@@ -41,6 +43,30 @@ var malformedRejected = false
 do { _ = try EPUBProbe.open(fixtures.appendingPathComponent("malformed.epub"), into: malformedRoot) }
 catch { malformedRejected = true }
 try check(malformedRejected && !FileManager.default.fileExists(atPath: malformedRoot.path), "Malformed EPUB cleans only owned directory")
+let navRoot = root.appendingPathComponent("nav")
+let nav = try EPUBProbe.open(fixtures.appendingPathComponent("nav.epub"), into: navRoot)
+try check(nav.title == "光的尺度" && nav.creator == "阅声样本", "EPUB first title and creator")
+try check(nav.navigationSource == .nav, "EPUB 3 nav preferred over NCX")
+try check(nav.chapters.map(\.title) == ["第一章 光线", "第二章 材料"], "Nav titles follow spine order")
+try check(nav.chapters.map(\.resource) == ["OEBPS/Text/one.xhtml", "OEBPS/Text/two.xhtml"], "Fragment href and HTML spine document")
+try check(nav.chapters.map(\.depth) == [0, 0], "In-file nav anchor does not add a spine chapter")
+let ncxRoot = root.appendingPathComponent("ncx")
+let ncx = try EPUBProbe.open(fixtures.appendingPathComponent("ncx.epub"), into: ncxRoot)
+try check(ncx.navigationSource == .ncx && ncx.chapters.map(\.title) == ["序言", "正文", "注释"], "EPUB 2 NCX titles")
+try check(ncx.chapters.map(\.depth) == [0, 0, 1], "NCX nested depth")
+let encryptedRoot = root.appendingPathComponent("encrypted")
+var encryptedRejected = false
+do { _ = try EPUBProbe.open(fixtures.appendingPathComponent("encrypted.epub"), into: encryptedRoot) }
+catch EPUBError.encrypted { encryptedRejected = true }
+try check(encryptedRejected && !FileManager.default.fileExists(atPath: encryptedRoot.path), "Content encryption rejected")
+let fontRoot = root.appendingPathComponent("font")
+let font = try EPUBProbe.open(fixtures.appendingPathComponent("fontenc.epub"), into: fontRoot)
+try check(font.title == "字体混淆" && font.chapters.count == 1, "IDPF font obfuscation still opens")
+let badRoot = root.appendingPathComponent("badnav")
+var badRejected = false
+do { _ = try EPUBProbe.open(fixtures.appendingPathComponent("badnav.epub"), into: badRoot) }
+catch EPUBError.unsafePath { badRejected = true }
+try check(badRejected && !FileManager.default.fileExists(atPath: badRoot.path), "Nav path escape rejected")
 let pdf = PDFDocument(url: fixtures.appendingPathComponent("sample.pdf"))
 try check(pdf?.pageCount == 1 && pdf?.string?.contains("Architecture and light.") == true, "PDFKit real text extraction")
 let locator = ReadingLocator.epub(TextAnchor(resource: "chapter.xhtml", utf16Offset: 8, utf16Length: 3, quote: "建筑学"))

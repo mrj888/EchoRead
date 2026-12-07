@@ -1,6 +1,8 @@
 name: EchoRead M0 validation
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -25,8 +27,8 @@ jobs:
         with:
           name: echoread-m0-results
           path: |
-            Artifacts/Verification/**/*.log
-            Artifacts/Verification/**/*.json
-            Artifacts/Verification/**/*.xcresult
+            Artifacts/Verification/*/*.log
+            Artifacts/Verification/*/simulators.json
+            Artifacts/Verification/*/*.xcresult
           if-no-files-found: warn
           retention-days: 7
