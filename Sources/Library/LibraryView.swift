@@ -6,10 +6,11 @@ import PDFKit
 public struct LibraryView: View {
     @Query(sort: \BookRecord.addedAt, order: .reverse) private var books: [BookRecord]
     @State private var showProbe = false
+    @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
     public init() {}
     public var body: some View {
-        NavigationSplitView {
-            List { Label("全部书籍", systemImage: "books.vertical"); Text("本地书库 · M0").foregroundStyle(.secondary) }.navigationTitle("阅声")
+        NavigationSplitView(preferredCompactColumn: $preferredCompactColumn) {
+            List { Button { preferredCompactColumn = .detail } label: { Label("全部书籍", systemImage: "books.vertical") }; Text("本地书库 · M0").foregroundStyle(.secondary) }.navigationTitle("阅声")
         } detail: {
             Group {
                 if books.isEmpty {
