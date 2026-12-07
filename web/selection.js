@@ -1,6 +1,7 @@
 // Highlight, underline, and a note on that passage. Stored only in this browser.
 
 import { hideDefinition, lookupSelection } from "./define.js";
+import { touchLibrary } from "./sync.js";
 
 const MARK_PREFIX = "echoread-preview-marks:";
 const CONTEXT = 24;
@@ -119,10 +120,21 @@ export function bindSelection(api) {
       unwrapId(id);
       api.prose.normalize();
       const stored = load();
+      bury(stored, id);
       stored.marks = stored.marks.filter((mark) => mark.id !== id);
       save(stored);
       if (editingId === id) hide(false);
       notify();
+    },
+    reload() {
+      for (const mark of [...api.prose.querySelectorAll("mark.user-mark")]) {
+        const parent = mark.parentNode;
+        if (!parent) continue;
+        while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+        mark.remove();
+      }
+      api.prose.normalize();
+      restoreResource(api.resource());
     },
   };
 
@@ -229,6 +241,7 @@ export function bindSelection(api) {
     for (const id of removed) unwrapId(id);
     api.prose.normalize();
     const stored = load();
+    for (const id of removed) bury(stored, id);
     stored.marks = stored.marks.filter((mark) => !removed.has(mark.id));
     const found = findSpan(chapterString(), locator);
     if (!found) {
@@ -250,6 +263,7 @@ export function bindSelection(api) {
       quote: locator.quote,
       prefix: locator.prefix,
       suffix: locator.suffix,
+      updatedAt: Date.now(),
     });
     if (stored.marks.length > 500) stored.marks = stored.marks.slice(-500);
     save(stored);
@@ -272,7 +286,10 @@ export function bindSelection(api) {
     if (ids.length) {
       const stored = load();
       for (const mark of stored.marks) {
-        if (ids.includes(mark.id) && mark.kind !== "underline") mark.color = next;
+        if (ids.includes(mark.id) && mark.kind !== "underline") {
+          mark.color = next;
+          mark.updatedAt = Date.now();
+        }
       }
       save(stored);
       for (const id of ids) {
@@ -330,6 +347,7 @@ export function bindSelection(api) {
     const mark = stored.marks.find((item) => item.id === id);
     if (!mark) return;
     mark.note = note;
+    mark.updatedAt = Date.now();
     save(stored);
     notify();
   }
@@ -354,6 +372,7 @@ export function bindSelection(api) {
     for (const id of ids) unwrapId(id);
     api.prose.normalize();
     const stored = load();
+    for (const id of idSet) bury(stored, id);
     stored.marks = stored.marks.filter((mark) => !idSet.has(mark.id));
     save(stored);
     hide(true);
@@ -530,11 +549,20 @@ export function bindSelection(api) {
     }
   }
 
+  function bury(stored, id) {
+    if (!id) return;
+    const tombstones = Array.isArray(stored.tombstones) ? stored.tombstones : [];
+    stored.tombstones = tombstones.filter((item) => item.id !== id);
+    stored.tombstones.push({ id, deletedAt: Date.now() });
+    if (stored.tombstones.length > 500) stored.tombstones = stored.tombstones.slice(-500);
+  }
+
   function save(value) {
     const key = api.bookKey();
     if (!key) return;
     try {
       localStorage.setItem(MARK_PREFIX + key, JSON.stringify(value));
+      touchLibrary();
     } catch {
       // The mark stays on the page until the next reload.
     }

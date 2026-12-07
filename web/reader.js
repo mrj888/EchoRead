@@ -1,4 +1,5 @@
 import { CloudSpeechError, CLOUD_VOICES, clearCredentials, cloudReady, cloudVoice, loadCredentials, saveCredentials, synthesizeCloud } from "./cloud-tts.js";
+import { bindLibrary, touchLibrary } from "./sync.js";
 import { EpubError, LIMIT_BYTES, openEpub, renderChapter } from "./epub.js";
 import { bindSelection, bookStorageKey } from "./selection.js";
 
@@ -197,6 +198,15 @@ function init() {
     onMarksChange() {
       const panel = document.querySelector("#mark-panel");
       if (panel && !panel.hidden) renderMarkList();
+    },
+  });
+  bindLibrary({
+    onApplied() {
+      renderRecent();
+      if (!state.book) return;
+      selectionApi.reload?.();
+      renderBookmarks();
+      if (!document.querySelector("#mark-panel").hidden) renderMarkList();
     },
   });
 }
@@ -1364,6 +1374,7 @@ function saveProgress() {
     index: state.index,
     ratio: stage.scrollTop / max,
     quote: viewportQuote(),
+    updatedAt: Date.now(),
   });
 }
 
@@ -1412,6 +1423,7 @@ function addBookmark() {
   let note = "已加上书签。";
   if (existing >= 0) {
     const [item] = stored.items.splice(existing, 1);
+    item.updatedAt = Date.now();
     stored.items.unshift(item);
     note = "这本书签已经在了。";
   } else {
@@ -1420,6 +1432,7 @@ function addBookmark() {
       resource: chapter.resource,
       title: chapter.title,
       quote,
+      updatedAt: Date.now(),
     });
     stored.items = stored.items.slice(0, 80);
   }
@@ -1468,6 +1481,9 @@ function onBookmarkClick(event) {
   const items = Array.isArray(stored.items) ? stored.items : [];
   if (button.dataset.action === "remove") {
     stored.items = items.filter((item) => item.id !== button.dataset.bookmark);
+    const tombstones = Array.isArray(stored.tombstones) ? stored.tombstones : [];
+    stored.tombstones = tombstones.filter((item) => item.id !== button.dataset.bookmark);
+    stored.tombstones.push({ id: button.dataset.bookmark, deletedAt: Date.now() });
     writeJSON(BOOKMARK_PREFIX + state.bookKey, stored);
     renderBookmarks();
     return;
@@ -1595,6 +1611,8 @@ function closeToolPanels() {
   document.querySelector("#show-bookmarks").setAttribute("aria-expanded", "false");
   document.querySelector("#show-marks").setAttribute("aria-expanded", "false");
   document.querySelector("#show-keys").setAttribute("aria-expanded", "false");
+  document.querySelector("#sync-panel").hidden = true;
+  document.querySelector("#show-sync").setAttribute("aria-expanded", "false");
 }
 
 function toggleKeys() {
@@ -1768,4 +1786,5 @@ function readJSON(key) {
 
 function writeJSON(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or private storage */ }
+  if (key.startsWith(PROGRESS_PREFIX) || key.startsWith(BOOKMARK_PREFIX) || key === RECENT_KEY) touchLibrary();
 }

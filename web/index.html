@@ -53,6 +53,22 @@
         </div>
         <p id="keys-status" class="side-status"></p>
       </div>
+      <div id="sync-panel" class="side-panel" hidden>
+        <p class="note-label">同步</p>
+        <p class="side-status">划线、备注、书签和阅读进度。语音密钥不会写进这个文件。</p>
+        <div class="note-actions">
+          <button type="button" id="sync-export">导出</button>
+          <button type="button" id="sync-import-btn">导入</button>
+          <input id="sync-import" type="file" accept=".json,application/json" hidden>
+        </div>
+        <label class="note-label" for="sync-path">同步文件的绝对路径</label>
+        <input id="sync-path" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="/Users/你/坚果云/echoread-preview.json">
+        <p class="side-status">把这个 JSON 放在百度网盘、坚果云、iCloud 或 Google Drive 已经在同步的文件夹里。另一台设备用 python3 serve.py 打开，并填同一个路径。</p>
+        <div class="note-actions">
+          <button type="button" id="sync-save">保存路径</button>
+        </div>
+        <p id="sync-status" class="side-status"></p>
+      </div>
       <p id="toc-placeholder" class="toc-placeholder">打开 EPUB 后，目录会显示在这里。</p>
       <nav id="toc" aria-label="目录"></nav>
       <div id="search-panel" class="side-panel" hidden>
@@ -150,6 +166,7 @@
           </select>
         </label>
         <button type="button" id="show-keys" class="btn ghost" aria-expanded="false">语音密钥</button>
+        <button type="button" id="show-sync" class="btn ghost" aria-expanded="false">同步</button>
         <label class="rate">语速
           <select id="rate" aria-label="语速">
             <option value="0.85">慢</option>
