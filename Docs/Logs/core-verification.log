@@ -8,15 +8,67 @@ warning: 'zipfoundation': /Users/lizzo/Developer/EchoRead/Verification/.build/ch
 
 [#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
 Building for debugging...
-[2 / 8] EchoReadCore
-[4 / 10] EchoReadCore
+[Pre-planning 1 / 125]
+[Planning deferred tasks]
+[2 / 10]
+[3 / 11] ZIPFoundation
+[12 / 77]
+[16 / 77]
+[21 / 77]
+[24 / 77]
+[29 / 77]
+[31 / 77]
+[32 / 77]
+[34 / 77]
+[37 / 77]
+[39 / 77]
+[40 / 77]
+[47 / 77]
+[48 / 77]
+[52 / 77]
+[53 / 77]
+[55 / 77]
+[57 / 77]
+[69 / 77] ZIPFoundation
+[71 / 78] ZIPFoundation
+[73 / 81] ZIPFoundation
+[81 / 151]
+[88 / 151]
+[92 / 151]
+[94 / 151]
+[99 / 151]
+[101 / 151]
+[103 / 151]
+[104 / 151]
+[111 / 151]
+[113 / 151]
+[118 / 151]
+[119 / 151]
+[121 / 151]
+[123 / 151]
+[130 / 151]
+[131 / 151]
+[132 / 151]
+[135 / 151]
+[136 / 151]
+[139 / 151]
+[140 / 151]
+[145 / 151] EchoReadCore
+[151 / 156] EchoReadCore
+[161 / 186]
+[168 / 186]
 /Users/lizzo/Developer/EchoRead/Package.swift: EchoReadCore: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
-[10 / 14] Verify-product
-[12 / 16] Verify-product
+[170 / 187]
+[173 / 187]
+[176 / 187]
+[178 / 187]
+[179 / 187]
+[180 / 187]
+[183 / 187] Verify-product
 /Users/lizzo/Developer/EchoRead/Verification/Package.swift: Verify-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/usr/lib' not found
 /Users/lizzo/Developer/EchoRead/Verification/Package.swift: Verify-product: ld: warning: search path '/Library/Developer/CommandLineTools/Developer/Library/Frameworks' not found
-[15 / 16] Verify-product
-Build complete! (1.11秒)
+[186 / 187] Verify-product
+Build complete! (44.01秒)
 PASS: EPUB title
 PASS: EPUB spine order
 PASS: ZIP traversal rejected
@@ -24,6 +76,13 @@ PASS: Path rejected: ../secret
 PASS: Path rejected: %2e%2e/secret
 PASS: Path rejected: /etc/passwd
 PASS: Path rejected: https://example.com/a
+PASS: Path rejected: %2Fetc/passwd
+PASS: Path rejected: %5Cescape
+PASS: Path rejected: bad%00name
+PASS: Existing directory preserved
+PASS: ZIP literal percent and OPF URI decoding
+PASS: Decoded resource exists
+PASS: Malformed EPUB cleans only owned directory
 PASS: PDFKit real text extraction
 PASS: Locator Codable round trip
 PASS: Speech UTF-16 ranges with emoji
@@ -31,4 +90,4 @@ PASS: FTS5 Chinese segmentation
 PASS: FTS5 English search
 PASS: FTS5 missing query
 PASS: FTS5 literal query escaping
-14 checks passed
+21 checks passed

@@ -24,3 +24,7 @@ xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/pl
 swift run --package-path Verification Verify "$PWD/Tests/Fixtures"
 ```
 此命令通过不等于完整 App 或 XCTest 验收通过。当前完整构建受 SwiftDataMacros 和 Xcode 缺失阻断。
+
+云端验收配置：`.github/workflows/m0.yml` 使用 GitHub Actions macOS 构建机，上传到目标仓库后手动运行 **EchoRead M0 validation**。不需要本机先装Xcode。私有仓库会使用账号的Actions额度；配置仅手动触发，不随提交自动运行。
+
+本地统一验收：`Scripts/verify-m0.sh`；仅验证核心：`Scripts/verify-m0.sh --core-only`。脚本日志默认保存至 `Artifacts/Verification/`，人工验收清单见 `Docs/M0-MANUAL-CHECKLIST.md`。

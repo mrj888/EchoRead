@@ -1,0 +1,32 @@
+name: EchoRead M0 validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: echoread-m0-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect Xcode and simulator runtimes
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun simctl list devices available
+      - name: Build and test macOS and iOS Simulator
+        run: Scripts/verify-m0.sh
+      - name: Retain logs and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: echoread-m0-results
+          path: |
+            Artifacts/Verification/**/*.log
+            Artifacts/Verification/**/*.json
+            Artifacts/Verification/**/*.xcresult
+          if-no-files-found: warn
+          retention-days: 7

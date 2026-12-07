@@ -16,6 +16,30 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try EPUBProbe.open(file, into: root))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
+    func testExistingDestinationIsNeverDeleted() throws {
+        let file = Bundle.module.url(forResource: "sample", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sentinel = root.appendingPathComponent("keep.txt")
+        try Data("preserve".utf8).write(to: sentinel)
+        XCTAssertThrowsError(try EPUBProbe.open(file, into: root))
+        XCTAssertEqual(try String(contentsOf: sentinel), "preserve")
+    }
+    func testEncodedResourceMatchesLiteralZIPName() throws {
+        let file = Bundle.module.url(forResource: "encoded", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let book = try EPUBProbe.open(file, into: root)
+        XCTAssertEqual(book.chapters.first?.resource, "OEBPS/100% package/Text/100% space.xhtml")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(book.chapters[0].resource).path))
+    }
+    func testMalformedPackageCleansOwnedDirectory() throws {
+        let file = Bundle.module.url(forResource: "malformed", withExtension: "epub", subdirectory: "Fixtures")!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertThrowsError(try EPUBProbe.open(file, into: root))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
     func testPDFExtraction() throws {
         let file = Bundle.module.url(forResource: "sample", withExtension: "pdf", subdirectory: "Fixtures")!
         let pdf = try XCTUnwrap(PDFDocument(url: file))
@@ -27,7 +51,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ReadingLocator.self, from: JSONEncoder().encode(value)), value)
     }
     func testTraversalRejected() {
-        for path in ["../secret", "%2e%2e/secret", "/etc/passwd", "https://example.com/a"] {
+        for path in ["../secret", "%2e%2e/secret", "/etc/passwd", "https://example.com/a", "%2Fetc/passwd", "%5Cescape", "bad%00name"] {
             XCTAssertThrowsError(try EPUBProbe.safeURL(path, in: URL(fileURLWithPath: "/tmp/book")))
         }
     }

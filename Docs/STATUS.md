@@ -28,11 +28,11 @@
 |定位编码/断句|通过|Codable往返；emoji和中英文UTF-16范围对应原文|
 |FTS5|通过|中文、英文、无命中、特殊查询字面转义|
 |WebKit/PDFKit macOS桥接类型检查|通过|swiftc -typecheck -target arm64-apple-macos14 Sources/Platform/DocumentViews.swift|
-|可执行验证总计|14/14通过|[core-verification.log](Logs/core-verification.log)|
+|可执行验证总计|21/21通过|[core-verification.log](Logs/core-verification.log)|
 |完整macOS Swift构建|环境阻断|[缺少SwiftDataMacros](Logs/macos-swift-build.log)|
 |macOS Xcode构建|环境阻断|[缺少完整Xcode](Logs/macos-xcodebuild.log)|
 |iOS模拟器构建|环境阻断|[缺少完整Xcode](Logs/ios-xcodebuild.log)|
-|XCTest|未执行|[缺少XCTest模块](Logs/xctest-availability.log)；14项验证不是XCTest结果|
+|XCTest|未执行|[缺少XCTest模块](Logs/xctest-availability.log)；21项验证不是XCTest结果|
 |UI启动/交互/真实语音|未执行|无完整App运行证据；不宣称实际发声、高亮或连续性通过|
 |SwiftData重开测试|已编写，未运行|需要完整Xcode宏和测试框架|
 
@@ -65,3 +65,13 @@ xcrun simctl list devices available
 ## 技术资料
 - [Apple语音范围回调](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizerdelegate/speechsynthesizer(_:willspeakrangeofspeechstring:utterance:))：回调范围属于当前utterance，需映射回原文。
 - [ZIPFoundation官方仓库](https://github.com/weichsel/ZIPFoundation)：跨Apple平台ZIP实现，工程固定0.9.20。
+
+## 本轮继续实施
+- 复查：本机仍只有Command Line Tools。未改变M0未验收状态。
+- 修复解压到已有目录时的清理风险：现在只接管新建目录，已有内容一律保留。
+- 区分ZIP原始文件名和OPF URI编码，支持目录/文件名中的百分号及空格；拒绝解码后绝对路径、反斜杠、NUL和大小写/Unicode规范化冲突条目。
+- 核心检查扩展到21项并全部通过；新增XCTest回归案例，尚待Xcode运行。
+- 添加 Scripts/verify-m0.sh，串联核心验证、XCTest、双端构建、双端UI测试；自动检测可用iPhone模拟器，保存日志和xcresult。
+- 脚本本机实测：核心检查通过，然后以退出码2明确报告Xcode缺失；未误报完整验收通过。见 Logs/m0-script.log。
+- 添加 Docs/M0-MANUAL-CHECKLIST.md，保留真实朗读及视觉验收项目。
+- 已准备 .github/workflows/m0.yml：手动触发、macos-15、35分钟超时、只读仓库权限、日志保留7天。配置尚未上传或在云端执行；GitHub CLI账号mrj888已登录，本项目没有远程仓库，待确定目标仓库。
