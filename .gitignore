@@ -4,3 +4,4 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 Artifacts/
+web/sync.local.json

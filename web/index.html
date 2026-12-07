@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>阅声 · 网页试读</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23241e18'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' fill='%23f6f0e6' font-family='serif'%3E声%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <a class="skip" href="#stage">跳到正文</a>
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">声</div>
+      <div>
+        <h1>阅声</h1>
+        <p>网页试读</p>
+      </div>
+    </div>
+    <p class="banner">这是浏览器里的试读，不是 iPhone、iPad 或 Mac 上的原生阅声。界面不同，没有书库、笔记和 iCloud。文件不会上传；只有选用专业人声时，当前这一句会发给对应的官方语音接口。</p>
+    <label class="btn primary file-btn">
+      选择 EPUB
+      <input id="file" type="file" accept=".epub,application/epub+zip" aria-label="选择本地 EPUB">
+    </label>
+  </header>
+  <div class="shell">
+    <aside aria-label="书籍和目录">
+      <div class="book-meta">
+        <h2 id="book-title" class="book-title"></h2>
+        <p id="book-author" class="book-author" hidden></p>
+        <p id="book-source" class="book-source"></p>
+        <p id="file-name" class="file-name"></p>
+      </div>
+      <div id="key-panel" class="side-panel" hidden>
+        <p class="note-label">语音密钥</p>
+        <p class="side-status">只保存在这台浏览器。云希和晓晓发给微软 Azure。温柔女声和磁性男声发给火山引擎。不会写入仓库，也不会打进日志。</p>
+        <label class="note-label" for="azure-key">Azure 语音密钥</label>
+        <input id="azure-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <label class="note-label" for="azure-region">Azure 区域</label>
+        <input id="azure-region" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="eastasia" inputmode="latin">
+        <label class="note-label" for="volc-key">火山引擎 API Key</label>
+        <input id="volc-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <p class="side-status">新版控制台的 API Key。温柔女声的 3.0 需要它。</p>
+        <label class="note-label" for="volc-app">火山引擎 App ID</label>
+        <input id="volc-app" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <label class="note-label" for="volc-token">火山引擎 Access Token</label>
+        <input id="volc-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+        <p class="side-status">旧版控制台的 App ID 和 Access Token。没有 API Key 时，2.0 人声用这一对。火山引擎请用 python3 serve.py 打开本页，否则浏览器会拦住跨域。</p>
+        <div class="note-actions">
+          <button type="button" id="keys-save">保存</button>
+          <button type="button" id="keys-clear">清除</button>
+        </div>
+        <p id="keys-status" class="side-status"></p>
+      </div>
+      <div id="sync-panel" class="side-panel" hidden>
+        <p class="note-label">同步</p>
+        <p class="side-status">划线、备注、书签和阅读进度。语音密钥和登录令牌不会写进同步文件。</p>
+        <div class="note-actions">
+          <button type="button" id="google-sign-in">用 Google 账号登录</button>
+          <button type="button" id="google-sign-out" hidden>退出</button>
+        </div>
+        <label class="note-label" for="google-client">Google OAuth 客户端 ID</label>
+        <input id="google-client" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="….apps.googleusercontent.com">
+        <p class="side-status">只保存在这台浏览器。这不是 Gmail 地址。还没填写时，登录按钮看得见，但登录不能用。</p>
+        <div class="note-actions">
+          <button type="button" id="google-client-save">保存客户端 ID</button>
+        </div>
+        <div class="note-actions">
+          <button type="button" id="sync-export">导出</button>
+          <button type="button" id="sync-import-btn">导入</button>
+          <input id="sync-import" type="file" accept=".json,application/json" hidden>
+        </div>
+        <label class="note-label" for="sync-path">同步文件的绝对路径</label>
+        <input id="sync-path" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="/Users/你/坚果云/echoread-preview.json">
+        <p class="side-status">把这个 JSON 放在百度网盘、坚果云、iCloud 或 Google Drive 已经在同步的文件夹里。另一台设备用 python3 serve.py 打开，并填同一个路径。</p>
+        <div class="note-actions">
+          <button type="button" id="sync-save">保存路径</button>
+        </div>
+        <p id="sync-status" class="side-status"></p>
+      </div>
+      <p id="toc-placeholder" class="toc-placeholder">打开 EPUB 后，目录会显示在这里。</p>
+      <nav id="toc" aria-label="目录"></nav>
+      <div id="search-panel" class="side-panel" hidden>
+        <label class="note-label" for="search-input">在本书中查找</label>
+        <input id="search-input" type="search" placeholder="输入词语" autocomplete="off">
+        <div class="note-actions">
+          <button type="button" id="search-go">查找</button>
+          <button type="button" id="search-prev">上一处</button>
+          <button type="button" id="search-next">下一处</button>
+        </div>
+        <p id="search-status" class="side-status"></p>
+      </div>
+      <div id="bookmark-panel" class="side-panel" hidden>
+        <p class="note-label">书签</p>
+        <p id="bookmark-status" class="side-status"></p>
+        <div id="bookmark-list"></div>
+      </div>
+      <div id="mark-panel" class="side-panel" hidden>
+        <p class="note-label">划线和备注</p>
+        <p id="mark-status" class="side-status"></p>
+        <div id="mark-list"></div>
+      </div>
+    </aside>
+    <main class="reading">
+      <div id="stage" class="stage">
+        <p id="message" class="message" role="alert" hidden></p>
+        <p id="loading" class="loading" hidden>正在打开…</p>
+        <section id="empty" class="empty">
+          <h2>还没有打开书</h2>
+          <p>选一本本地的 .epub，就可以按目录试读，也可以把文件拖到这个窗口。</p>
+          <p>请用本地服务打开这个页面，不要直接双击 HTML 文件。</p>
+          <div id="recent" class="recent" hidden>
+            <p class="recent-title">最近读过</p>
+            <ul id="recent-list" class="recent-list"></ul>
+            <p class="recent-note">浏览器不能替你重新打开本地文件。再选一次同一个 EPUB，进度、划线和书签还会在。</p>
+            <p id="recent-status" class="recent-note"></p>
+          </div>
+        </section>
+        <article id="chapter" class="sheet" hidden>
+          <p id="chapter-kicker" class="kicker"></p>
+          <h2 id="chapter-title" class="chapter-title"></h2>
+          <div id="prose" class="prose" lang="zh-CN"></div>
+        </article>
+      </div>
+      <div id="toolbar" class="toolbar" aria-label="阅读控制" hidden>
+        <div class="read-progress">
+          <div class="read-progress-track" aria-hidden="true"><div id="progress-bar"></div></div>
+          <p id="progress-label">第 1 / 1 节 · 全书 0%</p>
+        </div>
+        <div class="cluster">
+          <button type="button" id="toc-toggle" class="btn ghost toc-toggle" aria-expanded="false">目录</button>
+          <button type="button" id="prev" class="btn ghost">上一节</button>
+          <button type="button" id="next" class="btn ghost">下一节</button>
+        </div>
+        <div class="cluster" aria-label="字号">
+          <button type="button" id="font-down" class="btn ghost" aria-label="减小字号">A−</button>
+          <span id="font-size">19</span>
+          <button type="button" id="font-up" class="btn ghost" aria-label="增大字号">A+</button>
+        </div>
+        <button type="button" id="theme" class="btn ghost" aria-pressed="false" title="切换暖白或夜间">暖白</button>
+        <label class="rate">行距
+          <select id="leading" aria-label="行距">
+            <option value="1.6">较密</option>
+            <option value="1.8" selected>适中</option>
+            <option value="2">较疏</option>
+          </select>
+        </label>
+        <label class="rate">字体
+          <select id="face" aria-label="字体">
+            <option value="song">宋体</option>
+            <option value="hei">黑体</option>
+          </select>
+        </label>
+        <div class="cluster swatches" aria-label="划线色">
+          <span>划线色</span>
+          <button type="button" class="swatch" data-default-color="amber" aria-label="暖黄" title="暖黄"></button>
+          <button type="button" class="swatch" data-default-color="rose" aria-label="豆沙" title="豆沙"></button>
+          <button type="button" class="swatch" data-default-color="moss" aria-label="苔绿" title="苔绿"></button>
+          <button type="button" class="swatch" data-default-color="sea" aria-label="雾蓝" title="雾蓝"></button>
+        </div>
+        <div class="cluster">
+          <button type="button" id="add-bookmark" class="btn ghost">加书签</button>
+          <button type="button" id="show-bookmarks" class="btn ghost" aria-expanded="false">书签</button>
+          <button type="button" id="show-marks" class="btn ghost" aria-expanded="false">笔记</button>
+          <button type="button" id="show-search" class="btn ghost" aria-expanded="false">查找</button>
+        </div>
+        <div class="cluster">
+          <button type="button" id="speak" class="btn primary">朗读</button>
+          <button type="button" id="pause" class="btn ghost">暂停</button>
+          <button type="button" id="stop" class="btn ghost">停止</button>
+        </div>
+        <label class="rate voice">人声
+          <select id="voice" aria-label="人声" title="系统人声来自这台设备。专业人声走官方接口，没有密钥时不可选。">
+            <option value="">正在读取这台设备上的语音…</option>
+          </select>
+        </label>
+        <button type="button" id="show-keys" class="btn ghost" aria-expanded="false">语音密钥</button>
+        <button type="button" id="show-sync" class="btn ghost" aria-expanded="false">同步</button>
+        <label class="rate">语速
+          <select id="rate" aria-label="语速">
+            <option value="0.85">慢</option>
+            <option value="1" selected>正常</option>
+            <option value="1.15">较快</option>
+            <option value="1.4">快</option>
+          </select>
+        </label>
+        <p id="speech-status" class="speech-status"></p>
+        <p class="speech-note">系统人声用浏览器语音，不是原生 App 的 AVSpeechSynthesizer。Safari 一般用本机语音；Chrome 可能把正在读的文字发给浏览器厂商。专业人声会把这一句发给微软 Azure 或火山引擎的官方接口。不想连网就选系统人声，并且不要点朗读。</p>
+        <p id="voice-hint" class="voice-hint" hidden></p>
+      </div>
+    </main>
+  </div>
+  <div id="selbar" class="selbar" role="toolbar" aria-label="选区" hidden>
+    <button type="button" id="mark-highlight">划线</button>
+    <span id="sel-colors" class="sel-colors" role="group" aria-label="这处划线的颜色">
+      <button type="button" class="swatch" data-sel-color="amber" aria-label="暖黄" title="暖黄"></button>
+      <button type="button" class="swatch" data-sel-color="rose" aria-label="豆沙" title="豆沙"></button>
+      <button type="button" class="swatch" data-sel-color="moss" aria-label="苔绿" title="苔绿"></button>
+      <button type="button" class="swatch" data-sel-color="sea" aria-label="雾蓝" title="雾蓝"></button>
+    </span>
+    <button type="button" id="mark-underline">下划</button>
+    <button type="button" id="sel-note">备注</button>
+    <button type="button" id="sel-speak">朗读</button>
+    <button type="button" id="sel-from">从这里读</button>
+    <button type="button" id="sel-dict">查词</button>
+    <button type="button" id="sel-remove">去掉</button>
+  </div>
+  <div id="dict-panel" class="note-panel dict-panel" hidden>
+    <p id="dict-title" class="note-label">查词</p>
+    <p id="dict-body" class="dict-body"></p>
+    <div class="note-actions">
+      <button type="button" id="dict-close">关闭</button>
+    </div>
+  </div>
+  <div id="note-panel" class="note-panel" hidden>
+    <label class="note-label" for="note-input">备注</label>
+    <textarea id="note-input" rows="3" placeholder="写在这段旁边，只留在这台浏览器里"></textarea>
+    <div class="note-actions">
+      <button type="button" id="note-save">保存</button>
+      <button type="button" id="note-delete">删除备注</button>
+    </div>
+  </div>
+  <noscript>请启用 JavaScript。试读页的脚本都在这个文件夹里，不从网上加载。</noscript>
+  <script type="module" src="reader.js"></script>
+</body>
+</html>
