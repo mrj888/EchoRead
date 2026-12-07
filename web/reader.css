@@ -583,10 +583,22 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
 .prose mark.user-mark[data-has-note="true"] {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
-.prose mark.speak-current {
-  background: var(--accent-soft);
+.prose mark.speak-current,
+.prose mark.speak-current mark.user-mark,
+.prose mark.user-mark mark.speak-current {
+  background: linear-gradient(rgba(36, 99, 199, 0.42), rgba(36, 99, 199, 0.42)), var(--paper);
   color: inherit;
-  border-radius: 0.12em;
+  border-radius: 0.08em;
+  box-shadow: inset 0 -0.14em 0 #1d4f9c;
+  text-decoration: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+:root[data-theme="night"] .prose mark.speak-current,
+:root[data-theme="night"] .prose mark.speak-current mark.user-mark,
+:root[data-theme="night"] .prose mark.user-mark mark.speak-current {
+  background: linear-gradient(rgba(186, 210, 255, 0.5), rgba(186, 210, 255, 0.5)), var(--paper);
+  box-shadow: inset 0 -0.14em 0 #e7f0ff;
 }
 .prose mark.search-hit {
   background: transparent;
