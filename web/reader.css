@@ -392,6 +392,101 @@ body.dragover .stage { outline: 2px dashed var(--accent); outline-offset: -10px;
   * { scroll-behavior: auto !important; }
 }
 
+.selbar,
+.note-panel {
+  position: fixed;
+  z-index: 30;
+  font-family: var(--ui);
+  color: var(--ink);
+}
+.selbar {
+  display: flex;
+  gap: 0.2rem;
+  padding: 0.28rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  box-shadow: 0 8px 22px rgba(40, 30, 16, 0.16);
+}
+.selbar button,
+.note-actions button {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  padding: 0.32rem 0.7rem;
+}
+.selbar button[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+.selbar button:disabled,
+.note-actions button:disabled {
+  opacity: 0.4;
+}
+.note-panel {
+  width: min(18rem, calc(100vw - 1rem));
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--paper-raised);
+  box-shadow: 0 10px 26px rgba(40, 30, 16, 0.16);
+}
+.note-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.note-panel textarea {
+  width: 100%;
+  min-height: 4.6rem;
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+.note-actions {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+.note-actions button {
+  border: 1px solid var(--line);
+}
+#note-save {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+:root[data-theme="night"] #note-save { color: #1b140e; }
+.prose mark.user-mark {
+  background: rgba(214, 168, 62, 0.42);
+  color: inherit;
+  border-radius: 0.12em;
+}
+.prose mark.user-mark[data-kind="underline"] {
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.16em;
+  text-decoration-color: #9a6230;
+}
+:root[data-theme="night"] .prose mark.user-mark {
+  background: rgba(214, 170, 72, 0.38);
+}
+:root[data-theme="night"] .prose mark.user-mark[data-kind="underline"] {
+  background: transparent;
+  text-decoration-color: #e0b15a;
+}
+.prose mark.user-mark[data-has-note="true"] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 @media print {
   .top, aside, .toolbar, .skip, .message { display: none !important; }
   body, .shell, .reading, .stage { display: block; height: auto; overflow: visible; background: #fff; color: #000; }

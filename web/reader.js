@@ -1,4 +1,5 @@
 import { EpubError, LIMIT_BYTES, openEpub, renderChapter } from "./epub.js";
+import { bindSelection, bookStorageKey } from "./selection.js";
 
 const FONT_KEY = "echoread-preview-font";
 const THEME_KEY = "echoread-preview-theme";
@@ -54,6 +55,11 @@ const state = {
 
 let speechTimer = 0;
 let font = 19;
+let selectionApi = {
+  restore() {},
+  reset() {},
+  reposition() {},
+};
 
 init();
 
@@ -100,6 +106,12 @@ function init() {
   updateVoiceHint();
   refreshControls();
   syncTocToggle();
+  selectionApi = bindSelection({
+    prose,
+    stage,
+    bookKey: () => state.bookKey || "",
+    resource: () => state.book?.chapters[state.index]?.resource || "",
+  });
 }
 
 async function openFile(file) {
@@ -121,8 +133,10 @@ async function openFile(file) {
   document.body.setAttribute("aria-busy", "true");
   try {
     await yieldToPaint();
-    const book = await openEpub(await file.arrayBuffer());
-    adoptBook(book, file.name);
+    const buffer = await file.arrayBuffer();
+    const book = await openEpub(buffer);
+    const key = await bookStorageKey(buffer, book);
+    adoptBook(book, file.name, key);
   } catch (error) {
     clearBook();
     setMessage(error instanceof EpubError ? error.message : "打开这本书时出错了。可以换一本未加密的 EPUB 再试。");
@@ -132,9 +146,10 @@ async function openFile(file) {
   }
 }
 
-function adoptBook(book, label) {
+function adoptBook(book, label, key) {
   clearBlobs();
   state.book = book;
+  state.bookKey = key || "";
   state.fileLabel = label;
   state.index = 0;
   state.fragment = "";
@@ -157,7 +172,9 @@ function clearBook() {
   stopSpeech();
   clearBlobs();
   state.book = null;
+  state.bookKey = "";
   state.ready = false;
+  selectionApi.reset();
   state.index = 0;
   state.fragment = "";
   toc.replaceChildren();
@@ -249,6 +266,7 @@ function paintChapter() {
   empty.hidden = true;
   state.ready = true;
   stage.scrollTop = 0;
+  selectionApi.restore();
 }
 
 function revealFragment(fragment) {
@@ -476,6 +494,9 @@ function onKeydown(event) {
   if (event.altKey || event.metaKey || event.ctrlKey) return;
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (event.shiftKey) return;
+  const selected = document.getSelection();
+  if (selected && !selected.isCollapsed && selected.anchorNode && prose.contains(selected.anchorNode)) return;
   if (event.key === "ArrowLeft") {
     event.preventDefault();
     step(-1);
