@@ -1,6 +1,6 @@
 # M0 实施记录 — 2026-12-07
 
-**状态：工程已建立，核心验证通过；M0 尚未完成验收。没有可宣称验收通过的完整 App。未进入 M1。**
+**状态：原生版 macOS/iPhone 自动编译与 UI 测试已通过（历史证据见下文）；正在补充 iPad 自动验证和 Mac 下载包。真实文档显示、离线及朗读仍需人工验收，M0 未完全验收，未进入 M1。**
 
 ## 环境
 - Apple Silicon arm64；Swift 6.4.2；Command Line Tools SDK macOS 27.2。
@@ -113,3 +113,7 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
 [Run 47804275184](https://github.com/mrj888/EchoRead/actions/runs/47804275184)（`da33777`，去掉 `TEST_HOST` 之后）成功，用时约 2 分 55 秒。产物结果：33 项核心检查、16 项 XCTest、macOS 构建、iOS Simulator 构建、macOS UI 测试（1 项，约 3.3 秒）、iOS UI 测试（iPhone 16 Pro / iOS 18.5，1 项，约 13.1 秒）全部通过。Xcode 16.4（16F6）。这只说明自动脚本跑完；`Scripts/verify-m0.sh` 仍要求完成 [M0-MANUAL-CHECKLIST.md](M0-MANUAL-CHECKLIST.md)。真实朗读、iPad、离线和截图验收没有做。M0 仍未验收，未进入 M1。
 
 本代理环境是 Linux，没有 `swift`、`xcodebuild` 或模拟器。上面的数字来自 Actions 产物，不是本机结果。
+
+## 2026-12-08 原生版交付
+用户明确选择 Apple 原生版。基于 origin/main 在独立工作目录 EchoReadNative / 分支 codex/native-m0-delivery 开发；保留原目录的网页分支及其文件。
+新增 iPad UI 自动验证，及通过自动检查后构建 Release arm64 Mac 包的流程。包内含应用、原创EPUB/PDF样本、使用说明和源码提交号，产物带SHA-256校验。使用ad-hoc签名，未公证，不能当作正式分发版本。云端复验和包下载结果待记录。

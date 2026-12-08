@@ -41,4 +41,15 @@ PY
 # UI tests use the XCTRunner, so the test bundle must not set TEST_HOST.
 # The package executable is named EchoReadApp so it cannot shadow EchoRead.app.
 run ios-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$simulator_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iOS-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
+ipad_id="$(python3 - "$output/simulators.json" <<'PYTHON'
+import json, sys
+for runtime, devices in json.load(open(sys.argv[1]))['devices'].items():
+    if 'iOS' in runtime:
+        for device in devices:
+            if device.get('isAvailable') and device['name'].startswith('iPad'):
+                print(device['udid']); sys.exit(0)
+sys.exit('No available iPad simulator.')
+PYTHON
+)"
+run ipad-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$ipad_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iPad-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
 echo "Automated checks passed. Complete Docs/M0-MANUAL-CHECKLIST.md before accepting M0. Logs: $output"

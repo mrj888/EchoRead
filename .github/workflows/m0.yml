@@ -32,3 +32,14 @@ jobs:
             Artifacts/Verification/*/*.xcresult
           if-no-files-found: warn
           retention-days: 7
+      - name: Package Apple Silicon Mac preview
+        run: Scripts/package-macos.sh
+      - name: Upload Mac preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoRead-M0-Mac-arm64
+          path: |
+            Artifacts/Delivery/EchoRead-M0-Mac-arm64.zip
+            Artifacts/Delivery/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
