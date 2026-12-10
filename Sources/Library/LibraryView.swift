@@ -48,8 +48,12 @@ struct ProbeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("M0 技术验证").font(.title2.bold()).accessibilityIdentifier("probeTitle")
                     Button("打开 EPUB / PDF") { importing = true }.disabled(busy)
+                    HStack {
+                        Button("EPUB 示例") { openSample("epub") }.accessibilityIdentifier("sampleEPUB")
+                        Button("PDF 示例") { openSample("pdf") }.accessibilityIdentifier("samplePDF")
+                    }
                     if busy { ProgressView() }
-                    Text(message).font(.caption).textSelection(.enabled)
+                    Text(message).font(.caption).textSelection(.enabled).accessibilityIdentifier("documentStatus")
                     if let epub {
                         Picker("章节", selection: $chapter) { ForEach(epub.chapters.indices, id: \.self) { Text(epub.chapters[$0].title).tag($0) } }
                         EPUBView(url: epub.root.appendingPathComponent(epub.chapters[chapter].resource), root: epub.root).frame(height: 300)
@@ -57,7 +61,7 @@ struct ProbeView: View {
                     if let pdf { PDFReaderView(document: pdf).frame(height: 300) }
                     Divider()
                     Text("语音与 UTF-16 回调").font(.headline)
-                    TextEditor(text: $text).frame(height: 100).border(.secondary.opacity(0.3))
+                    TextEditor(text: $text).accessibilityIdentifier("speechText").frame(height: 100).border(.secondary.opacity(0.3))
                     HStack {
                         Button("朗读") { speech.play(text) }
                         Button(speech.state == .paused ? "继续" : "暂停") { speech.state == .paused ? speech.resume() : speech.pause() }
@@ -80,6 +84,12 @@ struct ProbeView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, UTType(filenameExtension: "epub") ?? .data]) { result in
             switch result { case .success(let url): open(url); case .failure(let error): message = error.localizedDescription }
         }.onDisappear { speech.stop(); cleanup() }
+    }
+    private func openSample(_ ext: String) {
+        guard let url = Bundle.module.url(forResource: "sample", withExtension: ext, subdirectory: "Samples") else {
+            message = "示例资源缺失，请重新下载应用。"; return
+        }
+        open(url)
     }
     private func cleanup() { if let epub { try? FileManager.default.removeItem(at: epub.root) }; epub = nil }
     private func open(_ url: URL) {
