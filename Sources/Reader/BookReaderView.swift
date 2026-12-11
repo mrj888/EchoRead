@@ -412,8 +412,14 @@ public struct BookReaderView: View {
             }
 
             HStack(spacing: 14) {
-                Button { speech.previousSentence() } label: { Image(systemName: "backward.fill") }
-                    .buttonStyle(.plain)
+                Button { speech.previousSentence() } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("上一句")
 
                 Button {
                     if speech.state == .playing || speech.state == .preparing { speech.pause() }
@@ -421,13 +427,22 @@ public struct BookReaderView: View {
                     else { speech.start(text: currentReadableText()) }
                 } label: {
                     Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.title2)
+                        .font(.system(size: 40))
                         .foregroundStyle(Color.echoBlue)
+                        .frame(width: 46, height: 46)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .help(speech.state == .playing ? "暂停" : "播放")
 
-                Button { speech.nextSentence() } label: { Image(systemName: "forward.fill") }
-                    .buttonStyle(.plain)
+                Button { speech.nextSentence() } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("下一句")
 
                 Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
                     .font(.caption2.monospacedDigit())
