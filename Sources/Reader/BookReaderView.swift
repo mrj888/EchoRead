@@ -237,6 +237,14 @@ public struct BookReaderView: View {
                 ) {
                     toggleSpeechWithResume()
                 }
+                toolbarIconButton(
+                    settings.pageLayout == .double ? "book.pages.fill" : "book.pages",
+                    tint: settings.pageLayout == .double ? .echoBlue : settings.theme.textColor,
+                    help: settings.pageLayout == .double ? "切换为单页" : "切换为双页"
+                ) {
+                    settings.pageLayout = (settings.pageLayout == .double) ? .single : .double
+                    showToast(settings.pageLayout == .double ? "已切换为双页排版" : "已切换为单页排版")
+                }
                 toolbarIconButton("textformat.size", help: "排版与主题") { activePanel = .settings }
             }
         }
@@ -311,7 +319,7 @@ public struct BookReaderView: View {
                 }
             )
         } else if let pdf {
-            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex)
+            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex, twoUp: settings.pageLayout == .double)
                 .onChange(of: pdfPageIndex) { _, _ in
                     persistProgress()
                 }
@@ -821,6 +829,15 @@ public struct BookReaderView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
+                Section("页面布局") {
+                    Picker("布局模式", selection: $settings.pageLayout) {
+                        ForEach(ReaderPageLayout.allCases) { layout in
+                            Text(layout.displayName).tag(layout)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section("阅读主题") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                         ForEach(ReaderTheme.allCases) { theme in
@@ -1300,13 +1317,14 @@ private struct CloudTTSKeysSheet: View {
 private struct InteractivePDFView: NSViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
+    let twoUp: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
-        view.displayMode = .singlePageContinuous
+        view.displayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
         view.document = document
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
@@ -1315,6 +1333,8 @@ private struct InteractivePDFView: NSViewRepresentable {
 
     func updateNSView(_ view: PDFView, context: Context) {
         if view.document !== document { view.document = document }
+        let desiredMode: PDFDisplayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
+        if view.displayMode != desiredMode { view.displayMode = desiredMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
             view.go(to: target)
         }
@@ -1336,13 +1356,14 @@ private struct InteractivePDFView: NSViewRepresentable {
 private struct InteractivePDFView: UIViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
+    let twoUp: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
-        view.displayMode = .singlePageContinuous
+        view.displayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
         view.document = document
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
@@ -1351,6 +1372,8 @@ private struct InteractivePDFView: UIViewRepresentable {
 
     func updateUIView(_ view: PDFView, context: Context) {
         if view.document !== document { view.document = document }
+        let desiredMode: PDFDisplayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
+        if view.displayMode != desiredMode { view.displayMode = desiredMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
             view.go(to: target)
         }

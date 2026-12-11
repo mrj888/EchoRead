@@ -75,6 +75,20 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum ReaderPageLayout: String, CaseIterable, Identifiable, Sendable {
+    case single
+    case double
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .single: return "单页"
+        case .double: return "双页"
+        }
+    }
+}
+
 public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
     case yellow
     case blue
@@ -136,6 +150,9 @@ public final class ReaderSettingsStore: ObservableObject {
     @Published public var firstLineIndent: Bool {
         didSet { UserDefaults.standard.set(firstLineIndent, forKey: "echoread.firstLineIndent") }
     }
+    @Published public var pageLayout: ReaderPageLayout {
+        didSet { UserDefaults.standard.set(pageLayout.rawValue, forKey: "echoread.pageLayout") }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -150,6 +167,7 @@ public final class ReaderSettingsStore: ObservableObject {
         let pSpacing = d.double(forKey: "echoread.paragraphSpacing")
         self.paragraphSpacing = pSpacing >= 0.2 && pSpacing <= 2.0 ? pSpacing : 0.75
         self.firstLineIndent = d.bool(forKey: "echoread.firstLineIndent")
+        self.pageLayout = ReaderPageLayout(rawValue: d.string(forKey: "echoread.pageLayout") ?? "") ?? .single
     }
 }
 

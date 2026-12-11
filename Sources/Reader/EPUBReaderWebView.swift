@@ -31,6 +31,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let horizontalPadding: Double
     public let paragraphSpacing: Double
     public let firstLineIndent: Bool
+    public let twoPage: Bool
 
     @MainActor
     public init(settings: ReaderSettingsStore) {
@@ -42,6 +43,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.horizontalPadding = settings.horizontalPadding
         self.paragraphSpacing = settings.paragraphSpacing
         self.firstLineIndent = settings.firstLineIndent
+        self.twoPage = settings.pageLayout == .double
     }
 }
 
@@ -90,7 +92,8 @@ public final class EPUBWebBridge: ObservableObject {
             "lh": style.lineHeight,
             "pad": style.horizontalPadding,
             "pSpacing": style.paragraphSpacing,
-            "indent": style.firstLineIndent ? 2 : 0
+            "indent": style.firstLineIndent ? 2 : 0,
+            "twoPage": style.twoPage
         ]
         if let json = jsonString(payload) {
             eval("window.__echoApplyStyle && window.__echoApplyStyle(\(json));")
@@ -408,6 +411,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
   window.__echoApplyStyle = function(cfg) {
     if (!styleEl.parentNode && document.head) document.head.appendChild(styleEl);
+    var twoPageCSS = cfg.twoPage
+      ? 'body { max-width: 1200px !important; column-count: 2 !important; column-gap: 56px !important; column-rule: 1px solid rgba(128,128,128,0.18) !important; } h1, h2 { column-span: all !important; } p, blockquote, figure, img { break-inside: avoid; }'
+      : 'body { max-width: 780px !important; column-count: 1 !important; column-rule: none !important; }';
     styleEl.textContent =
       'html, body {' +
       '  background-color: ' + cfg.bg + ' !important;' +
@@ -417,11 +423,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  line-height: ' + cfg.lh + ' !important;' +
       '  margin: 0 auto !important;' +
       '  padding: 28px ' + cfg.pad + 'px 96px ' + cfg.pad + 'px !important;' +
-      '  max-width: 780px !important;' +
       '  box-sizing: border-box !important;' +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: break-word;' +
       '}' +
+      twoPageCSS +
       'p, div, span, li, blockquote, td, th {' +
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
