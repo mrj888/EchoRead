@@ -1,6 +1,6 @@
 # M0 实施记录 — 2026-12-07
 
-**状态：原生版 macOS/iPhone 自动编译与 UI 测试已通过（历史证据见下文）；正在补充 iPad 自动验证和 Mac 下载包。真实文档显示、离线及朗读仍需人工验收，M0 未完全验收，未进入 M1。**
+**状态：原生版 macOS / iPhone / iPad 自动编译、内置样本 EPUB 渲染与 PDF 提取 UI 测试、Release arm64 Mac 预览包构建及下载校验均已通过（见下文 `48821583630`）。真实朗读发声、断网验证及 [M0-MANUAL-CHECKLIST.md](M0-MANUAL-CHECKLIST.md) 人工项目待完成；M0 尚未完全验收，未进入 M1。**
 
 ## 环境
 - Apple Silicon arm64；Swift 6.4.2；Command Line Tools SDK macOS 27.2。
@@ -116,4 +116,20 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
 
 ## 2026-12-08 原生版交付
 用户明确选择 Apple 原生版。基于 origin/main 在独立工作目录 EchoReadNative / 分支 codex/native-m0-delivery 开发；保留原目录的网页分支及其文件。
-新增 iPad UI 自动验证，及通过自动检查后构建 Release arm64 Mac 包的流程。包内含应用、原创EPUB/PDF样本、使用说明和源码提交号，产物带SHA-256校验。使用ad-hoc签名，未公证，不能当作正式分发版本。云端复验和包下载结果待记录。
+新增 iPad UI 自动验证，及通过自动检查后构建 Release arm64 Mac 包的流程。包内含应用、原创EPUB/PDF样本、使用说明和源码提交号，产物带SHA-256校验。使用ad-hoc签名，未公证，不能当作正式分发版本。
+
+## 2026-12-11/12 原生 M0 内置样本 UI 验证与 Mac 预览包更新
+- 修复 2026-12-10 提交（`729b2af` / `44915f5`）在 macOS UI 测试中 `WKWebView` 渲染 EPUB 样本失败的问题（提交 `22fb2ad`）：
+  - `project.yml` 与 `EchoRead.xcodeproj` 在 App Sandbox 下补充 `ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES`（macOS 沙盒中 `WKWebView` 启动 WebContent XPC 渲染进程所需；`LocalWebLoader` 仍通过 `WKContentRuleList` 拦截 `^https?://` 并通过 `decidePolicyFor` 限制仅允许读取本地解压目录内 `file://` 资源）。
+  - `Sources/Platform/DocumentViews.swift` 中 `decidePolicyFor` 改为先 `resolvingSymlinksInPath().standardizedFileURL` 再比较路径前缀，避免 `/var` 与 `/private/var` 符号链接差异导致误拦截。
+  - `UITests/EchoReadUITests.swift` 将 `StaticText` 断言改为同时匹配 `label` 与 `value`，兼容 macOS（文本在 `value`）与 iOS/iPadOS（文本在 `label`）。
+- 云端复验：[Run 48821583630](https://github.com/mrj888/EchoRead/actions/runs/48821583630)（提交 `22fb2ad`，`macos-15`，Xcode 16.4 / `16F6`，总耗时 4 分 44 秒）全部通过：
+  - 33 项核心检查通过；
+  - 16 项 XCTest 单元测试通过（0 失败）；
+  - macOS 与 iOS Simulator 构建通过；
+  - macOS UI 测试（含内置 EPUB 网页正文渲染与 PDF 首页文字提取）通过（8.237 秒）；
+  - iPhone Simulator UI 测试通过（17.658 秒）；
+  - iPad Simulator UI 测试通过（12.700 秒）；
+  - Release arm64 Mac 预览包构建并上传成功。
+- 本地包下载与校验：已从 Run `48821583630` 下载 `EchoRead-M0-Mac-arm64` 至 `Artifacts/Downloaded-M0/`，`shasum -a 256 -c SHA256SUMS.txt` 校验通过（`870dd2bc2d25598587e076d2d55589744428a40653c41742402eeb233139322b`），解压后 `COMMIT.txt` 为 `22fb2ad031aadedeb51d3e3e5b02510d1df0c98c`。
+- 本机仍仅安装 Command Line Tools（无完整 Xcode），以上构建与三端 UI 测试结果均来自 GitHub Actions 产物。仍需在实体 Mac 上按 [M0-MANUAL-CHECKLIST.md](M0-MANUAL-CHECKLIST.md) 完成真实朗读发声、断网阅读及人工视觉核对后，方可判定 M0 验收通过并进入 M1。
