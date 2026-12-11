@@ -12,6 +12,7 @@ import UIKit
 private enum LibraryFilter: Hashable {
     case all
     case recent
+    case allNotes
     case collection(String)
 }
 
@@ -26,17 +27,31 @@ public struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \BookRecord.addedAt, order: .reverse) private var books: [BookRecord]
     @Query(sort: \CollectionRecord.createdAt, order: .forward) private var collections: [CollectionRecord]
+    @Query(sort: \HighlightRecord.createdAt, order: .reverse) private var allHighlights: [HighlightRecord]
 
     @State private var selectedFilter: LibraryFilter = .all
     @State private var sortOrder: LibrarySort = .recent
     @State private var searchText = ""
+    @State private var notesSearchText = ""
     @State private var activeBook: BookRecord?
+    @State private var activeInitialChapter: Int? = nil
     @State private var showImporter = false
+    @State private var showBackupExporter = false
+    @State private var showBackupImporter = false
+    @State private var backupDocument = BackupExportDocument(data: Data())
     @State private var showProbe = false
     @State private var showNewCollection = false
     @State private var newCollectionName = ""
     @State private var statusBanner: String?
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
+
+    private static var supportedImportTypes: [UTType] {
+        var types: [UTType] = [.pdf, .plainText, .html, .rtf]
+        for ext in ["epub", "md", "markdown", "docx"] {
+            if let t = UTType(filenameExtension: ext) { types.append(t) }
+        }
+        return types
+    }
 
     public init() {}
 
@@ -47,6 +62,8 @@ public struct LibraryView: View {
             break
         case .recent:
             list = list.filter { $0.lastOpenedAt != nil }
+        case .allNotes:
+            break
         case .collection(let name):
             list = list.filter { $0.collectionName == name }
         }
@@ -70,6 +87,7 @@ public struct LibraryView: View {
         switch selectedFilter {
         case .all: return "书架"
         case .recent: return "最近阅读"
+        case .allNotes: return "全部笔记"
         case .collection(let name): return name
         }
     }
@@ -77,8 +95,9 @@ public struct LibraryView: View {
     public var body: some View {
         Group {
             if let book = activeBook {
-                BookReaderView(book: book) {
+                BookReaderView(book: book, initialChapterIndex: activeInitialChapter) {
                     activeBook = nil
+                    activeInitialChapter = nil
                 }
             } else {
                 bookshelfSplitView
@@ -88,7 +107,7 @@ public struct LibraryView: View {
         .sheet(isPresented: $showProbe) { ProbeView() }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: [.pdf, UTType(filenameExtension: "epub") ?? .data],
+            allowedContentTypes: Self.supportedImportTypes,
             allowsMultipleSelection: true
         ) { result in
             switch result {
@@ -96,6 +115,36 @@ public struct LibraryView: View {
                 importURLs(urls)
             case .failure(let error):
                 showStatus("导入失败：\(error.localizedDescription)")
+            }
+        }
+        .fileExporter(
+            isPresented: $showBackupExporter,
+            document: backupDocument,
+            contentType: .zip,
+            defaultFilename: backupDefaultFilename()
+        ) { result in
+            switch result {
+            case .success: showStatus("本地书库与笔记备份已导出")
+            case .failure(let err): showStatus("备份导出失败：\(err.localizedDescription)")
+            }
+        }
+        .fileImporter(
+            isPresented: $showBackupImporter,
+            allowedContentTypes: [.zip],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    do {
+                        let summary = try BookStore.restoreBackup(from: url, context: modelContext)
+                        showStatus(summary)
+                    } catch {
+                        showStatus("恢复失败：\(error.localizedDescription)")
+                    }
+                }
+            case .failure(let err):
+                showStatus("恢复失败：\(err.localizedDescription)")
             }
         }
         .alert("新建分组", isPresented: $showNewCollection) {
@@ -122,6 +171,10 @@ public struct LibraryView: View {
                     }
                     sidebarRow(title: "最近阅读", icon: "clock", count: books.filter { $0.lastOpenedAt != nil }.count, active: selectedFilter == .recent) {
                         selectedFilter = .recent
+                        preferredCompactColumn = .detail
+                    }
+                    sidebarRow(title: "全部笔记", icon: "highlighter", count: allHighlights.count, active: selectedFilter == .allNotes) {
+                        selectedFilter = .allNotes
                         preferredCompactColumn = .detail
                     }
                 }
@@ -173,7 +226,9 @@ public struct LibraryView: View {
         } detail: {
             ZStack(alignment: .bottom) {
                 Group {
-                    if filteredBooks.isEmpty {
+                    if selectedFilter == .allNotes {
+                        globalNotesView
+                    } else if filteredBooks.isEmpty {
                         emptyStateView
                     } else {
                         ScrollView {
@@ -253,6 +308,27 @@ public struct LibraryView: View {
                         Label("排序", systemImage: "arrow.up.arrow.down")
                     }
 
+                    Menu {
+                        Button {
+                            do {
+                                let data = try BookStore.createBackupData(context: modelContext)
+                                backupDocument = BackupExportDocument(data: data)
+                                showBackupExporter = true
+                            } catch {
+                                showStatus("生成备份失败：\(error.localizedDescription)")
+                            }
+                        } label: {
+                            Label("导出完整本地备份…", systemImage: "arrow.up.doc")
+                        }
+                        Button {
+                            showBackupImporter = true
+                        } label: {
+                            Label("从本地备份恢复…", systemImage: "arrow.down.doc")
+                        }
+                    } label: {
+                        Label("备份", systemImage: "externaldrive")
+                    }
+
                     Button {
                         showImporter = true
                     } label: {
@@ -264,16 +340,96 @@ public struct LibraryView: View {
         }
     }
 
+    private var globalNotesView: some View {
+        let booksByID = Dictionary(uniqueKeysWithValues: books.map { ($0.id, $0) })
+        let q = notesSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matched = allHighlights.filter { item in
+            guard !q.isEmpty else { return true }
+            let bookTitle = booksByID[item.bookID]?.title.lowercased() ?? ""
+            return item.quote.lowercased().contains(q)
+                || item.note.lowercased().contains(q)
+                || item.chapterTitle.lowercased().contains(q)
+                || bookTitle.contains(q)
+        }
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索全部书的划线、批注与书名", text: $notesSearchText)
+                    .textFieldStyle(.plain)
+                if !notesSearchText.isEmpty {
+                    Button { notesSearchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding([.horizontal, .top], 20)
+            .padding(.bottom, 10)
+
+            if matched.isEmpty {
+                ContentUnavailableView("暂无划线与批注", systemImage: "highlighter", description: Text("在阅读正文时选中文字，右键或点浮动条即可划线与写评论。"))
+            } else {
+                List(matched) { item in
+                    let ownerBook = booksByID[item.bookID]
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Circle()
+                                .fill((HighlightColor(rawValue: item.color) ?? .yellow).swiftUIColor)
+                                .frame(width: 10, height: 10)
+                            Text(ownerBook?.title ?? "已删除书籍")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.echoBlue)
+                            if !item.chapterTitle.isEmpty {
+                                Text("· \(item.chapterTitle)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            if let ownerBook {
+                                Button("跳转原文") {
+                                    activeInitialChapter = item.chapterIndex
+                                    activeBook = ownerBook
+                                }
+                                .font(.caption)
+                            }
+                        }
+                        Text(item.quote)
+                            .font(.subheadline)
+                        if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("批注：\(item.note)")
+                                .font(.caption)
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func backupDefaultFilename() -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyyMMdd"
+        return "阅声备份-\(fmt.string(from: Date())).zip"
+    }
+
     private var emptyStateView: some View {
         ContentUnavailableView {
             Label("书架空空，阅读待续", systemImage: "books.vertical")
         } description: {
-            Text("点击下方按钮或直接拖入本地 EPUB / PDF 文件开始阅读。\n支持目录、主题排版、划线笔记、全文搜索与连续听书。")
+            Text("点击下方按钮或直接拖入本地电子书开始阅读。\n支持 EPUB、PDF、TXT、Markdown(.md)、HTML、RTF、DOCX。")
         } actions: {
             Button {
                 showImporter = true
             } label: {
-                Label("导入 EPUB / PDF", systemImage: "square.and.arrow.down")
+                Label("导入本地书籍", systemImage: "square.and.arrow.down")
             }
             .buttonStyle(.borderedProminent)
             .tint(.echoBlue)
@@ -407,6 +563,11 @@ private struct BookCardView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
+                if book.readingSeconds >= 60 {
+                    Text("读 \(book.readingSeconds / 60) 分")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
                 Text(book.progressFraction > 0 ? "\(Int((book.progressFraction * 100).rounded()))%" : "未读")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(book.progressFraction > 0 ? Color.echoBlue : .secondary)

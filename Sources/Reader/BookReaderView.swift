@@ -1,8 +1,10 @@
 import AVFoundation
+import Combine
 import EchoReadCore
 import PDFKit
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
@@ -32,6 +34,7 @@ public struct BookReaderView: View {
     @StateObject private var webBridge = EPUBWebBridge()
 
     public let book: BookRecord
+    public let initialChapterIndex: Int?
     public let onClose: () -> Void
 
     @State private var epub: EPUBPublication?
@@ -48,6 +51,9 @@ public struct BookReaderView: View {
     @State private var editingHighlight: HighlightRecord?
     @State private var showChrome = true
     @State private var toastMessage: String?
+    @State private var showMarkdownExporter = false
+    @State private var exportMarkdownDoc = MarkdownExportDocument(text: "")
+    @State private var estimatedChapterMinutes: Int = 1
 
     @State private var highlights: [HighlightRecord] = []
     @State private var bookmarks: [BookmarkRecord] = []
@@ -57,8 +63,11 @@ public struct BookReaderView: View {
     @State private var searchHits: [SearchHit] = []
     @State private var isSearching = false
 
-    public init(book: BookRecord, onClose: @escaping () -> Void) {
+    private let readingTicker = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+
+    public init(book: BookRecord, initialChapterIndex: Int? = nil, onClose: @escaping () -> Void) {
         self.book = book
+        self.initialChapterIndex = initialChapterIndex
         self.onClose = onClose
     }
 
@@ -138,13 +147,37 @@ public struct BookReaderView: View {
         .onAppear {
             loadBook()
             refreshAnnotations()
+            speech.nowPlayingBookTitle = book.title
+            speech.nowPlayingChapterTitle = currentChapterTitle
             speech.onChapterFinished = {
                 advanceChapterForSpeech()
             }
+            speech.onSentenceChanged = { idx in
+                book.lastSpokenChapterIndex = chapterIndex
+                book.lastSpokenSentenceIndex = idx
+                try? modelContext.save()
+            }
+            recomputeChapterEstimate()
+        }
+        .onReceive(readingTicker) { _ in
+            book.readingSeconds += 15
+            try? modelContext.save()
         }
         .onDisappear {
             speech.stop()
             persistProgress()
+        }
+        .background(keyboardShortcutsLayer)
+        .fileExporter(
+            isPresented: $showMarkdownExporter,
+            document: exportMarkdownDoc,
+            contentType: .plainText,
+            defaultFilename: "\(book.title)-阅声笔记.md"
+        ) { result in
+            switch result {
+            case .success: showToast("已导出 Markdown 笔记文件")
+            case .failure(let err): showToast("导出失败：\(err.localizedDescription)")
+            }
         }
         .sheet(item: $activePanel) { panel in
             switch panel {
@@ -202,7 +235,7 @@ public struct BookReaderView: View {
                     tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
                     help: "听书朗读"
                 ) {
-                    speech.togglePlayPause { currentReadableText() }
+                    toggleSpeechWithResume()
                 }
                 toolbarIconButton("textformat.size", help: "排版与主题") { activePanel = .settings }
             }
@@ -263,6 +296,17 @@ public struct BookReaderView: View {
                         draftNoteText = ""
                         draftHighlightColor = .yellow
                         showNoteEditor = true
+                    case .tapHighlight(let quote):
+                        if let match = highlights.first(where: { $0.chapterIndex == chapterIndex && ($0.quote == quote || $0.quote.contains(quote) || quote.contains($0.quote)) }) {
+                            editingHighlight = match
+                            draftNoteText = match.note
+                            draftHighlightColor = HighlightColor(rawValue: match.color) ?? .yellow
+                            showNoteEditor = true
+                        }
+                    case .toggleChrome:
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showChrome.toggle()
+                        }
                     }
                 }
             )
@@ -512,10 +556,10 @@ public struct BookReaderView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
 
-                Text("\(progressPercent)%")
+                Text("本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(settings.theme.textColor.opacity(0.7))
-                    .frame(width: 40, alignment: .trailing)
+                    .fixedSize()
             } else if let pdf {
                 Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
                     .disabled(pdfPageIndex <= 0)
@@ -735,11 +779,19 @@ public struct BookReaderView: View {
             .navigationTitle("笔记与书签")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("导出 Markdown") {
-                        let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
-                        copyToClipboard(md)
-                        activePanel = nil
-                        showToast("已将全书笔记 Markdown 复制到剪贴板")
+                    Menu("导出笔记") {
+                        Button("保存为 .md 文件…") {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            exportMarkdownDoc = MarkdownExportDocument(text: md)
+                            activePanel = nil
+                            showMarkdownExporter = true
+                        }
+                        Button("复制 Markdown 到剪贴板") {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            copyToClipboard(md)
+                            activePanel = nil
+                            showToast("已将全书笔记 Markdown 复制到剪贴板")
+                        }
                     }
                     .disabled(highlights.isEmpty && bookmarks.isEmpty)
                 }
@@ -802,6 +854,14 @@ public struct BookReaderView: View {
                         Text("页边距 \(Int(settings.horizontalPadding))")
                         Slider(value: $settings.horizontalPadding, in: 16...110, step: 4).tint(.echoBlue)
                     }
+
+                    HStack {
+                        Text("段间距 \(String(format: "%.2f", settings.paragraphSpacing))")
+                        Slider(value: $settings.paragraphSpacing, in: 0.25...1.8, step: 0.05).tint(.echoBlue)
+                    }
+
+                    Toggle("段首缩进（首行空两格）", isOn: $settings.firstLineIndent)
+                        .tint(.echoBlue)
                 }
 
                 Section("字体") {
@@ -876,7 +936,18 @@ public struct BookReaderView: View {
             .navigationTitle(editingHighlight == nil ? "添加划线与批注" : "编辑批注与评论")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { showNoteEditor = false }
+                    HStack {
+                        Button("取消") { showNoteEditor = false }
+                        if let existing = editingHighlight {
+                            Button("删除划线", role: .destructive) {
+                                modelContext.delete(existing)
+                                try? modelContext.save()
+                                refreshAnnotations()
+                                showNoteEditor = false
+                                showToast("已删除划线")
+                            }
+                        }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
@@ -898,6 +969,46 @@ public struct BookReaderView: View {
         .frame(minWidth: 420, minHeight: 340)
     }
 
+    private var keyboardShortcutsLayer: some View {
+        Group {
+            Button("") { activePanel = .search }.keyboardShortcut("f", modifiers: .command)
+            Button("") { toggleBookmark() }.keyboardShortcut("b", modifiers: .command)
+            Button("") {
+                if book.bookFormat == .pdf { pdfPageIndex = max(0, pdfPageIndex - 1) }
+                else { goToChapter(chapterIndex - 1) }
+            }.keyboardShortcut(.leftArrow, modifiers: .command)
+            Button("") {
+                if let pdf { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
+                else { goToChapter(chapterIndex + 1) }
+            }.keyboardShortcut(.rightArrow, modifiers: .command)
+            Button("") {
+                if activePanel == nil && !showNoteEditor { toggleSpeechWithResume() }
+            }.keyboardShortcut(.space, modifiers: .command)
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func toggleSpeechWithResume() {
+        speech.nowPlayingBookTitle = book.title
+        speech.nowPlayingChapterTitle = currentChapterTitle
+        switch speech.state {
+        case .playing, .preparing:
+            speech.pause()
+        case .paused:
+            speech.resume()
+        default:
+            let resumeIdx = (book.lastSpokenChapterIndex == chapterIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
+            speech.start(text: currentReadableText(), startingAtIndex: resumeIdx)
+        }
+    }
+
+    private func recomputeChapterEstimate() {
+        let count = currentReadableText().count
+        estimatedChapterMinutes = max(1, Int((Double(count) / 380.0).rounded()))
+    }
+
     // MARK: - Actions & Persistence
 
     private func loadBook() {
@@ -906,13 +1017,15 @@ public struct BookReaderView: View {
             if book.bookFormat == .epub {
                 let pub = try BookStore.openEPUB(for: book)
                 epub = pub
-                chapterIndex = min(max(book.currentChapterIndex, 0), max(pub.chapters.count - 1, 0))
-                scrollRatio = min(max(book.currentScrollOffset, 0), 1)
+                let target = initialChapterIndex ?? book.currentChapterIndex
+                chapterIndex = min(max(target, 0), max(pub.chapters.count - 1, 0))
+                scrollRatio = initialChapterIndex != nil ? 0 : min(max(book.currentScrollOffset, 0), 1)
                 book.totalChapters = pub.chapters.count
             } else {
                 let doc = try BookStore.openPDF(for: book)
                 pdf = doc
-                pdfPageIndex = min(max(book.currentPDFPage, 0), max(doc.pageCount - 1, 0))
+                let target = initialChapterIndex ?? book.currentPDFPage
+                pdfPageIndex = min(max(target, 0), max(doc.pageCount - 1, 0))
                 book.totalChapters = doc.pageCount
             }
             try? modelContext.save()
@@ -928,6 +1041,8 @@ public struct BookReaderView: View {
         chapterIndex = index
         scrollRatio = scroll
         selectedText = ""
+        speech.nowPlayingChapterTitle = currentChapterTitle
+        recomputeChapterEstimate()
         persistProgress()
         if wasPlaying {
             speech.start(text: currentReadableText())

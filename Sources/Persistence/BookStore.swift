@@ -3,11 +3,105 @@ import EchoReadCore
 import Foundation
 import PDFKit
 import SwiftData
+import SwiftUI
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
 import UIKit
 #endif
+
+public struct MarkdownExportDocument: FileDocument {
+    public static var readableContentTypes: [UTType] { [.plainText] }
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+
+    public init(configuration: ReadConfiguration) throws {
+        if let data = configuration.file.regularFileContents, let str = String(data: data, encoding: .utf8) {
+            self.text = str
+        } else {
+            self.text = ""
+        }
+    }
+
+    public func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
+
+public struct BackupExportDocument: FileDocument {
+    public static var readableContentTypes: [UTType] { [.zip] }
+    public var data: Data
+
+    public init(data: Data) {
+        self.data = data
+    }
+
+    public init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    public func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct BackupPayload: Codable {
+    struct BookDTO: Codable {
+        var id: UUID
+        var title: String
+        var author: String
+        var format: String
+        var contentHash: String
+        var relativeFilePath: String
+        var coverRelativePath: String?
+        var collectionName: String
+        var addedAt: Date
+        var lastOpenedAt: Date?
+        var progressFraction: Double
+        var currentChapterIndex: Int
+        var currentScrollOffset: Double
+        var currentPDFPage: Int
+        var totalChapters: Int
+        var readingSeconds: Int
+        var lastSpokenChapterIndex: Int
+        var lastSpokenSentenceIndex: Int
+    }
+    struct HighlightDTO: Codable {
+        var id: UUID
+        var bookID: UUID
+        var chapterIndex: Int
+        var chapterTitle: String
+        var quote: String
+        var note: String
+        var color: String
+        var createdAt: Date
+    }
+    struct BookmarkDTO: Codable {
+        var id: UUID
+        var bookID: UUID
+        var chapterIndex: Int
+        var chapterTitle: String
+        var excerpt: String
+        var scrollOffset: Double
+        var pdfPage: Int
+        var createdAt: Date
+    }
+    struct CollectionDTO: Codable {
+        var id: UUID
+        var name: String
+        var createdAt: Date
+    }
+    var version: Int = 1
+    var exportedAt: Date = Date()
+    var books: [BookDTO]
+    var highlights: [HighlightDTO]
+    var bookmarks: [BookmarkDTO]
+    var collections: [CollectionDTO]
+}
 
 public enum BookImportError: LocalizedError {
     case unsupportedFormat
@@ -16,7 +110,7 @@ public enum BookImportError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .unsupportedFormat: return "暂仅支持 EPUB 与 PDF 文件。"
+        case .unsupportedFormat: return "支持导入 EPUB、PDF、TXT、Markdown(.md)、HTML、RTF、DOCX 格式。"
         case .lockedPDF: return "该 PDF 已加密锁定，无法打开。"
         case .unreadableFile: return "无法读取所选文件。"
         }
@@ -52,12 +146,15 @@ public enum BookStore {
         defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
 
         let ext = sourceURL.pathExtension.lowercased()
-        guard ext == "epub" || ext == "pdf" else { throw BookImportError.unsupportedFormat }
+        let textConvertibleExts: Set<String> = ["txt", "md", "markdown", "html", "htm", "rtf", "docx"]
+        guard ext == "epub" || ext == "pdf" || textConvertibleExts.contains(ext) else {
+            throw BookImportError.unsupportedFormat
+        }
 
-        guard let data = try? Data(contentsOf: sourceURL), !data.isEmpty else {
+        guard let rawData = try? Data(contentsOf: sourceURL), !rawData.isEmpty else {
             throw BookImportError.unreadableFile
         }
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let hash = SHA256.hash(data: rawData).map { String(format: "%02x", $0) }.joined()
 
         let existingDescriptor = FetchDescriptor<BookRecord>(predicate: #Predicate { $0.contentHash == hash })
         if let existing = try context.fetch(existingDescriptor).first {
@@ -66,16 +163,27 @@ public enum BookStore {
             return ImportedBookResult(record: existing, alreadyExisted: true)
         }
 
+        let fallbackTitle = sourceURL.deletingPathExtension().lastPathComponent
+        let storedExt: String
+        let storedData: Data
+        if textConvertibleExts.contains(ext) {
+            storedExt = "epub"
+            storedData = try convertDocumentToEPUB(data: rawData, ext: ext, title: fallbackTitle)
+        } else {
+            storedExt = ext
+            storedData = rawData
+        }
+
         let base = try baseDirectory()
         let booksDir = base.appendingPathComponent("Books", isDirectory: true)
         let coversDir = base.appendingPathComponent("Covers", isDirectory: true)
         try FileManager.default.createDirectory(at: booksDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
 
-        let relativeFilePath = "Books/\(hash).\(ext)"
+        let relativeFilePath = "Books/\(hash).\(storedExt)"
         let targetURL = base.appendingPathComponent(relativeFilePath)
         let stagingURL = booksDir.appendingPathComponent(".\(UUID().uuidString).tmp")
-        try data.write(to: stagingURL, options: .atomic)
+        try storedData.write(to: stagingURL, options: .atomic)
         do {
             if FileManager.default.fileExists(atPath: targetURL.path) {
                 try FileManager.default.removeItem(at: targetURL)
@@ -86,14 +194,13 @@ public enum BookStore {
             throw error
         }
 
-        let fallbackTitle = sourceURL.deletingPathExtension().lastPathComponent
         var title = fallbackTitle
         var author = ""
         var totalChapters = 0
         var coverRelativePath: String? = nil
 
         do {
-            if ext == "epub" {
+            if storedExt == "epub" {
                 let cacheDir = try unpackedEPUBDirectory(for: hash)
                 if FileManager.default.fileExists(atPath: cacheDir.path) {
                     try FileManager.default.removeItem(at: cacheDir)
@@ -138,7 +245,7 @@ public enum BookStore {
         let record = BookRecord(
             title: title,
             author: author,
-            format: ext == "epub" ? .epub : .pdf,
+            format: storedExt == "epub" ? .epub : .pdf,
             contentHash: hash,
             relativeFilePath: relativeFilePath,
             coverRelativePath: coverRelativePath,
@@ -227,6 +334,372 @@ public enum BookStore {
             lines.append("")
         }
         return lines.joined(separator: "\n")
+    }
+
+    public static func createBackupData(context: ModelContext) throws -> Data {
+        let base = try baseDirectory()
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadBackup-\(UUID().uuidString)", isDirectory: true)
+        let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadBackup-\(UUID().uuidString).zip")
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: staging)
+            try? FileManager.default.removeItem(at: zipURL)
+        }
+
+        let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        let highlights = (try? context.fetch(FetchDescriptor<HighlightRecord>())) ?? []
+        let bookmarks = (try? context.fetch(FetchDescriptor<BookmarkRecord>())) ?? []
+        let collections = (try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []
+
+        let payload = BackupPayload(
+            books: books.map {
+                BackupPayload.BookDTO(
+                    id: $0.id, title: $0.title, author: $0.author, format: $0.format,
+                    contentHash: $0.contentHash, relativeFilePath: $0.relativeFilePath,
+                    coverRelativePath: $0.coverRelativePath, collectionName: $0.collectionName,
+                    addedAt: $0.addedAt, lastOpenedAt: $0.lastOpenedAt,
+                    progressFraction: $0.progressFraction, currentChapterIndex: $0.currentChapterIndex,
+                    currentScrollOffset: $0.currentScrollOffset, currentPDFPage: $0.currentPDFPage,
+                    totalChapters: $0.totalChapters, readingSeconds: $0.readingSeconds,
+                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex
+                )
+            },
+            highlights: highlights.map {
+                BackupPayload.HighlightDTO(
+                    id: $0.id, bookID: $0.bookID, chapterIndex: $0.chapterIndex,
+                    chapterTitle: $0.chapterTitle, quote: $0.quote, note: $0.note,
+                    color: $0.color, createdAt: $0.createdAt
+                )
+            },
+            bookmarks: bookmarks.map {
+                BackupPayload.BookmarkDTO(
+                    id: $0.id, bookID: $0.bookID, chapterIndex: $0.chapterIndex,
+                    chapterTitle: $0.chapterTitle, excerpt: $0.excerpt,
+                    scrollOffset: $0.scrollOffset, pdfPage: $0.pdfPage, createdAt: $0.createdAt
+                )
+            },
+            collections: collections.map {
+                BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
+            }
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let jsonData = try encoder.encode(payload)
+        try jsonData.write(to: staging.appendingPathComponent("backup.json"), options: .atomic)
+
+        for folder in ["Books", "Covers"] {
+            let src = base.appendingPathComponent(folder)
+            if FileManager.default.fileExists(atPath: src.path) {
+                try FileManager.default.copyItem(at: src, to: staging.appendingPathComponent(folder))
+            }
+        }
+
+        try BackupArchiver.zipDirectory(at: staging, to: zipURL)
+        return try Data(contentsOf: zipURL)
+    }
+
+    public static func restoreBackup(from zipURL: URL, context: ModelContext) throws -> String {
+        let scoped = zipURL.startAccessingSecurityScopedResource()
+        defer { if scoped { zipURL.stopAccessingSecurityScopedResource() } }
+
+        let base = try baseDirectory()
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadRestore-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        try BackupArchiver.unzipArchive(at: zipURL, to: tempDir)
+        let jsonURL = tempDir.appendingPathComponent("backup.json")
+        guard FileManager.default.fileExists(atPath: jsonURL.path) else {
+            throw BookImportError.unreadableFile
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload = try decoder.decode(BackupPayload.self, from: try Data(contentsOf: jsonURL))
+
+        for folder in ["Books", "Covers"] {
+            let srcDir = tempDir.appendingPathComponent(folder)
+            let dstDir = base.appendingPathComponent(folder)
+            try FileManager.default.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            if let files = try? FileManager.default.contentsOfDirectory(at: srcDir, includingPropertiesForKeys: nil) {
+                for file in files {
+                    let target = dstDir.appendingPathComponent(file.lastPathComponent)
+                    if !FileManager.default.fileExists(atPath: target.path) {
+                        try? FileManager.default.copyItem(at: file, to: target)
+                    }
+                }
+            }
+        }
+
+        let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        var existingByHash = Dictionary(uniqueKeysWithValues: existingBooks.map { ($0.contentHash, $0) })
+        var idMap: [UUID: UUID] = [:]
+        var restoredBooks = 0
+
+        for dto in payload.books {
+            if let existing = existingByHash[dto.contentHash] {
+                idMap[dto.id] = existing.id
+            } else {
+                let record = BookRecord(
+                    title: dto.title,
+                    author: dto.author,
+                    format: BookFormat(rawValue: dto.format) ?? .epub,
+                    contentHash: dto.contentHash,
+                    relativeFilePath: dto.relativeFilePath,
+                    coverRelativePath: dto.coverRelativePath,
+                    totalChapters: dto.totalChapters
+                )
+                record.id = dto.id
+                record.collectionName = dto.collectionName
+                record.addedAt = dto.addedAt
+                record.lastOpenedAt = dto.lastOpenedAt
+                record.progressFraction = dto.progressFraction
+                record.currentChapterIndex = dto.currentChapterIndex
+                record.currentScrollOffset = dto.currentScrollOffset
+                record.currentPDFPage = dto.currentPDFPage
+                record.readingSeconds = dto.readingSeconds
+                record.lastSpokenChapterIndex = dto.lastSpokenChapterIndex
+                record.lastSpokenSentenceIndex = dto.lastSpokenSentenceIndex
+                context.insert(record)
+                existingByHash[dto.contentHash] = record
+                idMap[dto.id] = record.id
+                restoredBooks += 1
+            }
+        }
+
+        let existingCols = Set(((try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []).map(\.name))
+        for dto in payload.collections where !existingCols.contains(dto.name) {
+            context.insert(CollectionRecord(name: dto.name))
+        }
+
+        let existingHighlightIDs = Set(((try? context.fetch(FetchDescriptor<HighlightRecord>())) ?? []).map(\.id))
+        var restoredNotes = 0
+        for dto in payload.highlights where !existingHighlightIDs.contains(dto.id) {
+            let mappedBookID = idMap[dto.bookID] ?? dto.bookID
+            let item = HighlightRecord(
+                bookID: mappedBookID,
+                chapterIndex: dto.chapterIndex,
+                chapterTitle: dto.chapterTitle,
+                quote: dto.quote,
+                note: dto.note,
+                color: dto.color
+            )
+            item.id = dto.id
+            item.createdAt = dto.createdAt
+            context.insert(item)
+            restoredNotes += 1
+        }
+
+        let existingBookmarkIDs = Set(((try? context.fetch(FetchDescriptor<BookmarkRecord>())) ?? []).map(\.id))
+        for dto in payload.bookmarks where !existingBookmarkIDs.contains(dto.id) {
+            let mappedBookID = idMap[dto.bookID] ?? dto.bookID
+            let bm = BookmarkRecord(
+                bookID: mappedBookID,
+                chapterIndex: dto.chapterIndex,
+                chapterTitle: dto.chapterTitle,
+                excerpt: dto.excerpt,
+                scrollOffset: dto.scrollOffset,
+                pdfPage: dto.pdfPage
+            )
+            bm.id = dto.id
+            bm.createdAt = dto.createdAt
+            context.insert(bm)
+        }
+
+        try context.save()
+        return "已恢复 \(restoredBooks) 本书籍、\(restoredNotes) 条划线/批注"
+    }
+
+    private static func convertDocumentToEPUB(data: Data, ext: String, title: String) throws -> Data {
+        let plainText: String
+        switch ext {
+        case "html", "htm":
+            let raw = decodeTextData(data)
+            plainText = stripHTMLToParagraphs(raw)
+        case "rtf":
+            if let attr = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil) {
+                plainText = attr.string
+            } else {
+                plainText = decodeTextData(data)
+            }
+        case "docx":
+            #if os(macOS)
+            if let attr = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.officeOpenXML], documentAttributes: nil) {
+                plainText = attr.string
+            } else {
+                throw BookImportError.unreadableFile
+            }
+            #else
+            throw BookImportError.unsupportedFormat
+            #endif
+        default:
+            plainText = decodeTextData(data)
+        }
+
+        let chapters = splitIntoChapters(text: plainText, isMarkdown: ext == "md" || ext == "markdown", defaultTitle: title)
+        return try buildEPUBData(title: title, chapters: chapters)
+    }
+
+    private static func decodeTextData(_ data: Data) -> String {
+        if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
+        let gb18030 = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        if let gbk = String(data: data, encoding: String.Encoding(rawValue: gb18030)) { return gbk }
+        if let utf16 = String(data: data, encoding: .utf16) { return utf16 }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func stripHTMLToParagraphs(_ raw: String) -> String {
+        var text = raw
+        text = text.replacingOccurrences(of: #"(?is)<(script|style|head)[^>]*>.*?</\1>"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)</(p|div|h[1-6]|li|blockquote|tr|section|article)>"#, with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)<br\s*/?>"#, with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        return text
+    }
+
+    private static func splitIntoChapters(text: String, isMarkdown: Bool, defaultTitle: String) -> [(title: String, paragraphs: [String])] {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+        let chapterPattern = isMarkdown
+            ? #"^#{1,2}\s+(.+)$"#
+            : #"^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷集部].*|Chapter\s+[0-9IVXLC]+.*|CHAPTER\s+[0-9IVXLC]+.*)\s*$"#
+        let regex = try? NSRegularExpression(pattern: chapterPattern)
+
+        var chapters: [(title: String, paragraphs: [String])] = []
+        var currentTitle = defaultTitle
+        var currentParagraphs: [String] = []
+
+        for rawLine in lines {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let range = NSRange(line.startIndex..., in: line)
+            if let match = regex?.firstMatch(in: line, range: range), line.count <= 60 {
+                if !currentParagraphs.isEmpty {
+                    chapters.append((currentTitle, currentParagraphs))
+                    currentParagraphs = []
+                }
+                if match.numberOfRanges > 1, let r = Range(match.range(at: 1), in: line) {
+                    currentTitle = String(line[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    currentTitle = line
+                }
+            } else {
+                let cleaned = isMarkdown ? line.replacingOccurrences(of: #"^#{3,6}\s+"#, with: "", options: .regularExpression) : line
+                currentParagraphs.append(cleaned)
+            }
+        }
+        if !currentParagraphs.isEmpty {
+            chapters.append((currentTitle, currentParagraphs))
+        }
+        if chapters.isEmpty {
+            return [(defaultTitle, [text.trimmingCharacters(in: .whitespacesAndNewlines)])]
+        }
+
+        // If a single chapter is very long (e.g. a TXT without chapter headings), split into readable chunks
+        if chapters.count == 1 && chapters[0].paragraphs.count > 80 {
+            let all = chapters[0].paragraphs
+            var chunked: [(title: String, paragraphs: [String])] = []
+            var idx = 0
+            var part = 1
+            while idx < all.count {
+                let end = min(idx + 60, all.count)
+                chunked.append(("第 \(part) 节", Array(all[idx..<end])))
+                idx = end
+                part += 1
+            }
+            return chunked
+        }
+        return chapters
+    }
+
+    private static func buildEPUBData(title: String, chapters: [(title: String, paragraphs: [String])]) throws -> Data {
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadGenEPUB-\(UUID().uuidString)", isDirectory: true)
+        let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadGenEPUB-\(UUID().uuidString).epub")
+        let metaInf = staging.appendingPathComponent("META-INF", isDirectory: true)
+        let oebps = staging.appendingPathComponent("OEBPS", isDirectory: true)
+        try FileManager.default.createDirectory(at: metaInf, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: oebps, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: staging)
+            try? FileManager.default.removeItem(at: zipURL)
+        }
+
+        try "application/epub+zip".write(to: staging.appendingPathComponent("mimetype"), atomically: true, encoding: .utf8)
+
+        let containerXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """
+        try containerXML.write(to: metaInf.appendingPathComponent("container.xml"), atomically: true, encoding: .utf8)
+
+        var manifestItems = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n"
+        var spineItems = ""
+        var navLinks = ""
+
+        for (index, chapter) in chapters.enumerated() {
+            let fileName = "chapter-\(index + 1).xhtml"
+            let escapedTitle = escapeXML(chapter.title)
+            let bodyHTML = chapter.paragraphs.map { "<p>\(escapeXML($0))</p>" }.joined(separator: "\n")
+            let xhtml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN">
+            <head><title>\(escapedTitle)</title></head>
+            <body>
+            <h2>\(escapedTitle)</h2>
+            \(bodyHTML)
+            </body>
+            </html>
+            """
+            try xhtml.write(to: oebps.appendingPathComponent(fileName), atomically: true, encoding: .utf8)
+            manifestItems += "    <item id=\"c\(index + 1)\" href=\"\(fileName)\" media-type=\"application/xhtml+xml\"/>\n"
+            spineItems += "    <itemref idref=\"c\(index + 1)\"/>\n"
+            navLinks += "      <li><a href=\"\(fileName)\">\(escapedTitle)</a></li>\n"
+        }
+
+        let navXHTML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
+        <head><title>目录</title></head>
+        <body>
+          <nav epub:type="toc">
+            <ol>
+        \(navLinks)    </ol>
+          </nav>
+        </body>
+        </html>
+        """
+        try navXHTML.write(to: oebps.appendingPathComponent("nav.xhtml"), atomically: true, encoding: .utf8)
+
+        let opf = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="uid">echoread-\(UUID().uuidString)</dc:identifier>
+            <dc:title>\(escapeXML(title))</dc:title>
+            <dc:language>zh-CN</dc:language>
+          </metadata>
+          <manifest>
+            \(manifestItems)  </manifest>
+          <spine>
+        \(spineItems)  </spine>
+        </package>
+        """
+        try opf.write(to: oebps.appendingPathComponent("content.opf"), atomically: true, encoding: .utf8)
+
+        try BackupArchiver.zipDirectory(at: staging, to: zipURL)
+        return try Data(contentsOf: zipURL)
+    }
+
+    private static func escapeXML(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     private static func renderPDFCoverPNG(page: PDFPage) -> Data? {

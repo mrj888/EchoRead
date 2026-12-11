@@ -130,6 +130,12 @@ public final class ReaderSettingsStore: ObservableObject {
     @Published public var horizontalPadding: Double {
         didSet { UserDefaults.standard.set(horizontalPadding, forKey: "echoread.padding") }
     }
+    @Published public var paragraphSpacing: Double {
+        didSet { UserDefaults.standard.set(paragraphSpacing, forKey: "echoread.paragraphSpacing") }
+    }
+    @Published public var firstLineIndent: Bool {
+        didSet { UserDefaults.standard.set(firstLineIndent, forKey: "echoread.firstLineIndent") }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -141,6 +147,9 @@ public final class ReaderSettingsStore: ObservableObject {
         self.fontFamily = ReaderFontFamily(rawValue: d.string(forKey: "echoread.fontFamily") ?? "") ?? .songti
         let pad = d.double(forKey: "echoread.padding")
         self.horizontalPadding = pad >= 16 && pad <= 120 ? pad : 48
+        let pSpacing = d.double(forKey: "echoread.paragraphSpacing")
+        self.paragraphSpacing = pSpacing >= 0.2 && pSpacing <= 2.0 ? pSpacing : 0.75
+        self.firstLineIndent = d.bool(forKey: "echoread.firstLineIndent")
     }
 }
 

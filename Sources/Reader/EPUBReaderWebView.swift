@@ -8,6 +8,8 @@ public enum ReaderContextAction: Sendable {
     case readFromHere(String)
     case highlight(String, HighlightColor)
     case annotate(String)
+    case tapHighlight(String)
+    case toggleChrome
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -27,6 +29,8 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let fontSize: Double
     public let lineHeight: Double
     public let horizontalPadding: Double
+    public let paragraphSpacing: Double
+    public let firstLineIndent: Bool
 
     @MainActor
     public init(settings: ReaderSettingsStore) {
@@ -36,6 +40,8 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
         self.horizontalPadding = settings.horizontalPadding
+        self.paragraphSpacing = settings.paragraphSpacing
+        self.firstLineIndent = settings.firstLineIndent
     }
 }
 
@@ -82,7 +88,9 @@ public final class EPUBWebBridge: ObservableObject {
             "font": style.fontFamilyCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
-            "pad": style.horizontalPadding
+            "pad": style.horizontalPadding,
+            "pSpacing": style.paragraphSpacing,
+            "indent": style.firstLineIndent ? 2 : 0
         ]
         if let json = jsonString(payload) {
             eval("window.__echoApplyStyle && window.__echoApplyStyle(\(json));")
@@ -288,6 +296,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         userContent.addUserScript(script)
         userContent.add(self, contentWorld: .defaultClient, name: "echoSelection")
         userContent.add(self, contentWorld: .defaultClient, name: "echoScroll")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoHighlightTap")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoToggleChrome")
 
         #if os(macOS)
         let webView = EchoReaderWKWebView(frame: .zero, configuration: config)
@@ -380,6 +390,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
             onSelectionChanged(text)
         } else if message.name == "echoScroll", let ratio = message.body as? Double {
             onScrollRatioChanged(ratio)
+        } else if message.name == "echoHighlightTap", let quote = message.body as? String {
+            onContextAction(.tapHighlight(quote))
+        } else if message.name == "echoToggleChrome" {
+            onContextAction(.toggleChrome)
         }
     }
 
@@ -414,12 +428,14 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  font-family: inherit !important;' +
       '  line-height: inherit !important;' +
       '}' +
-      'p { margin: 0.75em 0 !important; text-align: justify; }' +
-      'h1, h2, h3, h4 { color: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; }' +
-      'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; }' +
+      'p { margin: ' + (cfg.pSpacing || 0.75) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; }' +
+      'h1, h2, h3, h4 { color: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
+      'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: #3984ED !important; text-decoration: none; }' +
-      'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; }' +
-      'mark.echo-tts { background: rgba(57, 132, 237, 0.24) !important; border-bottom: 2px solid #3984ED; border-radius: 3px; color: inherit !important; }';
+      'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
+      'mark.echo-tts { background: rgba(57, 132, 237, 0.24) !important; border-bottom: 2px solid #3984ED; border-radius: 3px; color: inherit !important; }' +
+      '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
+      '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
   };
 
   function unwrapMarks(cls) {
@@ -449,6 +465,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         range.setEnd(node, idx + needle.length);
         var mark = document.createElement('mark');
         mark.className = cls;
+        mark.dataset.quote = needle;
         if (bgColor) mark.style.backgroundColor = bgColor;
         try {
           range.surroundContents(mark);
@@ -505,6 +522,55 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   });
   document.addEventListener('mouseup', postSelectionNow);
   document.addEventListener('contextmenu', postSelectionNow);
+
+  function openLightbox(src) {
+    var existing = document.getElementById('echo-lightbox');
+    if (existing) existing.remove();
+    var overlay = document.createElement('div');
+    overlay.id = 'echo-lightbox';
+    var img = document.createElement('img');
+    img.src = src;
+    var scale = 1;
+    overlay.appendChild(img);
+    overlay.addEventListener('wheel', function(e) {
+      e.preventDefault();
+      scale = Math.min(4, Math.max(0.5, scale + (e.deltaY < 0 ? 0.15 : -0.15)));
+      img.style.transform = 'scale(' + scale + ')';
+    }, { passive: false });
+    overlay.addEventListener('click', function() { overlay.remove(); });
+    document.body.appendChild(overlay);
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      var lb = document.getElementById('echo-lightbox');
+      if (lb) lb.remove();
+    }
+  });
+
+  document.addEventListener('click', function(e) {
+    if (document.getElementById('echo-lightbox')) return;
+    var sel = (window.getSelection() || '').toString().trim();
+    if (sel.length > 0) return;
+    var target = e.target;
+    if (target && target.tagName === 'IMG' && target.src) {
+      e.preventDefault();
+      openLightbox(target.src);
+      return;
+    }
+    var hl = target && target.closest ? target.closest('mark.echo-hl') : null;
+    if (hl && hl.dataset && hl.dataset.quote) {
+      e.preventDefault();
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoHighlightTap) {
+        window.webkit.messageHandlers.echoHighlightTap.postMessage(hl.dataset.quote);
+      }
+      return;
+    }
+    if (target && target.closest && target.closest('a, button, input, textarea')) return;
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoToggleChrome) {
+      window.webkit.messageHandlers.echoToggleChrome.postMessage(true);
+    }
+  });
 
   var scrollTimer = null;
   window.addEventListener('scroll', function() {

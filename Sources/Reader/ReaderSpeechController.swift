@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import EchoReadCore
 import Foundation
+import MediaPlayer
 
 public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
     case off = 0
@@ -59,8 +60,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public private(set) var sleepRemainingSeconds: Int? = nil
 
     public var onChapterFinished: (() -> Void)?
+    public var onSentenceChanged: ((Int) -> Void)?
+    public var nowPlayingBookTitle: String = "阅声"
+    public var nowPlayingChapterTitle: String = ""
 
     private let synthesizer = AVSpeechSynthesizer()
+    private var remoteCommandsInstalled = false
     private var audioPlayer: AVAudioPlayer?
     private var cloudTask: Task<Void, Never>?
     private var prefetchTask: Task<Void, Never>?
@@ -178,7 +183,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         curatedVoices().compactMap { AVSpeechSynthesisVoice(identifier: $0.id) }
     }
 
-    public func start(text: String, startingAtSnippet snippet: String? = nil) {
+    public func start(text: String, startingAtSnippet snippet: String? = nil, startingAtIndex preferredIndex: Int? = nil) {
         stop(resetSleepTimer: false)
         errorMessage = nil
         let segs = SpeechProbe.segment(text)
@@ -190,13 +195,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         segments = segs
         totalSentences = segs.count
         var startIndex = 0
-        if let snippet = snippet?.trimmingCharacters(in: .whitespacesAndNewlines), !snippet.isEmpty {
+        if let preferredIndex, preferredIndex >= 0, preferredIndex < segs.count {
+            startIndex = preferredIndex
+        } else if let snippet = snippet?.trimmingCharacters(in: .whitespacesAndNewlines), !snippet.isEmpty {
             let needle = String(snippet.prefix(24))
             if let found = segs.firstIndex(where: { $0.text.contains(needle) || needle.contains($0.text) }) {
                 startIndex = found
             }
         }
         currentIndex = startIndex
+        installRemoteCommandsIfNeeded()
         configureSleepTimer()
         speakCurrent()
     }
@@ -216,16 +224,19 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if let player = audioPlayer, player.isPlaying {
             player.pause()
             state = .paused
+            updateNowPlaying(isPlaying: false)
             return
         }
         if state == .preparing {
             cloudTask?.cancel()
             cloudTask = nil
             state = .paused
+            updateNowPlaying(isPlaying: false)
             return
         }
         if state == .playing, synthesizer.pauseSpeaking(at: .immediate) {
             state = .paused
+            updateNowPlaying(isPlaying: false)
         }
     }
 
@@ -234,6 +245,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if let player = audioPlayer {
             player.play()
             state = .playing
+            updateNowPlaying(isPlaying: true)
             return
         }
         if CloudVoiceDescriptor.find(selectedVoiceIdentifier) != nil {
@@ -242,6 +254,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         if synthesizer.continueSpeaking() {
             state = .playing
+            updateNowPlaying(isPlaying: true)
         }
     }
 
@@ -277,7 +290,66 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             sleepTimer?.invalidate()
             sleepTimer = nil
             sleepRemainingSeconds = nil
+            clearNowPlaying()
         }
+    }
+
+    private func installRemoteCommandsIfNeeded() {
+        guard !remoteCommandsInstalled else { return }
+        remoteCommandsInstalled = true
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.resume() }
+            return .success
+        }
+        center.pauseCommand.isEnabled = true
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.state == .playing || self.state == .preparing { self.pause() }
+                else if self.state == .paused { self.resume() }
+            }
+            return .success
+        }
+        center.nextTrackCommand.isEnabled = true
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.nextSentence() }
+            return .success
+        }
+        center.previousTrackCommand.isEnabled = true
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.previousSentence() }
+            return .success
+        }
+    }
+
+    private func updateNowPlaying(isPlaying: Bool) {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: nowPlayingBookTitle,
+            MPMediaItemPropertyArtist: nowPlayingChapterTitle.isEmpty ? activeVoiceLabel : nowPlayingChapterTitle,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(speedMultiplier) : 0.0
+        ]
+        if totalSentences > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = Double(totalSentences)
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(currentIndex)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        #if os(macOS)
+        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
+        #endif
+    }
+
+    private func clearNowPlaying() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        #if os(macOS)
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        #endif
     }
 
     private func clearPrefetch() {
@@ -309,6 +381,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
         let sentence = segments[currentIndex].text
         currentSentence = sentence
+        onSentenceChanged?(currentIndex)
+        updateNowPlaying(isPlaying: true)
 
         if let cloudVoice = CloudVoiceDescriptor.find(selectedVoiceIdentifier) {
             speakCloud(voice: cloudVoice, sentence: sentence, index: currentIndex, token: token)

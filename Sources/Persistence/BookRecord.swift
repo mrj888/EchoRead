@@ -18,6 +18,9 @@ import SwiftData
     public var currentScrollOffset: Double = 0
     public var currentPDFPage: Int = 0
     public var totalChapters: Int = 0
+    public var readingSeconds: Int = 0
+    public var lastSpokenChapterIndex: Int = 0
+    public var lastSpokenSentenceIndex: Int = 0
 
     public init(
         title: String,
