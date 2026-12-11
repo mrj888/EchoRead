@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		1B67EBE1E6A3438BEB33895D /* EchoReadKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2BC3877C58803456A98C22B5 /* EchoReadKit */; };
 		37AE495B01250CB85A394DE7 /* EchoReadUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C24DBC56B28E3BC7C627F40 /* EchoReadUITests.swift */; };
+		B1F6C560F050F937656F47C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8AB258A3953D31984B58CE5F /* Assets.xcassets */; };
 		C8869DFEAE62B2D9C7927937 /* EchoReadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB288C50BD9827A2E36208B /* EchoReadApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -25,8 +26,9 @@
 /* Begin PBXFileReference section */
 		4BB288C50BD9827A2E36208B /* EchoReadApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoReadApp.swift; sourceTree = "<group>"; };
 		6F8225BB0ECAFC043A601AD8 /* EchoRead.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EchoRead.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8AB258A3953D31984B58CE5F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8C24DBC56B28E3BC7C627F40 /* EchoReadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoReadUITests.swift; sourceTree = "<group>"; };
-		916326D9B7297F3CFF0C7C34 /* EchoRead */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EchoRead; path = .; sourceTree = SOURCE_ROOT; };
+		D3D1997D87058E24C669A91A /* EchoRead */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EchoRead; path = .; sourceTree = SOURCE_ROOT; };
 		FA5734ABFEEC5B32379065DF /* EchoReadUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EchoReadUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -45,7 +47,7 @@
 		02434F48E25A8C1A3F10DB15 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				916326D9B7297F3CFF0C7C34 /* EchoRead */,
+				D3D1997D87058E24C669A91A /* EchoRead */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -53,6 +55,7 @@
 		67AB61C3B6CB5386AE3DEF2C /* App */ = {
 			isa = PBXGroup;
 			children = (
+				8AB258A3953D31984B58CE5F /* Assets.xcassets */,
 				4BB288C50BD9827A2E36208B /* EchoReadApp.swift */,
 			);
 			path = App;
@@ -93,6 +96,7 @@
 			buildConfigurationList = B7E4652B0452A23CC7084973 /* Build configuration list for PBXNativeTarget "EchoRead" */;
 			buildPhases = (
 				B670A99A33153890ED580525 /* Sources */,
+				AA04F017EC4A340A570A708E /* Resources */,
 				430885F41A1087623D86B67B /* Frameworks */,
 			);
 			buildRules = (
@@ -165,6 +169,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AA04F017EC4A340A570A708E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1F6C560F050F937656F47C2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		71812E3BCDEC701EA5864919 /* Sources */ = {
