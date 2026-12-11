@@ -174,31 +174,48 @@ public struct LibraryView: View {
                         emptyStateView
                     } else {
                         ScrollView {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
-                                ForEach(filteredBooks) { book in
-                                    BookCardView(book: book)
-                                        .onTapGesture { activeBook = book }
-                                        .contextMenu {
-                                            Button { activeBook = book } label: { Label("打开阅读", systemImage: "book.pages") }
-                                            Menu("移入分组") {
-                                                Button("未分组") {
-                                                    book.collectionName = ""
-                                                    try? modelContext.save()
-                                                }
-                                                ForEach(collections) { col in
-                                                    Button(col.name) {
-                                                        book.collectionName = col.name
+                            VStack(spacing: 16) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                                    TextField("搜索书名或作者", text: $searchText)
+                                        .textFieldStyle(.plain)
+                                    if !searchText.isEmpty {
+                                        Button { searchText = "" } label: {
+                                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
+                                    ForEach(filteredBooks) { book in
+                                        BookCardView(book: book)
+                                            .onTapGesture { activeBook = book }
+                                            .contextMenu {
+                                                Button { activeBook = book } label: { Label("打开阅读", systemImage: "book.pages") }
+                                                Menu("移入分组") {
+                                                    Button("未分组") {
+                                                        book.collectionName = ""
                                                         try? modelContext.save()
                                                     }
+                                                    ForEach(collections) { col in
+                                                        Button(col.name) {
+                                                            book.collectionName = col.name
+                                                            try? modelContext.save()
+                                                        }
+                                                    }
+                                                }
+                                                Divider()
+                                                Button(role: .destructive) {
+                                                    BookStore.deleteBook(book, context: modelContext)
+                                                } label: {
+                                                    Label("删除书籍", systemImage: "trash")
                                                 }
                                             }
-                                            Divider()
-                                            Button(role: .destructive) {
-                                                BookStore.deleteBook(book, context: modelContext)
-                                            } label: {
-                                                Label("删除书籍", systemImage: "trash")
-                                            }
-                                        }
+                                    }
                                 }
                             }
                             .padding(24)
@@ -221,7 +238,6 @@ public struct LibraryView: View {
                 }
             }
             .navigationTitle(navigationTitleText)
-            .searchable(text: $searchText, prompt: "搜索书名或作者")
             .toolbar {
                 ToolbarItemGroup {
                     Menu {
