@@ -104,6 +104,10 @@ public struct BookReaderView: View {
         Int((computeProgressFraction() * 100).rounded())
     }
 
+    private var isSpeechBarVisible: Bool {
+        speech.state == .playing || speech.state == .paused || speech.state == .preparing || speech.errorMessage != nil
+    }
+
     public var body: some View {
         ZStack {
             settings.theme.backgroundColor.ignoresSafeArea()
@@ -136,18 +140,19 @@ public struct BookReaderView: View {
                     .padding(.bottom, 12)
                 }
 
-                if speech.state == .playing || speech.state == .paused || speech.state == .preparing || speech.errorMessage != nil {
-                    Divider().opacity(0.25)
+                if isSpeechBarVisible {
+                    Divider().opacity(0.2)
                     speechPlayerBar
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(settings.theme.backgroundColor)
-                }
-
-                if showChrome {
-                    Divider().opacity(0.25)
+                } else if showChrome {
+                    Divider().opacity(0.2)
                     bottomBar
                 }
+
+                Divider().opacity(0.18)
+                readingFooterBar
             }
         }
         .preferredColorScheme(settings.theme.isDark ? .dark : .light)
@@ -660,8 +665,46 @@ public struct BookReaderView: View {
         }
         .font(.caption.weight(.medium))
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .background(settings.theme.backgroundColor)
+    }
+
+    private var readingFooterBar: some View {
+        HStack(spacing: 12) {
+            Text(currentChapterTitle)
+                .font(.caption2)
+                .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                .lineLimit(1)
+                .frame(maxWidth: 260, alignment: .leading)
+
+            ProgressView(value: computeProgressFraction())
+                .tint(.echoBlue)
+                .scaleEffect(x: 1, y: 0.6, anchor: .center)
+
+            Text(footerStatusText)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                .fixedSize()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 5)
+        .background(settings.theme.backgroundColor)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if !showChrome {
+                withAnimation(.easeInOut(duration: 0.2)) { showChrome = true }
+            }
+        }
+    }
+
+    private var footerStatusText: String {
+        if let pdf {
+            return "第 \(pdfPageIndex + 1)/\(max(pdf.pageCount, 1)) 页 · 全书 \(progressPercent)%"
+        }
+        if settings.effectivePaginated {
+            return "第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · 全书 \(progressPercent)%"
+        }
+        return "本章约 \(estimatedChapterMinutes) 分钟 · 全书 \(progressPercent)%"
     }
 
     // MARK: - Sheets
