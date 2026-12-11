@@ -1,36 +1,444 @@
 import EchoReadCore
-import SwiftUI
-import SwiftData
-import UniformTypeIdentifiers
 import PDFKit
+import SwiftData
+import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+private enum LibraryFilter: Hashable {
+    case all
+    case recent
+    case collection(String)
+}
+
+private enum LibrarySort: String, CaseIterable, Identifiable {
+    case recent = "最近阅读"
+    case added = "最近添加"
+    case title = "书名排序"
+    var id: String { rawValue }
+}
+
 public struct LibraryView: View {
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \BookRecord.addedAt, order: .reverse) private var books: [BookRecord]
+    @Query(sort: \CollectionRecord.createdAt, order: .forward) private var collections: [CollectionRecord]
+
+    @State private var selectedFilter: LibraryFilter = .all
+    @State private var sortOrder: LibrarySort = .recent
+    @State private var searchText = ""
+    @State private var activeBook: BookRecord?
+    @State private var showImporter = false
     @State private var showProbe = false
+    @State private var showNewCollection = false
+    @State private var newCollectionName = ""
+    @State private var statusBanner: String?
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
+
     public init() {}
+
+    private var filteredBooks: [BookRecord] {
+        var list = books
+        switch selectedFilter {
+        case .all:
+            break
+        case .recent:
+            list = list.filter { $0.lastOpenedAt != nil }
+        case .collection(let name):
+            list = list.filter { $0.collectionName == name }
+        }
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter {
+                $0.title.lowercased().contains(q) || $0.author.lowercased().contains(q)
+            }
+        }
+        switch sortOrder {
+        case .recent:
+            return list.sorted { ($0.lastOpenedAt ?? $0.addedAt) > ($1.lastOpenedAt ?? $1.addedAt) }
+        case .added:
+            return list.sorted { $0.addedAt > $1.addedAt }
+        case .title:
+            return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+    }
+
+    private var navigationTitleText: String {
+        switch selectedFilter {
+        case .all: return "书架"
+        case .recent: return "最近阅读"
+        case .collection(let name): return name
+        }
+    }
+
     public var body: some View {
+        Group {
+            if let book = activeBook {
+                BookReaderView(book: book) {
+                    activeBook = nil
+                }
+            } else {
+                bookshelfSplitView
+            }
+        }
+        .tint(.echoBlue)
+        .sheet(isPresented: $showProbe) { ProbeView() }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.pdf, UTType(filenameExtension: "epub") ?? .data],
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                importURLs(urls)
+            case .failure(let error):
+                showStatus("导入失败：\(error.localizedDescription)")
+            }
+        }
+        .alert("新建分组", isPresented: $showNewCollection) {
+            TextField("分组名称", text: $newCollectionName)
+            Button("取消", role: .cancel) { newCollectionName = "" }
+            Button("创建") {
+                let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty, !collections.contains(where: { $0.name == name }) {
+                    modelContext.insert(CollectionRecord(name: name))
+                    try? modelContext.save()
+                }
+                newCollectionName = ""
+            }
+        }
+    }
+
+    private var bookshelfSplitView: some View {
         NavigationSplitView(preferredCompactColumn: $preferredCompactColumn) {
             List {
-                Button { preferredCompactColumn = .detail } label: { Label("全部书籍", systemImage: "books.vertical") }
-                Button { showProbe = true } label: { Label("技术验证", systemImage: "wrench.and.screwdriver") }.accessibilityIdentifier("openProbeSidebar")
-                Text("本地书库 · M0").foregroundStyle(.secondary)
-            }.navigationTitle("阅声")
-        } detail: {
-            Group {
-                if books.isEmpty {
-                    ContentUnavailableView { Label("书架空空，阅读待续", systemImage: "books.vertical") } description: {
-                        Text("EPUB 与 PDF 导入将在 M1 开放。\n当前可打开本地文件进行技术验证。")
-                    } actions: { Button("打开技术验证", action: { showProbe = true }).accessibilityIdentifier("openProbe") }
-                } else {
-                    ScrollView { LazyVGrid(columns: [GridItem(.adaptive(minimum: 130))], spacing: 24) {
-                        ForEach(books) { book in VStack { Image(systemName: "book.closed").font(.system(size: 60)); Text(book.title) } }
-                    }.padding() }
+                Section("书库") {
+                    sidebarRow(title: "全部书籍", icon: "books.vertical", count: books.count, active: selectedFilter == .all) {
+                        selectedFilter = .all
+                        preferredCompactColumn = .detail
+                    }
+                    sidebarRow(title: "最近阅读", icon: "clock", count: books.filter { $0.lastOpenedAt != nil }.count, active: selectedFilter == .recent) {
+                        selectedFilter = .recent
+                        preferredCompactColumn = .detail
+                    }
                 }
-            }.navigationTitle("书架").toolbar { Button("技术验证", systemImage: "wrench.and.screwdriver") { showProbe = true } }
-        }.tint(Color(red: 57/255, green: 132/255, blue: 237/255))
-        .sheet(isPresented: $showProbe) { ProbeView() }
+
+                Section {
+                    ForEach(collections) { col in
+                        sidebarRow(
+                            title: col.name,
+                            icon: "folder",
+                            count: books.filter { $0.collectionName == col.name }.count,
+                            active: selectedFilter == .collection(col.name)
+                        ) {
+                            selectedFilter = .collection(col.name)
+                            preferredCompactColumn = .detail
+                        }
+                        .contextMenu {
+                            Button("删除分组", role: .destructive) {
+                                for b in books where b.collectionName == col.name {
+                                    b.collectionName = ""
+                                }
+                                if selectedFilter == .collection(col.name) { selectedFilter = .all }
+                                modelContext.delete(col)
+                                try? modelContext.save()
+                            }
+                        }
+                    }
+                    Button {
+                        showNewCollection = true
+                    } label: {
+                        Label("新建分组", systemImage: "folder.badge.plus")
+                            .foregroundStyle(Color.echoBlue)
+                    }
+                    .buttonStyle(.plain)
+                } header: {
+                    Text("我的分组")
+                }
+
+                Section("工具") {
+                    Button { showProbe = true } label: {
+                        Label("技术验证", systemImage: "wrench.and.screwdriver")
+                    }
+                    .accessibilityIdentifier("openProbeSidebar")
+                }
+            }
+            .navigationTitle("阅声")
+        } detail: {
+            ZStack(alignment: .bottom) {
+                Group {
+                    if filteredBooks.isEmpty {
+                        emptyStateView
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
+                                ForEach(filteredBooks) { book in
+                                    BookCardView(book: book)
+                                        .onTapGesture { activeBook = book }
+                                        .contextMenu {
+                                            Button { activeBook = book } label: { Label("打开阅读", systemImage: "book.pages") }
+                                            Menu("移入分组") {
+                                                Button("未分组") {
+                                                    book.collectionName = ""
+                                                    try? modelContext.save()
+                                                }
+                                                ForEach(collections) { col in
+                                                    Button(col.name) {
+                                                        book.collectionName = col.name
+                                                        try? modelContext.save()
+                                                    }
+                                                }
+                                            }
+                                            Divider()
+                                            Button(role: .destructive) {
+                                                BookStore.deleteBook(book, context: modelContext)
+                                            } label: {
+                                                Label("删除书籍", systemImage: "trash")
+                                            }
+                                        }
+                                }
+                            }
+                            .padding(24)
+                        }
+                    }
+                }
+                .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                    handleDrop(providers)
+                }
+
+                if let banner = statusBanner {
+                    Text(banner)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(.regularMaterial, in: Capsule())
+                        .shadow(radius: 6)
+                        .padding(.bottom, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .navigationTitle(navigationTitleText)
+            .searchable(text: $searchText, prompt: "搜索书名或作者")
+            .toolbar {
+                ToolbarItemGroup {
+                    Menu {
+                        Picker("排序方式", selection: $sortOrder) {
+                            ForEach(LibrarySort.allCases) { s in
+                                Text(s.rawValue).tag(s)
+                            }
+                        }
+                    } label: {
+                        Label("排序", systemImage: "arrow.up.arrow.down")
+                    }
+
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("导入书籍", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("importBooksButton")
+                }
+            }
+        }
+    }
+
+    private var emptyStateView: some View {
+        ContentUnavailableView {
+            Label("书架空空，阅读待续", systemImage: "books.vertical")
+        } description: {
+            Text("点击下方按钮或直接拖入本地 EPUB / PDF 文件开始阅读。\n支持目录、主题排版、划线笔记、全文搜索与连续听书。")
+        } actions: {
+            HStack(spacing: 12) {
+                Button {
+                    showImporter = true
+                } label: {
+                    Label("导入 EPUB / PDF", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.echoBlue)
+                .accessibilityIdentifier("importEmptyButton")
+
+                Button("打开技术验证") {
+                    showProbe = true
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("openProbe")
+            }
+        }
+    }
+
+    private func sidebarRow(title: String, icon: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: icon)
+                    .foregroundStyle(active ? Color.echoBlue : .primary)
+                    .fontWeight(active ? .semibold : .regular)
+                Spacer()
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func importURLs(_ urls: [URL]) {
+        var importedCount = 0
+        var existingCount = 0
+        var lastError: String?
+        var lastBook: BookRecord?
+
+        for url in urls {
+            do {
+                let res = try BookStore.importFile(from: url, context: modelContext)
+                lastBook = res.record
+                if res.alreadyExisted { existingCount += 1 } else { importedCount += 1 }
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
+
+        if let lastError, importedCount == 0 && existingCount == 0 {
+            showStatus("导入失败：\(lastError)")
+        } else if importedCount == 1 && existingCount == 0, let single = lastBook {
+            showStatus("已导入《\(single.title)》")
+        } else {
+            var parts: [String] = []
+            if importedCount > 0 { parts.append("新增 \(importedCount) 本") }
+            if existingCount > 0 { parts.append("已存在 \(existingCount) 本") }
+            showStatus(parts.joined(separator: "，"))
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        var handled = false
+        for provider in providers {
+            if provider.canLoadObject(ofClass: URL.self) {
+                handled = true
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in
+                        importURLs([url])
+                    }
+                }
+            }
+        }
+        return handled
+    }
+
+    private func showStatus(_ message: String) {
+        withAnimation { statusBanner = message }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
+            withAnimation {
+                if statusBanner == message { statusBanner = nil }
+            }
+        }
     }
 }
+
+// MARK: - Book Card
+
+private struct BookCardView: View {
+    let book: BookRecord
+
+    private var coverImage: Image? {
+        guard let rel = book.coverRelativePath,
+              let url = BookStore.fileURL(for: rel),
+              let data = try? Data(contentsOf: url) else { return nil }
+        #if os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #endif
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                if let coverImage {
+                    coverImage
+                        .resizable()
+                        .scaledToFill()
+                        .frame(height: 210)
+                        .clipped()
+                } else {
+                    placeholderCover
+                }
+
+                Text(book.format.uppercased())
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(8)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 210)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+
+            Text(book.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2)
+                .frame(height: 36, alignment: .topLeading)
+
+            HStack {
+                Text(book.author.isEmpty ? "本地书籍" : book.author)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(book.progressFraction > 0 ? "\(Int((book.progressFraction * 100).rounded()))%" : "未读")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(book.progressFraction > 0 ? Color.echoBlue : .secondary)
+            }
+
+            ProgressView(value: book.progressFraction)
+                .tint(.echoBlue)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var placeholderCover: some View {
+        let palette: [(Color, Color)] = [
+            (Color(hex: "3984ED"), Color(hex: "1E4E8C")),
+            (Color(hex: "2F7D6D"), Color(hex: "1B4D43")),
+            (Color(hex: "8A5A44"), Color(hex: "4F3224")),
+            (Color(hex: "5B5EA6"), Color(hex: "323466")),
+            (Color(hex: "B56576"), Color(hex: "6D3B47"))
+        ]
+        let idx = abs(book.title.hashValue) % palette.count
+        let colors = palette[idx]
+        return ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [colors.0, colors.1], startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 6) {
+                Spacer()
+                Text(book.title)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(4)
+                if !book.author.isEmpty {
+                    Text(book.author)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+            }
+            .padding(14)
+        }
+    }
+}
+
+// MARK: - M0 Technical Probe (Preserved for Verification & UITests)
+
 struct ProbeView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var speech = SpeechProbe()

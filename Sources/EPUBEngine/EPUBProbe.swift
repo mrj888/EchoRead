@@ -8,6 +8,16 @@ public struct EPUBPublication {
     /// Spine order is unchanged. Titles come from the navigation document when one matches a spine resource.
     public let navigationSource: EPUBNavigationSource
     public let chapters: [Chapter]
+    public let coverResource: String?
+
+    public init(root: URL, title: String, creator: String, navigationSource: EPUBNavigationSource, chapters: [Chapter], coverResource: String? = nil) {
+        self.root = root
+        self.title = title
+        self.creator = creator
+        self.navigationSource = navigationSource
+        self.chapters = chapters
+        self.coverResource = coverResource
+    }
 }
 
 public enum EPUBNavigationSource: String, Equatable, Sendable {
@@ -103,13 +113,55 @@ public enum EPUBProbe {
             }
             return Chapter(id: document.id, title: "第 \(index + 1) 节", resource: document.resource, depth: 0)
         }
+        let coverResource = findCoverResource(package, opfBase: opfBase, root: root)
         return EPUBPublication(
             root: root,
             title: collapse(package.title),
             creator: collapse(package.creator),
             navigationSource: navigation.source,
-            chapters: chapters
+            chapters: chapters,
+            coverResource: coverResource
         )
+    }
+
+    private static func findCoverResource(_ package: PackageParser, opfBase: String, root: URL) -> String? {
+        let candidates: [PackageParser.ManifestItem] = [
+            package.manifestOrder.first(where: { tokens($0.properties).contains("cover-image") }),
+            package.coverMetaID.flatMap { package.manifest[$0] },
+            package.manifestOrder.first(where: {
+                $0.mediaType.lowercased().hasPrefix("image/") &&
+                ($0.href.lowercased().contains("cover") || $0.id.lowercased().contains("cover"))
+            })
+        ].compactMap { $0 }
+        for item in candidates {
+            if let rel = try? joinRelative(item.href, base: opfBase),
+               let file = try? localURL(rel, in: root),
+               FileManager.default.fileExists(atPath: file.path) {
+                return resourcePath(file, root: root)
+            }
+        }
+        return nil
+    }
+
+    /// Extracts readable plain text from an EPUB XHTML/HTML chapter for search indexing and TTS.
+    public static func plainText(fromXHTMLAt url: URL) -> String {
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        var text = raw
+        text = text.replacingOccurrences(of: #"(?is)<(script|style|head)[^>]*>.*?</\1>"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)</(p|div|h[1-6]|li|blockquote|tr|section|article)>"#, with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)<br\s*/?>"#, with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        let entities: [(String, String)] = [
+            ("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"),
+            ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&mdash;", "—"), ("&hellip;", "…")
+        ]
+        for (entity, replacement) in entities {
+            text = text.replacingOccurrences(of: entity, with: replacement)
+        }
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") }
+            .filter { !$0.isEmpty }
+        return lines.joined(separator: "\n")
     }
 
     private struct SpineDocument {
@@ -271,6 +323,7 @@ private final class ContainerParser: NSObject, XMLParserDelegate {
 
 private final class PackageParser: NSObject, XMLParserDelegate {
     struct ManifestItem {
+        var id: String
         var href: String
         var mediaType: String
         var properties: String
@@ -282,6 +335,7 @@ private final class PackageParser: NSObject, XMLParserDelegate {
     var manifestOrder: [ManifestItem] = []
     var spine: [String] = []
     var tocID: String?
+    var coverMetaID: String?
     private var capture: String?
     private var titleDone = false
     private var creatorDone = false
@@ -291,8 +345,10 @@ private final class PackageParser: NSObject, XMLParserDelegate {
         let name = xmlLocalName(elementName)
         if name == "title", !titleDone { capture = "title" }
         else if name == "creator", !creatorDone { capture = "creator" }
-        else if name == "item", let id = attributes["id"] {
-            let item = ManifestItem(href: attributes["href"] ?? "", mediaType: attributes["media-type"] ?? "", properties: attributes["properties"] ?? "")
+        else if name == "meta", attributes["name"] == "cover", let content = attributes["content"] {
+            coverMetaID = content
+        } else if name == "item", let id = attributes["id"] {
+            let item = ManifestItem(id: id, href: attributes["href"] ?? "", mediaType: attributes["media-type"] ?? "", properties: attributes["properties"] ?? "")
             manifest[id] = item
             manifestOrder.append(item)
         } else if name == "spine" {

@@ -1,0 +1,1094 @@
+import AVFoundation
+import EchoReadCore
+import PDFKit
+import SwiftData
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+private enum ReaderPanel: String, Identifiable {
+    case toc
+    case search
+    case annotations
+    case settings
+    var id: String { rawValue }
+}
+
+private struct SearchHit: Identifiable {
+    let id = UUID()
+    let chapterIndex: Int
+    let chapterTitle: String
+    let snippet: String
+}
+
+public struct BookReaderView: View {
+    @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var settings = ReaderSettingsStore.shared
+    @StateObject private var speech = ReaderSpeechController()
+    @StateObject private var webBridge = EPUBWebBridge()
+
+    public let book: BookRecord
+    public let onClose: () -> Void
+
+    @State private var epub: EPUBPublication?
+    @State private var pdf: PDFDocument?
+    @State private var loadError: String?
+    @State private var chapterIndex: Int = 0
+    @State private var pdfPageIndex: Int = 0
+    @State private var scrollRatio: Double = 0
+    @State private var selectedText: String = ""
+    @State private var activePanel: ReaderPanel?
+    @State private var showNoteEditor = false
+    @State private var draftNoteText = ""
+    @State private var draftHighlightColor: HighlightColor = .yellow
+    @State private var editingHighlight: HighlightRecord?
+    @State private var showChrome = true
+    @State private var toastMessage: String?
+
+    @State private var highlights: [HighlightRecord] = []
+    @State private var bookmarks: [BookmarkRecord] = []
+
+    // Search state
+    @State private var searchQuery = ""
+    @State private var searchHits: [SearchHit] = []
+    @State private var isSearching = false
+
+    public init(book: BookRecord, onClose: @escaping () -> Void) {
+        self.book = book
+        self.onClose = onClose
+    }
+
+    private var currentChapterTitle: String {
+        if let epub, epub.chapters.indices.contains(chapterIndex) {
+            return epub.chapters[chapterIndex].title
+        }
+        if let pdf {
+            return "第 \(pdfPageIndex + 1) / \(max(pdf.pageCount, 1)) 页"
+        }
+        return book.title
+    }
+
+    private var chapterHighlights: [HighlightRenderItem] {
+        highlights
+            .filter { $0.chapterIndex == chapterIndex }
+            .map {
+                let color = HighlightColor(rawValue: $0.color) ?? .yellow
+                return HighlightRenderItem(quote: $0.quote, colorRGBA: color.cssRGBA)
+            }
+    }
+
+    private var isCurrentLocationBookmarked: Bool {
+        if book.bookFormat == .pdf {
+            return bookmarks.contains { $0.pdfPage == pdfPageIndex }
+        }
+        return bookmarks.contains { $0.chapterIndex == chapterIndex }
+    }
+
+    private var progressPercent: Int {
+        Int((computeProgressFraction() * 100).rounded())
+    }
+
+    public var body: some View {
+        ZStack {
+            settings.theme.backgroundColor.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                if showChrome {
+                    topToolbar
+                    Divider().opacity(0.25)
+                }
+
+                ZStack(alignment: .bottom) {
+                    readerCanvas
+
+                    VStack(spacing: 10) {
+                        if let toast = toastMessage {
+                            Text(toast)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .shadow(radius: 4)
+                                .transition(.opacity)
+                        }
+
+                        if !selectedText.isEmpty && book.bookFormat == .epub {
+                            selectionActionBar
+                        }
+
+                        if speech.state == .playing || speech.state == .paused {
+                            speechPlayerBar
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                }
+
+                if showChrome {
+                    Divider().opacity(0.25)
+                    bottomBar
+                }
+            }
+        }
+        .preferredColorScheme(settings.theme.isDark ? .dark : .light)
+        .onAppear {
+            loadBook()
+            refreshAnnotations()
+            speech.onChapterFinished = {
+                advanceChapterForSpeech()
+            }
+        }
+        .onDisappear {
+            speech.stop()
+            persistProgress()
+        }
+        .sheet(item: $activePanel) { panel in
+            switch panel {
+            case .toc: tocSheet
+            case .search: searchSheet
+            case .annotations: annotationsSheet
+            case .settings: settingsSheet
+            }
+        }
+        .sheet(isPresented: $showNoteEditor) {
+            noteEditorSheet
+        }
+    }
+
+    // MARK: - Top Toolbar
+
+    private var topToolbar: some View {
+        HStack(spacing: 12) {
+            Button {
+                speech.stop()
+                persistProgress()
+                onClose()
+            } label: {
+                Label("书架", systemImage: "chevron.left")
+                    .font(.subheadline.weight(.medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(settings.theme.textColor)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(book.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(settings.theme.textColor)
+                Text(currentChapterTitle)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.65))
+            }
+
+            Spacer()
+
+            HStack(spacing: 14) {
+                toolbarIconButton("list.bullet", help: "目录") { activePanel = .toc }
+                toolbarIconButton("magnifyingglass", help: "全书搜索") { activePanel = .search }
+                toolbarIconButton("highlighter", help: "划线与笔记") { activePanel = .annotations }
+                toolbarIconButton(
+                    isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
+                    tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
+                    help: "书签"
+                ) { toggleBookmark() }
+                toolbarIconButton(
+                    speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
+                    tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
+                    help: "听书朗读"
+                ) {
+                    speech.togglePlayPause { currentReadableText() }
+                }
+                toolbarIconButton("textformat.size", help: "排版与主题") { activePanel = .settings }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(settings.theme.backgroundColor)
+    }
+
+    private func toolbarIconButton(_ systemName: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(tint ?? settings.theme.textColor)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    // MARK: - Main Reader Canvas
+
+    @ViewBuilder
+    private var readerCanvas: some View {
+        if let loadError {
+            ContentUnavailableView("无法打开书籍", systemImage: "exclamationmark.triangle", description: Text(loadError))
+        } else if let epub, epub.chapters.indices.contains(chapterIndex) {
+            let chapterURL = epub.root.appendingPathComponent(epub.chapters[chapterIndex].resource)
+            EPUBReaderWebView(
+                url: chapterURL,
+                root: epub.root,
+                style: ReaderStyleSnapshot(settings: settings),
+                highlights: chapterHighlights,
+                spokenSentence: speech.currentSentence,
+                initialScrollRatio: scrollRatio,
+                bridge: webBridge,
+                onSelectionChanged: { text in
+                    selectedText = text
+                },
+                onScrollRatioChanged: { ratio in
+                    scrollRatio = ratio
+                    persistProgress()
+                }
+            )
+        } else if let pdf {
+            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex)
+                .onChange(of: pdfPageIndex) { _, _ in
+                    persistProgress()
+                }
+        } else {
+            ProgressView("正在加载书籍…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    // MARK: - Selection Floating Action Bar
+
+    private var selectionActionBar: some View {
+        HStack(spacing: 12) {
+            ForEach(HighlightColor.allCases) { color in
+                Button {
+                    addHighlight(quote: selectedText, note: "", color: color)
+                    selectedText = ""
+                    webBridge.clearSelection()
+                } label: {
+                    Circle()
+                        .fill(color.swiftUIColor)
+                        .frame(width: 20, height: 20)
+                        .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+                .help("\(color.displayName)划线")
+            }
+
+            Divider().frame(height: 18)
+
+            Button {
+                editingHighlight = nil
+                draftNoteText = ""
+                draftHighlightColor = .yellow
+                showNoteEditor = true
+            } label: {
+                Label("写想法", systemImage: "square.and.pencil")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                let snippet = selectedText
+                selectedText = ""
+                webBridge.clearSelection()
+                speech.start(text: currentReadableText(), startingAtSnippet: snippet)
+            } label: {
+                Label("从此处朗读", systemImage: "play.fill")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                copyToClipboard(selectedText)
+                selectedText = ""
+                webBridge.clearSelection()
+                showToast("已复制选中文字")
+            } label: {
+                Label("复制", systemImage: "doc.on.doc")
+                    .font(.caption.weight(.medium))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+    }
+
+    // MARK: - Floating Speech Player Bar
+
+    private var speechPlayerBar: some View {
+        VStack(spacing: 8) {
+            if !speech.currentSentence.isEmpty {
+                Text(speech.currentSentence)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 14) {
+                Button { speech.previousSentence() } label: { Image(systemName: "backward.fill") }
+                    .buttonStyle(.plain)
+
+                Button {
+                    if speech.state == .playing { speech.pause() } else { speech.resume() }
+                } label: {
+                    Image(systemName: speech.state == .playing ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(Color.echoBlue)
+                }
+                .buttonStyle(.plain)
+
+                Button { speech.nextSentence() } label: { Image(systemName: "forward.fill") }
+                    .buttonStyle(.plain)
+
+                Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Menu {
+                    ForEach([Float(0.75), 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                        Button("\(String(format: "%.2gx", rate))") { speech.speedMultiplier = rate }
+                    }
+                } label: {
+                    Text("\(String(format: "%.2gx", speech.speedMultiplier))")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.secondary.opacity(0.15), in: Capsule())
+                }
+
+                Menu {
+                    Button("系统自动（中英切换）") { speech.selectedVoiceIdentifier = "" }
+                    Divider()
+                    ForEach(ReaderSpeechController.availableVoices(), id: \.identifier) { voice in
+                        Button("\(voice.name) (\(voice.language))") {
+                            speech.selectedVoiceIdentifier = voice.identifier
+                        }
+                    }
+                } label: {
+                    Label("音色", systemImage: "waveform")
+                        .font(.caption)
+                }
+
+                Menu {
+                    ForEach(SleepTimerOption.allCases) { opt in
+                        Button(opt.label) { speech.sleepOption = opt }
+                    }
+                } label: {
+                    if let rem = speech.sleepRemainingSeconds {
+                        Text("\(rem / 60):\(String(format: "%02d", rem % 60))")
+                            .font(.caption.monospacedDigit())
+                    } else if speech.sleepOption == .endOfChapter {
+                        Text("本章结束").font(.caption)
+                    } else {
+                        Image(systemName: "moon.zzz")
+                    }
+                }
+
+                Button { speech.stop() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+    }
+
+    // MARK: - Bottom Progress Bar
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            if let epub {
+                Button("上一章") { goToChapter(chapterIndex - 1) }
+                    .disabled(chapterIndex <= 0)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                Button { webBridge.scrollPage(forward: false) } label: { Image(systemName: "arrow.up.circle") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                    .help("上一屏")
+
+                Slider(
+                    value: Binding(
+                        get: { Double(chapterIndex) },
+                        set: { goToChapter(Int($0.rounded())) }
+                    ),
+                    in: 0...Double(max(epub.chapters.count - 1, 1)),
+                    step: 1
+                )
+                .tint(.echoBlue)
+
+                Button { webBridge.scrollPage(forward: true) } label: { Image(systemName: "arrow.down.circle") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                    .help("下一屏")
+
+                Button("下一章") { goToChapter(chapterIndex + 1) }
+                    .disabled(chapterIndex >= epub.chapters.count - 1)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                Text("\(progressPercent)%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                    .frame(width: 40, alignment: .trailing)
+            } else if let pdf {
+                Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
+                    .disabled(pdfPageIndex <= 0)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(pdfPageIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                Slider(
+                    value: Binding(
+                        get: { Double(pdfPageIndex) },
+                        set: { pdfPageIndex = Int($0.rounded()) }
+                    ),
+                    in: 0...Double(max(pdf.pageCount - 1, 1)),
+                    step: 1
+                )
+                .tint(.echoBlue)
+
+                Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
+                    .disabled(pdfPageIndex >= pdf.pageCount - 1)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(pdfPageIndex < pdf.pageCount - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                Text("\(pdfPageIndex + 1)/\(max(pdf.pageCount, 1))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(settings.theme.textColor.opacity(0.7))
+            }
+        }
+        .font(.caption.weight(.medium))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(settings.theme.backgroundColor)
+    }
+
+    // MARK: - Sheets
+
+    private var tocSheet: some View {
+        NavigationStack {
+            List {
+                if let epub {
+                    ForEach(Array(epub.chapters.enumerated()), id: \.offset) { idx, chapter in
+                        Button {
+                            goToChapter(idx)
+                            activePanel = nil
+                        } label: {
+                            HStack {
+                                Text(chapter.title)
+                                    .padding(.leading, CGFloat(min(chapter.depth, 3) * 14))
+                                    .font(idx == chapterIndex ? .body.weight(.semibold) : .body)
+                                    .foregroundStyle(idx == chapterIndex ? Color.echoBlue : .primary)
+                                Spacer()
+                                if idx == chapterIndex {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else if let pdf {
+                    ForEach(0..<pdf.pageCount, id: \.self) { idx in
+                        Button {
+                            pdfPageIndex = idx
+                            activePanel = nil
+                        } label: {
+                            HStack {
+                                Text("第 \(idx + 1) 页")
+                                    .foregroundStyle(idx == pdfPageIndex ? Color.echoBlue : .primary)
+                                Spacer()
+                                if idx == pdfPageIndex {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("目录")
+            .toolbar { Button("关闭") { activePanel = nil } }
+        }
+        .frame(minWidth: 380, minHeight: 480)
+    }
+
+    private var searchSheet: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                HStack {
+                    TextField("搜索本书内容（支持中英文）", text: $searchQuery)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { performFullTextSearch() }
+                    Button("搜索") { performFullTextSearch() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.echoBlue)
+                }
+                .padding(.horizontal)
+                .padding(.top, 8)
+
+                if isSearching {
+                    ProgressView("正在索引与检索…").padding()
+                } else if searchHits.isEmpty && !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                    ContentUnavailableView("未找到匹配内容", systemImage: "magnifyingglass")
+                } else {
+                    List(searchHits) { hit in
+                        Button {
+                            if book.bookFormat == .pdf {
+                                pdfPageIndex = hit.chapterIndex
+                            } else {
+                                goToChapter(hit.chapterIndex)
+                            }
+                            activePanel = nil
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(hit.chapterTitle)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.echoBlue)
+                                Text(hit.snippet)
+                                    .font(.subheadline)
+                                    .lineLimit(3)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("全书搜索")
+            .toolbar { Button("关闭") { activePanel = nil } }
+        }
+        .frame(minWidth: 440, minHeight: 500)
+    }
+
+    private var annotationsSheet: some View {
+        NavigationStack {
+            List {
+                Section("划线与想法（\(highlights.count)）") {
+                    if highlights.isEmpty {
+                        Text("在正文中选中文字即可划线或写想法。").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(highlights) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Circle()
+                                        .fill((HighlightColor(rawValue: item.color) ?? .yellow).swiftUIColor)
+                                        .frame(width: 10, height: 10)
+                                    Text(item.chapterTitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Button("编辑") {
+                                        editingHighlight = item
+                                        draftNoteText = item.note
+                                        draftHighlightColor = HighlightColor(rawValue: item.color) ?? .yellow
+                                        activePanel = nil
+                                        showNoteEditor = true
+                                    }
+                                    .font(.caption)
+                                    Button("删除", role: .destructive) {
+                                        modelContext.delete(item)
+                                        try? modelContext.save()
+                                        refreshAnnotations()
+                                    }
+                                    .font(.caption)
+                                }
+                                Text(item.quote)
+                                    .font(.subheadline)
+                                    .onTapGesture {
+                                        goToChapter(item.chapterIndex)
+                                        activePanel = nil
+                                    }
+                                if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Text("想法：\(item.note)")
+                                        .font(.caption)
+                                        .padding(8)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+
+                Section("书签（\(bookmarks.count)）") {
+                    if bookmarks.isEmpty {
+                        Text("点击顶部书签图标可收藏当前位置。").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(bookmarks) { bm in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(bm.chapterTitle).font(.subheadline.weight(.medium))
+                                    if !bm.excerpt.isEmpty {
+                                        Text(bm.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                                Spacer()
+                                Button("跳转") {
+                                    if book.bookFormat == .pdf {
+                                        pdfPageIndex = bm.pdfPage
+                                    } else {
+                                        goToChapter(bm.chapterIndex, scroll: bm.scrollOffset)
+                                    }
+                                    activePanel = nil
+                                }
+                                .font(.caption)
+                                Button(role: .destructive) {
+                                    modelContext.delete(bm)
+                                    try? modelContext.save()
+                                    refreshAnnotations()
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.red)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("笔记与书签")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("导出 Markdown") {
+                        let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                        copyToClipboard(md)
+                        activePanel = nil
+                        showToast("已将全书笔记 Markdown 复制到剪贴板")
+                    }
+                    .disabled(highlights.isEmpty && bookmarks.isEmpty)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("关闭") { activePanel = nil }
+                }
+            }
+        }
+        .frame(minWidth: 460, minHeight: 520)
+    }
+
+    private var settingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("阅读主题") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
+                        ForEach(ReaderTheme.allCases) { theme in
+                            Button {
+                                settings.theme = theme
+                            } label: {
+                                VStack(spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(theme.backgroundColor)
+                                        .frame(height: 40)
+                                        .overlay(
+                                            Text("阅")
+                                                .font(.headline)
+                                                .foregroundStyle(theme.textColor)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .stroke(settings.theme == theme ? Color.echoBlue : .secondary.opacity(0.3), lineWidth: settings.theme == theme ? 2.5 : 1)
+                                        )
+                                    Text(theme.displayName).font(.caption)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("字号与行距") {
+                    HStack {
+                        Text("字号 \(Int(settings.fontSize)) pt")
+                        Spacer()
+                        Button("A-") { settings.fontSize = max(12, settings.fontSize - 1) }
+                            .buttonStyle(.bordered)
+                        Button("A+") { settings.fontSize = min(36, settings.fontSize + 1) }
+                            .buttonStyle(.bordered)
+                    }
+                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(.echoBlue)
+
+                    HStack {
+                        Text("行距 \(String(format: "%.2f", settings.lineHeight))")
+                        Slider(value: $settings.lineHeight, in: 1.35...2.3, step: 0.05).tint(.echoBlue)
+                    }
+
+                    HStack {
+                        Text("页边距 \(Int(settings.horizontalPadding))")
+                        Slider(value: $settings.horizontalPadding, in: 16...110, step: 4).tint(.echoBlue)
+                    }
+                }
+
+                Section("字体") {
+                    Picker("正文字体", selection: $settings.fontFamily) {
+                        ForEach(ReaderFontFamily.allCases) { font in
+                            Text(font.displayName).tag(font)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("排版与主题")
+            .toolbar { Button("完成") { activePanel = nil } }
+        }
+        .frame(minWidth: 420, minHeight: 460)
+    }
+
+    private var noteEditorSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(editingHighlight?.quote ?? selectedText)
+                    .font(.subheadline)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(draftHighlightColor.swiftUIColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+
+                HStack(spacing: 12) {
+                    Text("划线颜色").font(.caption).foregroundStyle(.secondary)
+                    ForEach(HighlightColor.allCases) { color in
+                        Button {
+                            draftHighlightColor = color
+                        } label: {
+                            Circle()
+                                .fill(color.swiftUIColor)
+                                .frame(width: 24, height: 24)
+                                .overlay(
+                                    Circle().stroke(draftHighlightColor == color ? Color.primary : .clear, lineWidth: 2)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text("写下想法").font(.caption).foregroundStyle(.secondary)
+                TextEditor(text: $draftNoteText)
+                    .frame(minHeight: 120)
+                    .padding(6)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.3)))
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle(editingHighlight == nil ? "添加划线与想法" : "编辑想法")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showNoteEditor = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        if let existing = editingHighlight {
+                            existing.note = draftNoteText
+                            existing.color = draftHighlightColor.rawValue
+                            try? modelContext.save()
+                            refreshAnnotations()
+                        } else {
+                            addHighlight(quote: selectedText, note: draftNoteText, color: draftHighlightColor)
+                            selectedText = ""
+                            webBridge.clearSelection()
+                        }
+                        showNoteEditor = false
+                    }
+                }
+            }
+        }
+        .frame(minWidth: 420, minHeight: 340)
+    }
+
+    // MARK: - Actions & Persistence
+
+    private func loadBook() {
+        book.lastOpenedAt = Date()
+        do {
+            if book.bookFormat == .epub {
+                let pub = try BookStore.openEPUB(for: book)
+                epub = pub
+                chapterIndex = min(max(book.currentChapterIndex, 0), max(pub.chapters.count - 1, 0))
+                scrollRatio = min(max(book.currentScrollOffset, 0), 1)
+                book.totalChapters = pub.chapters.count
+            } else {
+                let doc = try BookStore.openPDF(for: book)
+                pdf = doc
+                pdfPageIndex = min(max(book.currentPDFPage, 0), max(doc.pageCount - 1, 0))
+                book.totalChapters = doc.pageCount
+            }
+            try? modelContext.save()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func goToChapter(_ index: Int, scroll: Double = 0) {
+        guard let epub, epub.chapters.indices.contains(index) else { return }
+        let wasPlaying = speech.state == .playing
+        if wasPlaying { speech.stop(resetSleepTimer: false) }
+        chapterIndex = index
+        scrollRatio = scroll
+        selectedText = ""
+        persistProgress()
+        if wasPlaying {
+            speech.start(text: currentReadableText())
+        }
+    }
+
+    private func advanceChapterForSpeech() {
+        if let epub, chapterIndex + 1 < epub.chapters.count {
+            chapterIndex += 1
+            scrollRatio = 0
+            persistProgress()
+            speech.start(text: currentReadableText())
+        } else if let pdf, pdfPageIndex + 1 < pdf.pageCount {
+            pdfPageIndex += 1
+            persistProgress()
+            speech.start(text: currentReadableText())
+        }
+    }
+
+    private func currentReadableText() -> String {
+        if let epub, epub.chapters.indices.contains(chapterIndex) {
+            let url = epub.root.appendingPathComponent(epub.chapters[chapterIndex].resource)
+            return EPUBProbe.plainText(fromXHTMLAt: url)
+        }
+        if let pdf, let page = pdf.page(at: pdfPageIndex) {
+            return page.string ?? ""
+        }
+        return ""
+    }
+
+    private func computeProgressFraction() -> Double {
+        if let epub, !epub.chapters.isEmpty {
+            let total = Double(epub.chapters.count)
+            return min(max((Double(chapterIndex) + scrollRatio) / total, 0), 1)
+        }
+        if let pdf, pdf.pageCount > 0 {
+            return min(max(Double(pdfPageIndex + 1) / Double(pdf.pageCount), 0), 1)
+        }
+        return book.progressFraction
+    }
+
+    private func persistProgress() {
+        book.lastOpenedAt = Date()
+        book.currentChapterIndex = chapterIndex
+        book.currentScrollOffset = scrollRatio
+        book.currentPDFPage = pdfPageIndex
+        book.progressFraction = computeProgressFraction()
+        try? modelContext.save()
+    }
+
+    private func refreshAnnotations() {
+        let bookID = book.id
+        let hDesc = FetchDescriptor<HighlightRecord>(
+            predicate: #Predicate { $0.bookID == bookID },
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        highlights = (try? modelContext.fetch(hDesc)) ?? []
+
+        let bDesc = FetchDescriptor<BookmarkRecord>(
+            predicate: #Predicate { $0.bookID == bookID },
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        bookmarks = (try? modelContext.fetch(bDesc)) ?? []
+    }
+
+    private func addHighlight(quote: String, note: String, color: HighlightColor) {
+        let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let record = HighlightRecord(
+            bookID: book.id,
+            chapterIndex: chapterIndex,
+            chapterTitle: currentChapterTitle,
+            quote: trimmed,
+            note: note,
+            color: color.rawValue
+        )
+        modelContext.insert(record)
+        try? modelContext.save()
+        refreshAnnotations()
+        showToast(note.isEmpty ? "已添加划线" : "已保存划线与想法")
+    }
+
+    private func toggleBookmark() {
+        if book.bookFormat == .pdf {
+            if let existing = bookmarks.first(where: { $0.pdfPage == pdfPageIndex }) {
+                modelContext.delete(existing)
+                try? modelContext.save()
+                refreshAnnotations()
+                showToast("已取消书签")
+                return
+            }
+            let excerpt = String((pdf?.page(at: pdfPageIndex)?.string ?? "").prefix(60))
+            let bm = BookmarkRecord(
+                bookID: book.id,
+                chapterIndex: 0,
+                chapterTitle: currentChapterTitle,
+                excerpt: excerpt,
+                scrollOffset: 0,
+                pdfPage: pdfPageIndex
+            )
+            modelContext.insert(bm)
+        } else {
+            if let existing = bookmarks.first(where: { $0.chapterIndex == chapterIndex }) {
+                modelContext.delete(existing)
+                try? modelContext.save()
+                refreshAnnotations()
+                showToast("已取消书签")
+                return
+            }
+            let excerpt = String(currentReadableText().prefix(60))
+            let bm = BookmarkRecord(
+                bookID: book.id,
+                chapterIndex: chapterIndex,
+                chapterTitle: currentChapterTitle,
+                excerpt: excerpt,
+                scrollOffset: scrollRatio,
+                pdfPage: 0
+            )
+            modelContext.insert(bm)
+        }
+        try? modelContext.save()
+        refreshAnnotations()
+        showToast("已添加书签")
+    }
+
+    private func performFullTextSearch() {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { searchHits = []; return }
+        isSearching = true
+        var results: [SearchHit] = []
+        if let epub {
+            for (idx, chapter) in epub.chapters.enumerated() {
+                let url = epub.root.appendingPathComponent(chapter.resource)
+                let text = EPUBProbe.plainText(fromXHTMLAt: url)
+                guard !text.isEmpty else { continue }
+                let paragraphs = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
+                if let index = try? SearchIndex() {
+                    for p in paragraphs { try? index.insert(p) }
+                    if let matched = try? index.search(q) {
+                        for snippet in matched.prefix(3) {
+                            results.append(SearchHit(chapterIndex: idx, chapterTitle: chapter.title, snippet: snippet))
+                        }
+                    }
+                }
+            }
+        } else if let pdf {
+            for idx in 0..<pdf.pageCount {
+                let text = pdf.page(at: idx)?.string ?? ""
+                guard !text.isEmpty else { continue }
+                if let index = try? SearchIndex() {
+                    try? index.insert(text)
+                    if let matched = try? index.search(q), let first = matched.first {
+                        results.append(SearchHit(chapterIndex: idx, chapterTitle: "第 \(idx + 1) 页", snippet: String(first.prefix(120))))
+                    }
+                }
+            }
+        }
+        searchHits = results
+        isSearching = false
+    }
+
+    private func copyToClipboard(_ string: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(string, forType: .string)
+        #else
+        UIPasteboard.general.string = string
+        #endif
+    }
+
+    private func showToast(_ message: String) {
+        withAnimation { toastMessage = message }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            withAnimation {
+                if toastMessage == message { toastMessage = nil }
+            }
+        }
+    }
+}
+
+// MARK: - Interactive PDF View
+
+#if os(macOS)
+private struct InteractivePDFView: NSViewRepresentable {
+    let document: PDFDocument
+    @Binding var pageIndex: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
+
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.document = document
+        if let page = document.page(at: pageIndex) { view.go(to: page) }
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
+        return view
+    }
+
+    func updateNSView(_ view: PDFView, context: Context) {
+        if view.document !== document { view.document = document }
+        if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
+            view.go(to: target)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var pageIndex: Binding<Int>
+        init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
+        @objc func pageChanged(_ note: Notification) {
+            guard let view = note.object as? PDFView, let doc = view.document, let page = view.currentPage else { return }
+            let idx = doc.index(for: page)
+            DispatchQueue.main.async {
+                if self.pageIndex.wrappedValue != idx { self.pageIndex.wrappedValue = idx }
+            }
+        }
+    }
+}
+#else
+private struct InteractivePDFView: UIViewRepresentable {
+    let document: PDFDocument
+    @Binding var pageIndex: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.document = document
+        if let page = document.page(at: pageIndex) { view.go(to: page) }
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {
+        if view.document !== document { view.document = document }
+        if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
+            view.go(to: target)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var pageIndex: Binding<Int>
+        init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
+        @objc func pageChanged(_ note: Notification) {
+            guard let view = note.object as? PDFView, let doc = view.document, let page = view.currentPage else { return }
+            let idx = doc.index(for: page)
+            DispatchQueue.main.async {
+                if self.pageIndex.wrappedValue != idx { self.pageIndex.wrappedValue = idx }
+            }
+        }
+    }
+}
+#endif

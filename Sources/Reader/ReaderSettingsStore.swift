@@ -1,0 +1,159 @@
+import SwiftUI
+
+public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
+    case warm
+    case white
+    case green
+    case slate
+    case dark
+    case black
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .warm: return "暖白"
+        case .white: return "纯白"
+        case .green: return "护眼"
+        case .slate: return "静蓝"
+        case .dark: return "深灰"
+        case .black: return "纯黑"
+        }
+    }
+
+    public var backgroundHex: String {
+        switch self {
+        case .warm: return "#F6F1E7"
+        case .white: return "#FFFFFF"
+        case .green: return "#D6E8D5"
+        case .slate: return "#E8F0F8"
+        case .dark: return "#242528"
+        case .black: return "#0E0E10"
+        }
+    }
+
+    public var textHex: String {
+        switch self {
+        case .warm: return "#2C2620"
+        case .white: return "#1E1F22"
+        case .green: return "#1E3022"
+        case .slate: return "#1D2A38"
+        case .dark: return "#D9DCE1"
+        case .black: return "#B8BCC4"
+        }
+    }
+
+    public var backgroundColor: Color { Color(hex: backgroundHex) }
+    public var textColor: Color { Color(hex: textHex) }
+    public var isDark: Bool { self == .dark || self == .black }
+}
+
+public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case songti
+    case pingfang
+    case georgia
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "系统默认"
+        case .songti: return "宋体"
+        case .pingfang: return "苹方"
+        case .georgia: return "Georgia"
+        }
+    }
+
+    public var cssFamily: String {
+        switch self {
+        case .system: return "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif"
+        case .songti: return "'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif"
+        case .pingfang: return "'PingFang SC', 'Hiragino Sans GB', -apple-system, sans-serif"
+        case .georgia: return "Georgia, 'Songti SC', 'Times New Roman', serif"
+        }
+    }
+}
+
+public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
+    case yellow
+    case blue
+    case green
+    case pink
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .yellow: return "明黄"
+        case .blue: return "阅读蓝"
+        case .green: return "青绿"
+        case .pink: return "浅粉"
+        }
+    }
+
+    public var swiftUIColor: Color {
+        switch self {
+        case .yellow: return Color(red: 0.96, green: 0.78, blue: 0.25)
+        case .blue: return Color(red: 57/255, green: 132/255, blue: 237/255)
+        case .green: return Color(red: 0.32, green: 0.74, blue: 0.48)
+        case .pink: return Color(red: 0.93, green: 0.48, blue: 0.58)
+        }
+    }
+
+    public var cssRGBA: String {
+        switch self {
+        case .yellow: return "rgba(245, 200, 66, 0.38)"
+        case .blue: return "rgba(57, 132, 237, 0.28)"
+        case .green: return "rgba(82, 189, 122, 0.32)"
+        case .pink: return "rgba(238, 122, 148, 0.32)"
+        }
+    }
+}
+
+@MainActor
+public final class ReaderSettingsStore: ObservableObject {
+    public static let shared = ReaderSettingsStore()
+
+    @Published public var theme: ReaderTheme {
+        didSet { UserDefaults.standard.set(theme.rawValue, forKey: "echoread.theme") }
+    }
+    @Published public var fontSize: Double {
+        didSet { UserDefaults.standard.set(fontSize, forKey: "echoread.fontSize") }
+    }
+    @Published public var lineHeight: Double {
+        didSet { UserDefaults.standard.set(lineHeight, forKey: "echoread.lineHeight") }
+    }
+    @Published public var fontFamily: ReaderFontFamily {
+        didSet { UserDefaults.standard.set(fontFamily.rawValue, forKey: "echoread.fontFamily") }
+    }
+    @Published public var horizontalPadding: Double {
+        didSet { UserDefaults.standard.set(horizontalPadding, forKey: "echoread.padding") }
+    }
+
+    private init() {
+        let d = UserDefaults.standard
+        self.theme = ReaderTheme(rawValue: d.string(forKey: "echoread.theme") ?? "") ?? .warm
+        let size = d.double(forKey: "echoread.fontSize")
+        self.fontSize = size >= 12 && size <= 36 ? size : 19
+        let lh = d.double(forKey: "echoread.lineHeight")
+        self.lineHeight = lh >= 1.3 && lh <= 2.4 ? lh : 1.75
+        self.fontFamily = ReaderFontFamily(rawValue: d.string(forKey: "echoread.fontFamily") ?? "") ?? .songti
+        let pad = d.double(forKey: "echoread.padding")
+        self.horizontalPadding = pad >= 16 && pad <= 120 ? pad : 48
+    }
+}
+
+public extension Color {
+    static let echoBlue = Color(red: 57/255, green: 132/255, blue: 237/255)
+
+    init(hex: String) {
+        let clean = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: clean).scanHexInt64(&int)
+        let r = Double((int >> 16) & 0xFF) / 255
+        let g = Double((int >> 8) & 0xFF) / 255
+        let b = Double(int & 0xFF) / 255
+        self.init(red: r, green: g, blue: b)
+    }
+}
