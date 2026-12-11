@@ -76,6 +76,10 @@ public final class EPUBWebBridge: ObservableObject {
         eval("window.getSelection && window.getSelection().removeAllRanges();")
     }
 
+    public func scrollToSpokenSentence() {
+        eval("window.__echoJumpToSpoken && window.__echoJumpToSpoken();")
+    }
+
     fileprivate func applyAll() {
         if let style = currentStyle { applyStyle(style) }
         applyHighlights(currentHighlights)
@@ -600,6 +604,20 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       mark = highlightQuote(sentence.slice(0, 12), 'echo-tts', null);
     }
     // Intentionally do NOT auto-scroll or force-flip pages while reading aloud
+  };
+
+  window.__echoJumpToSpoken = function() {
+    var mark = document.querySelector('mark.echo-tts');
+    if (!mark) return;
+    if (currentCfg.paginated) {
+      recalcPages();
+      var rect = mark.getBoundingClientRect();
+      var absLeft = rect.left + window.scrollX;
+      var targetPage = Math.min(Math.max(Math.floor(absLeft / pageWidth()), 0), Math.max(totalPageCount - 1, 0));
+      goToPage(targetPage, true);
+    } else {
+      mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   };
 
   window.__echoScrollPage = function(dir) {

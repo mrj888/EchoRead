@@ -56,6 +56,7 @@ public struct BookReaderView: View {
     @State private var estimatedChapterMinutes: Int = 1
     @State private var currentPageInChapter: Int = 1
     @State private var totalPagesInChapter: Int = 1
+    @State private var spokenChapterIndex: Int = 0
 
     @State private var highlights: [HighlightRecord] = []
     @State private var bookmarks: [BookmarkRecord] = []
@@ -155,7 +156,7 @@ public struct BookReaderView: View {
                 advanceChapterForSpeech()
             }
             speech.onSentenceChanged = { idx in
-                book.lastSpokenChapterIndex = chapterIndex
+                book.lastSpokenChapterIndex = spokenChapterIndex
                 book.lastSpokenSentenceIndex = idx
                 try? modelContext.save()
             }
@@ -295,6 +296,8 @@ public struct BookReaderView: View {
                     case .readFromHere(let snippet):
                         selectedText = ""
                         webBridge.clearSelection()
+                        spokenChapterIndex = chapterIndex
+                        speech.nowPlayingChapterTitle = currentChapterTitle
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     case .highlight(let quote, let color):
                         addHighlight(quote: quote, note: "", color: color)
@@ -376,6 +379,8 @@ public struct BookReaderView: View {
                 let snippet = selectedText
                 selectedText = ""
                 webBridge.clearSelection()
+                spokenChapterIndex = chapterIndex
+                speech.nowPlayingChapterTitle = currentChapterTitle
                 speech.start(text: currentReadableText(), startingAtSnippet: snippet)
             } label: {
                 Label("从这里朗读", systemImage: "play.fill")
@@ -418,16 +423,24 @@ public struct BookReaderView: View {
                         .tint(.echoBlue)
                 }
             } else if !speech.currentSentence.isEmpty {
-                HStack(spacing: 6) {
-                    if speech.state == .preparing {
-                        ProgressView().controlSize(.mini)
+                Button {
+                    jumpToSpokenLocation()
+                } label: {
+                    HStack(spacing: 6) {
+                        if speech.state == .preparing {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(speech.currentSentence)
+                            .font(.caption)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .foregroundStyle(.secondary)
                     }
-                    Text(speech.currentSentence)
-                        .font(.caption)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("点击回到正在朗读的位置")
             }
 
             HStack(spacing: 14) {
@@ -466,6 +479,19 @@ public struct BookReaderView: View {
                 Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+
+                Button {
+                    jumpToSpokenLocation()
+                } label: {
+                    Label("回到朗读处", systemImage: "location.fill")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.echoBlue.opacity(0.14), in: Capsule())
+                        .foregroundStyle(Color.echoBlue)
+                }
+                .buttonStyle(.plain)
+                .help("定位到当前朗读所在页")
 
                 Spacer()
 
@@ -1061,9 +1087,29 @@ public struct BookReaderView: View {
         case .paused:
             speech.resume()
         default:
+            spokenChapterIndex = chapterIndex
             let resumeIdx = (book.lastSpokenChapterIndex == chapterIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
             speech.start(text: currentReadableText(), startingAtIndex: resumeIdx)
         }
+    }
+
+    private func jumpToSpokenLocation() {
+        if book.bookFormat == .pdf {
+            if pdfPageIndex != spokenChapterIndex {
+                pdfPageIndex = spokenChapterIndex
+            }
+            showToast("已回到朗读位置")
+            return
+        }
+        if chapterIndex != spokenChapterIndex {
+            goToChapter(spokenChapterIndex, scroll: 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                webBridge.scrollToSpokenSentence()
+            }
+        } else {
+            webBridge.scrollToSpokenSentence()
+        }
+        showToast("已回到朗读处")
     }
 
     private func recomputeChapterEstimate() {
@@ -1106,15 +1152,15 @@ public struct BookReaderView: View {
     }
 
     private func advanceChapterForSpeech() {
-        if let epub, chapterIndex + 1 < epub.chapters.count {
-            chapterIndex += 1
-            scrollRatio = 0
-            persistProgress()
-            speech.start(text: currentReadableText())
-        } else if let pdf, pdfPageIndex + 1 < pdf.pageCount {
-            pdfPageIndex += 1
-            persistProgress()
-            speech.start(text: currentReadableText())
+        if let epub, spokenChapterIndex + 1 < epub.chapters.count {
+            spokenChapterIndex += 1
+            let nextURL = epub.root.appendingPathComponent(epub.chapters[spokenChapterIndex].resource)
+            speech.nowPlayingChapterTitle = epub.chapters[spokenChapterIndex].title
+            speech.start(text: EPUBProbe.plainText(fromXHTMLAt: nextURL))
+        } else if let pdf, spokenChapterIndex + 1 < pdf.pageCount {
+            spokenChapterIndex += 1
+            speech.nowPlayingChapterTitle = "第 \(spokenChapterIndex + 1) 页"
+            speech.start(text: pdf.page(at: spokenChapterIndex)?.string ?? "")
         }
     }
 
