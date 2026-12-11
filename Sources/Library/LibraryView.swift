@@ -46,8 +46,8 @@ public struct LibraryView: View {
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
 
     private static var supportedImportTypes: [UTType] {
-        var types: [UTType] = [.pdf, .plainText, .html, .rtf]
-        for ext in ["epub", "md", "markdown", "docx"] {
+        var types: [UTType] = [.pdf, .plainText, .html, .rtf, .webArchive]
+        for ext in ["epub", "mobi", "prc", "azw", "azw3", "fb2", "cbz", "md", "markdown", "doc", "docx", "odt"] {
             if let t = UTType(filenameExtension: ext) { types.append(t) }
         }
         return types
@@ -424,7 +424,7 @@ public struct LibraryView: View {
         ContentUnavailableView {
             Label("书架空空，阅读待续", systemImage: "books.vertical")
         } description: {
-            Text("点击下方按钮或直接拖入本地电子书开始阅读。\n支持 EPUB、PDF、TXT、Markdown(.md)、HTML、RTF、DOCX。")
+            Text("点击下方按钮或直接拖入本地电子书开始阅读。\n支持 EPUB、PDF、MOBI/AZW3、FB2、CBZ、TXT、Markdown、HTML、RTF、DOC/DOCX、ODT。")
         } actions: {
             Button {
                 showImporter = true

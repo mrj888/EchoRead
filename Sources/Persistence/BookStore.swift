@@ -110,7 +110,7 @@ public enum BookImportError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .unsupportedFormat: return "支持导入 EPUB、PDF、TXT、Markdown(.md)、HTML、RTF、DOCX 格式。"
+        case .unsupportedFormat: return "支持导入 EPUB、PDF、MOBI/AZW/AZW3/PRC、FB2、CBZ、TXT、Markdown、HTML、WebArchive、RTF、DOC/DOCX、ODT 格式。"
         case .lockedPDF: return "该 PDF 已加密锁定，无法打开。"
         case .unreadableFile: return "无法读取所选文件。"
         }
@@ -146,8 +146,12 @@ public enum BookStore {
         defer { if scoped { sourceURL.stopAccessingSecurityScopedResource() } }
 
         let ext = sourceURL.pathExtension.lowercased()
-        let textConvertibleExts: Set<String> = ["txt", "md", "markdown", "html", "htm", "rtf", "docx"]
-        guard ext == "epub" || ext == "pdf" || textConvertibleExts.contains(ext) else {
+        let convertibleExts: Set<String> = [
+            "txt", "md", "markdown", "html", "htm", "webarchive",
+            "rtf", "doc", "docx", "odt",
+            "fb2", "mobi", "prc", "azw", "azw3", "cbz"
+        ]
+        guard ext == "epub" || ext == "pdf" || convertibleExts.contains(ext) else {
             throw BookImportError.unsupportedFormat
         }
 
@@ -166,9 +170,13 @@ public enum BookStore {
         let fallbackTitle = sourceURL.deletingPathExtension().lastPathComponent
         let storedExt: String
         let storedData: Data
-        if textConvertibleExts.contains(ext) {
+        if convertibleExts.contains(ext) {
             storedExt = "epub"
-            storedData = try convertDocumentToEPUB(data: rawData, ext: ext, title: fallbackTitle)
+            if ext == "cbz" {
+                storedData = try convertCBZToEPUB(sourceURL: sourceURL, title: fallbackTitle)
+            } else {
+                storedData = try convertDocumentToEPUB(data: rawData, ext: ext, title: fallbackTitle)
+            }
         } else {
             storedExt = ext
             storedData = rawData
@@ -512,6 +520,17 @@ public enum BookStore {
     }
 
     private static func convertDocumentToEPUB(data: Data, ext: String, title: String) throws -> Data {
+        if ext == "fb2" {
+            let parsed = try FB2Parser.parse(data: data, fallbackTitle: title)
+            return try buildEPUBData(title: parsed.title, author: parsed.author, chapters: parsed.chapters)
+        }
+        if ["mobi", "prc", "azw", "azw3"].contains(ext) {
+            let (parsedTitle, rawHTML) = try MOBIParser.extractHTMLAndTitle(from: data, fallbackTitle: title)
+            let plain = stripHTMLToParagraphs(rawHTML)
+            let chapters = splitIntoChapters(text: plain, isMarkdown: false, defaultTitle: parsedTitle)
+            return try buildEPUBData(title: parsedTitle, author: "", chapters: chapters)
+        }
+
         let plainText: String
         switch ext {
         case "html", "htm":
@@ -533,12 +552,129 @@ public enum BookStore {
             #else
             throw BookImportError.unsupportedFormat
             #endif
+        case "doc":
+            #if os(macOS)
+            if let attr = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.docFormat], documentAttributes: nil) {
+                plainText = attr.string
+            } else {
+                throw BookImportError.unreadableFile
+            }
+            #else
+            throw BookImportError.unsupportedFormat
+            #endif
+        case "odt":
+            #if os(macOS)
+            if let attr = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.openDocument], documentAttributes: nil) {
+                plainText = attr.string
+            } else {
+                throw BookImportError.unreadableFile
+            }
+            #else
+            throw BookImportError.unsupportedFormat
+            #endif
+        case "webarchive":
+            #if os(macOS)
+            if let attr = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.webArchive], documentAttributes: nil) {
+                plainText = attr.string
+            } else {
+                throw BookImportError.unreadableFile
+            }
+            #else
+            throw BookImportError.unsupportedFormat
+            #endif
         default:
             plainText = decodeTextData(data)
         }
 
         let chapters = splitIntoChapters(text: plainText, isMarkdown: ext == "md" || ext == "markdown", defaultTitle: title)
-        return try buildEPUBData(title: title, chapters: chapters)
+        return try buildEPUBData(title: title, author: "", chapters: chapters)
+    }
+
+    private static func convertCBZToEPUB(sourceURL: URL, title: String) throws -> Data {
+        let extractDir = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadCBZ-\(UUID().uuidString)", isDirectory: true)
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadCBZEPUB-\(UUID().uuidString)", isDirectory: true)
+        let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadCBZEPUB-\(UUID().uuidString).epub")
+        let metaInf = staging.appendingPathComponent("META-INF", isDirectory: true)
+        let oebps = staging.appendingPathComponent("OEBPS", isDirectory: true)
+        let imgDir = oebps.appendingPathComponent("images", isDirectory: true)
+        try FileManager.default.createDirectory(at: metaInf, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: imgDir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: extractDir)
+            try? FileManager.default.removeItem(at: staging)
+            try? FileManager.default.removeItem(at: zipURL)
+        }
+
+        let images = try CBZExtractor.extractImages(from: sourceURL, into: extractDir)
+        try "application/epub+zip".write(to: staging.appendingPathComponent("mimetype"), atomically: true, encoding: .utf8)
+
+        let containerXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """
+        try containerXML.write(to: metaInf.appendingPathComponent("container.xml"), atomically: true, encoding: .utf8)
+
+        var manifestItems = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n"
+        var spineItems = ""
+        var navLinks = ""
+
+        for (index, imgURL) in images.enumerated() {
+            let ext = imgURL.pathExtension.lowercased()
+            let imgName = "page-\(index + 1).\(ext)"
+            try FileManager.default.copyItem(at: imgURL, to: imgDir.appendingPathComponent(imgName))
+            let mime: String
+            switch ext {
+            case "png": mime = "image/png"
+            case "webp": mime = "image/webp"
+            case "gif": mime = "image/gif"
+            default: mime = "image/jpeg"
+            }
+            let coverProp = index == 0 ? " properties=\"cover-image\"" : ""
+            manifestItems += "    <item id=\"img\(index + 1)\" href=\"images/\(imgName)\" media-type=\"\(mime)\"\(coverProp)/>\n"
+
+            let pageFile = "page-\(index + 1).xhtml"
+            let xhtml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN">
+            <head><title>第 \(index + 1) 页</title></head>
+            <body><p><img src="images/\(imgName)" alt="第 \(index + 1) 页"/></p></body>
+            </html>
+            """
+            try xhtml.write(to: oebps.appendingPathComponent(pageFile), atomically: true, encoding: .utf8)
+            manifestItems += "    <item id=\"p\(index + 1)\" href=\"\(pageFile)\" media-type=\"application/xhtml+xml\"/>\n"
+            spineItems += "    <itemref idref=\"p\(index + 1)\"/>\n"
+            navLinks += "      <li><a href=\"\(pageFile)\">第 \(index + 1) 页</a></li>\n"
+        }
+
+        let navXHTML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
+        <head><title>目录</title></head>
+        <body><nav epub:type="toc"><ol>\n\(navLinks)    </ol></nav></body>
+        </html>
+        """
+        try navXHTML.write(to: oebps.appendingPathComponent("nav.xhtml"), atomically: true, encoding: .utf8)
+
+        let opf = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:identifier id="uid">echoread-cbz-\(UUID().uuidString)</dc:identifier>
+            <dc:title>\(escapeXML(title))</dc:title>
+            <dc:language>zh-CN</dc:language>
+          </metadata>
+          <manifest>\n\(manifestItems)  </manifest>
+          <spine>\n\(spineItems)  </spine>
+        </package>
+        """
+        try opf.write(to: oebps.appendingPathComponent("content.opf"), atomically: true, encoding: .utf8)
+
+        try BackupArchiver.zipDirectory(at: staging, to: zipURL)
+        return try Data(contentsOf: zipURL)
     }
 
     private static func decodeTextData(_ data: Data) -> String {
@@ -612,7 +748,7 @@ public enum BookStore {
         return chapters
     }
 
-    private static func buildEPUBData(title: String, chapters: [(title: String, paragraphs: [String])]) throws -> Data {
+    private static func buildEPUBData(title: String, author: String = "", chapters: [(title: String, paragraphs: [String])]) throws -> Data {
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadGenEPUB-\(UUID().uuidString)", isDirectory: true)
         let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent("EchoReadGenEPUB-\(UUID().uuidString).epub")
         let metaInf = staging.appendingPathComponent("META-INF", isDirectory: true)
