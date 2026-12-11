@@ -18,12 +18,12 @@ final class EchoReadUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["probeTitle"].waitForExistence(timeout: 5))
         capture(app, name: "Technical probe")
         app.buttons["sampleEPUB"].tap()
-        let paragraph = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "建筑是人类感知世界的媒介")).firstMatch
+        let paragraph = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "建筑是人类感知世界的媒介", "建筑是人类感知世界的媒介")).firstMatch
         XCTAssertTrue(paragraph.waitForExistence(timeout: 20), app.debugDescription)
         capture(app, name: "Rendered EPUB")
         app.buttons["samplePDF"].tap()
         let status = app.staticTexts["documentStatus"]
-        let extracted = NSPredicate(format: "label CONTAINS %@", "PDF：1 页")
+        let extracted = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "PDF：1 页", "PDF：1 页")
         expectation(for: extracted, evaluatedWith: status)
         waitForExpectations(timeout: 10)
         let text = app.textViews["speechText"]

@@ -31,6 +31,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_APP_SANDBOX: YES
         ENABLE_USER_SELECTED_FILES: readonly
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
   EchoReadUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS, macOS]

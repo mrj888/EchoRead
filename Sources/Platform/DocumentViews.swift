@@ -50,8 +50,10 @@ public final class LocalWebLoader: NSObject, WKNavigationDelegate {
         }
     }
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url, let root,
-              url.isFileURL, url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/") else { decisionHandler(.cancel); return }
+        guard let url = navigationAction.request.url, let root, url.isFileURL else { decisionHandler(.cancel); return }
+        let targetPath = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        guard targetPath.hasPrefix(rootPath + "/") else { decisionHandler(.cancel); return }
         decisionHandler(.allow)
     }
 }
