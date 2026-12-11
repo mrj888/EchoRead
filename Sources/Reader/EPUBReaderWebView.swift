@@ -12,6 +12,7 @@ public enum ReaderContextAction: Sendable {
     case toggleChrome
     case pageInfo(current: Int, total: Int)
     case chapterBoundary(forward: Bool)
+    case toggleSpeech
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -312,6 +313,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         userContent.add(self, contentWorld: .defaultClient, name: "echoToggleChrome")
         userContent.add(self, contentWorld: .defaultClient, name: "echoPageInfo")
         userContent.add(self, contentWorld: .defaultClient, name: "echoBoundary")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoToggleSpeech")
 
         #if os(macOS)
         let webView = EchoReaderWKWebView(frame: .zero, configuration: config)
@@ -413,6 +415,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
             onContextAction(.pageInfo(current: cur, total: tot))
         } else if message.name == "echoBoundary", let forward = message.body as? Bool {
             onContextAction(.chapterBoundary(forward: forward))
+        } else if message.name == "echoToggleSpeech" {
+            onContextAction(.toggleSpeech)
         }
     }
 
@@ -701,6 +705,15 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (e.key === 'Escape') {
       var lb = document.getElementById('echo-lightbox');
       if (lb) lb.remove();
+      return;
+    }
+    var tag = e.target && e.target.tagName ? e.target.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+    if (e.key === ' ' && !e.metaKey && !e.ctrlKey && !e.altKey && !document.getElementById('echo-lightbox')) {
+      e.preventDefault();
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoToggleSpeech) {
+        window.webkit.messageHandlers.echoToggleSpeech.postMessage(true);
+      }
       return;
     }
     if (currentCfg.paginated && !document.getElementById('echo-lightbox')) {

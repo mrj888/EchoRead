@@ -329,6 +329,8 @@ public struct BookReaderView: View {
                         } else if chapterIndex > 0 {
                             goToChapter(chapterIndex - 1, scroll: 1.0)
                         }
+                    case .toggleSpeech:
+                        toggleSpeechWithResume()
                     }
                 }
             )
@@ -1069,9 +1071,11 @@ public struct BookReaderView: View {
                 if let pdf { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
                 else { goToChapter(chapterIndex + 1) }
             }.keyboardShortcut(.rightArrow, modifiers: .command)
-            Button("") {
-                if activePanel == nil && !showNoteEditor { toggleSpeechWithResume() }
-            }.keyboardShortcut(.space, modifiers: .command)
+            if activePanel == nil && !showNoteEditor {
+                Button("") {
+                    toggleSpeechWithResume()
+                }.keyboardShortcut(.space, modifiers: [])
+            }
         }
         .frame(width: 0, height: 0)
         .opacity(0)
