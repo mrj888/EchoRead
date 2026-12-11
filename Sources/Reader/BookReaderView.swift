@@ -131,13 +131,17 @@ public struct BookReaderView: View {
                         if !selectedText.isEmpty && book.bookFormat == .epub {
                             selectionActionBar
                         }
-
-                        if speech.state == .playing || speech.state == .paused || speech.state == .preparing || speech.errorMessage != nil {
-                            speechPlayerBar
-                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
+                }
+
+                if speech.state == .playing || speech.state == .paused || speech.state == .preparing || speech.errorMessage != nil {
+                    Divider().opacity(0.25)
+                    speechPlayerBar
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(settings.theme.backgroundColor)
                 }
 
                 if showChrome {

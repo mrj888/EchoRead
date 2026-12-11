@@ -490,24 +490,28 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var layoutCSS = '';
     if (cfg.paginated) {
       var vw = pageWidth();
-      var pad = Math.min(Math.max(cfg.pad || 48, 24), 96);
-      var gap = cfg.twoPage ? 64 : (pad * 2);
-      var colW = cfg.twoPage ? Math.max(240, Math.floor((vw - pad * 2 - gap) / 2)) : Math.max(260, vw - pad * 2);
+      var pad = cfg.twoPage
+        ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.75), 24), 48)
+        : Math.min(Math.max(cfg.pad || 48, 28), 110);
+      var gap = pad * 2;
+      var colW = cfg.twoPage
+        ? Math.max(220, (vw - pad * 4) / 2)
+        : Math.max(260, vw - pad * 2);
       var rule = cfg.twoPage ? 'column-rule: 1px solid rgba(128,128,128,0.18) !important;' : 'column-rule: none !important;';
       layoutCSS =
         'html { height: 100vh !important; overflow-y: hidden !important; overflow-x: hidden !important; }' +
         'body {' +
-        '  height: calc(100vh - 48px) !important;' +
+        '  height: 100vh !important;' +
         '  margin: 0 !important;' +
-        '  padding: 24px ' + pad + 'px !important;' +
+        '  padding: 26px ' + pad + 'px 34px ' + pad + 'px !important;' +
         '  max-width: none !important;' +
         '  column-width: ' + colW + 'px !important;' +
         '  column-gap: ' + gap + 'px !important;' +
         '  column-fill: auto !important;' +
         '  ' + rule +
-        '  box-sizing: content-box !important;' +
+        '  box-sizing: border-box !important;' +
         '}' +
-        'img, figure, blockquote { break-inside: avoid; max-height: calc(100vh - 110px) !important; object-fit: contain; }';
+        'img, figure, blockquote { break-inside: avoid; max-height: calc(100vh - 120px) !important; object-fit: contain; }';
     } else {
       layoutCSS =
         'html { height: auto !important; overflow-y: auto !important; overflow-x: hidden !important; }' +
@@ -529,7 +533,6 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  color: ' + cfg.fg + ' !important;' +
       '  font-family: ' + cfg.font + ' !important;' +
       '  font-size: ' + cfg.size + 'px !important;' +
-      '  line-height: ' + cfg.lh + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: break-word;' +
