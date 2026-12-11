@@ -89,6 +89,20 @@ public enum ReaderPageLayout: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum ReaderTurnMode: String, CaseIterable, Identifiable, Sendable {
+    case scroll
+    case paginated
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .scroll: return "上下滚动"
+        case .paginated: return "左右翻页"
+        }
+    }
+}
+
 public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
     case yellow
     case blue
@@ -153,6 +167,13 @@ public final class ReaderSettingsStore: ObservableObject {
     @Published public var pageLayout: ReaderPageLayout {
         didSet { UserDefaults.standard.set(pageLayout.rawValue, forKey: "echoread.pageLayout") }
     }
+    @Published public var turnMode: ReaderTurnMode {
+        didSet { UserDefaults.standard.set(turnMode.rawValue, forKey: "echoread.turnMode") }
+    }
+
+    public var effectivePaginated: Bool {
+        pageLayout == .double || turnMode == .paginated
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -168,6 +189,7 @@ public final class ReaderSettingsStore: ObservableObject {
         self.paragraphSpacing = pSpacing >= 0.2 && pSpacing <= 2.0 ? pSpacing : 0.75
         self.firstLineIndent = d.bool(forKey: "echoread.firstLineIndent")
         self.pageLayout = ReaderPageLayout(rawValue: d.string(forKey: "echoread.pageLayout") ?? "") ?? .single
+        self.turnMode = ReaderTurnMode(rawValue: d.string(forKey: "echoread.turnMode") ?? "") ?? .scroll
     }
 }
 

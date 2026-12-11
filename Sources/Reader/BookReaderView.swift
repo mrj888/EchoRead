@@ -54,6 +54,8 @@ public struct BookReaderView: View {
     @State private var showMarkdownExporter = false
     @State private var exportMarkdownDoc = MarkdownExportDocument(text: "")
     @State private var estimatedChapterMinutes: Int = 1
+    @State private var currentPageInChapter: Int = 1
+    @State private var totalPagesInChapter: Int = 1
 
     @State private var highlights: [HighlightRecord] = []
     @State private var bookmarks: [BookmarkRecord] = []
@@ -315,11 +317,20 @@ public struct BookReaderView: View {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showChrome.toggle()
                         }
+                    case .pageInfo(let cur, let tot):
+                        currentPageInChapter = cur
+                        totalPagesInChapter = tot
+                    case .chapterBoundary(let forward):
+                        if forward {
+                            goToChapter(chapterIndex + 1, scroll: 0)
+                        } else if chapterIndex > 0 {
+                            goToChapter(chapterIndex - 1, scroll: 1.0)
+                        }
                     }
                 }
             )
         } else if let pdf {
-            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex, twoUp: settings.pageLayout == .double)
+            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex, twoUp: settings.pageLayout == .double, paginated: settings.effectivePaginated)
                 .onChange(of: pdfPageIndex) { _, _ in
                     persistProgress()
                 }
@@ -554,10 +565,12 @@ public struct BookReaderView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
 
-                Button { webBridge.scrollPage(forward: false) } label: { Image(systemName: "arrow.up.circle") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                    .help("上一屏")
+                Button { webBridge.scrollPage(forward: false) } label: {
+                    Image(systemName: settings.effectivePaginated ? "chevron.left.circle" : "arrow.up.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                .help(settings.effectivePaginated ? "上一页" : "上一屏")
 
                 Slider(
                     value: Binding(
@@ -569,17 +582,21 @@ public struct BookReaderView: View {
                 )
                 .tint(.echoBlue)
 
-                Button { webBridge.scrollPage(forward: true) } label: { Image(systemName: "arrow.down.circle") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                    .help("下一屏")
+                Button { webBridge.scrollPage(forward: true) } label: {
+                    Image(systemName: settings.effectivePaginated ? "chevron.right.circle" : "arrow.down.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                .help(settings.effectivePaginated ? "下一页" : "下一屏")
 
                 Button("下一章") { goToChapter(chapterIndex + 1) }
                     .disabled(chapterIndex >= epub.chapters.count - 1)
                     .buttonStyle(.plain)
                     .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
 
-                Text("本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%")
+                Text(settings.effectivePaginated
+                     ? "第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · \(progressPercent)%"
+                     : "本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(settings.theme.textColor.opacity(0.7))
                     .fixedSize()
@@ -829,13 +846,26 @@ public struct BookReaderView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("页面布局") {
+                Section("页面布局与翻页") {
                     Picker("布局模式", selection: $settings.pageLayout) {
                         ForEach(ReaderPageLayout.allCases) { layout in
                             Text(layout.displayName).tag(layout)
                         }
                     }
                     .pickerStyle(.segmented)
+
+                    if settings.pageLayout == .single {
+                        Picker("翻页方式", selection: $settings.turnMode) {
+                            ForEach(ReaderTurnMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    } else {
+                        Text("双页模式自动使用左右真实翻页（支持点击左右边缘、←/→ 键或滚轮翻页）。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("阅读主题") {
@@ -1068,17 +1098,11 @@ public struct BookReaderView: View {
 
     private func goToChapter(_ index: Int, scroll: Double = 0) {
         guard let epub, epub.chapters.indices.contains(index) else { return }
-        let wasPlaying = speech.state == .playing
-        if wasPlaying { speech.stop(resetSleepTimer: false) }
         chapterIndex = index
         scrollRatio = scroll
         selectedText = ""
-        speech.nowPlayingChapterTitle = currentChapterTitle
         recomputeChapterEstimate()
         persistProgress()
-        if wasPlaying {
-            speech.start(text: currentReadableText())
-        }
     }
 
     private func advanceChapterForSpeech() {
@@ -1318,13 +1342,19 @@ private struct InteractivePDFView: NSViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
     let twoUp: Bool
+    let paginated: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
+
+    private var desiredDisplayMode: PDFDisplayMode {
+        if twoUp { return paginated ? .twoUp : .twoUpContinuous }
+        return paginated ? .singlePage : .singlePageContinuous
+    }
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
-        view.displayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
+        view.displayMode = desiredDisplayMode
         view.document = document
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
@@ -1333,8 +1363,7 @@ private struct InteractivePDFView: NSViewRepresentable {
 
     func updateNSView(_ view: PDFView, context: Context) {
         if view.document !== document { view.document = document }
-        let desiredMode: PDFDisplayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
-        if view.displayMode != desiredMode { view.displayMode = desiredMode }
+        if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
             view.go(to: target)
         }
@@ -1357,13 +1386,19 @@ private struct InteractivePDFView: UIViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
     let twoUp: Bool
+    let paginated: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
+
+    private var desiredDisplayMode: PDFDisplayMode {
+        if twoUp { return paginated ? .twoUp : .twoUpContinuous }
+        return paginated ? .singlePage : .singlePageContinuous
+    }
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
-        view.displayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
+        view.displayMode = desiredDisplayMode
         view.document = document
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
@@ -1372,8 +1407,7 @@ private struct InteractivePDFView: UIViewRepresentable {
 
     func updateUIView(_ view: PDFView, context: Context) {
         if view.document !== document { view.document = document }
-        let desiredMode: PDFDisplayMode = twoUp ? .twoUpContinuous : .singlePageContinuous
-        if view.displayMode != desiredMode { view.displayMode = desiredMode }
+        if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
             view.go(to: target)
         }

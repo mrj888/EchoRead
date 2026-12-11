@@ -10,6 +10,8 @@ public enum ReaderContextAction: Sendable {
     case annotate(String)
     case tapHighlight(String)
     case toggleChrome
+    case pageInfo(current: Int, total: Int)
+    case chapterBoundary(forward: Bool)
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -32,6 +34,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let paragraphSpacing: Double
     public let firstLineIndent: Bool
     public let twoPage: Bool
+    public let paginated: Bool
 
     @MainActor
     public init(settings: ReaderSettingsStore) {
@@ -44,6 +47,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.paragraphSpacing = settings.paragraphSpacing
         self.firstLineIndent = settings.firstLineIndent
         self.twoPage = settings.pageLayout == .double
+        self.paginated = settings.effectivePaginated
     }
 }
 
@@ -93,7 +97,8 @@ public final class EPUBWebBridge: ObservableObject {
             "pad": style.horizontalPadding,
             "pSpacing": style.paragraphSpacing,
             "indent": style.firstLineIndent ? 2 : 0,
-            "twoPage": style.twoPage
+            "twoPage": style.twoPage,
+            "paginated": style.paginated
         ]
         if let json = jsonString(payload) {
             eval("window.__echoApplyStyle && window.__echoApplyStyle(\(json));")
@@ -301,6 +306,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         userContent.add(self, contentWorld: .defaultClient, name: "echoScroll")
         userContent.add(self, contentWorld: .defaultClient, name: "echoHighlightTap")
         userContent.add(self, contentWorld: .defaultClient, name: "echoToggleChrome")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoPageInfo")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoBoundary")
 
         #if os(macOS)
         let webView = EchoReaderWKWebView(frame: .zero, configuration: config)
@@ -397,6 +404,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
             onContextAction(.tapHighlight(quote))
         } else if message.name == "echoToggleChrome" {
             onContextAction(.toggleChrome)
+        } else if message.name == "echoPageInfo", let dict = message.body as? [String: Int],
+                  let cur = dict["current"], let tot = dict["total"] {
+            onContextAction(.pageInfo(current: cur, total: tot))
+        } else if message.name == "echoBoundary", let forward = message.body as? Bool {
+            onContextAction(.chapterBoundary(forward: forward))
         }
     }
 
@@ -409,25 +421,112 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   styleEl.id = 'echo-reader-style';
   document.head && document.head.appendChild(styleEl);
 
+  var currentCfg = { paginated: false, twoPage: false, pad: 48 };
+  var currentPageIndex = 0;
+  var totalPageCount = 1;
+
+  function pageWidth() {
+    return Math.max(window.innerWidth, 320);
+  }
+
+  function recalcPages() {
+    if (!currentCfg.paginated) {
+      currentPageIndex = 0;
+      totalPageCount = 1;
+      return;
+    }
+    var pw = pageWidth();
+    var sw = document.documentElement.scrollWidth || document.body.scrollWidth || pw;
+    totalPageCount = Math.max(1, Math.round(sw / pw));
+    currentPageIndex = Math.min(Math.max(Math.round(window.scrollX / pw), 0), totalPageCount - 1);
+    reportPageInfo();
+  }
+
+  function reportPageInfo() {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoPageInfo) {
+      window.webkit.messageHandlers.echoPageInfo.postMessage({
+        current: currentPageIndex + 1,
+        total: totalPageCount
+      });
+    }
+    if (currentCfg.paginated && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoScroll) {
+      var ratio = totalPageCount <= 1 ? 0 : currentPageIndex / (totalPageCount - 1);
+      window.webkit.messageHandlers.echoScroll.postMessage(ratio);
+    }
+  }
+
+  function goToPage(index, smooth) {
+    recalcPages();
+    if (index < 0) {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoBoundary) {
+        window.webkit.messageHandlers.echoBoundary.postMessage(false);
+      }
+      return;
+    }
+    if (index >= totalPageCount) {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoBoundary) {
+        window.webkit.messageHandlers.echoBoundary.postMessage(true);
+      }
+      return;
+    }
+    currentPageIndex = index;
+    var targetX = currentPageIndex * pageWidth();
+    window.scrollTo({ left: targetX, top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    reportPageInfo();
+  }
+
   window.__echoApplyStyle = function(cfg) {
+    currentCfg = cfg;
     if (!styleEl.parentNode && document.head) document.head.appendChild(styleEl);
-    var twoPageCSS = cfg.twoPage
-      ? 'body { max-width: 1200px !important; column-count: 2 !important; column-gap: 56px !important; column-rule: 1px solid rgba(128,128,128,0.18) !important; } h1, h2 { column-span: all !important; } p, blockquote, figure, img { break-inside: avoid; }'
-      : 'body { max-width: 780px !important; column-count: 1 !important; column-rule: none !important; }';
+
+    var layoutCSS = '';
+    if (cfg.paginated) {
+      var vw = pageWidth();
+      var pad = Math.min(Math.max(cfg.pad || 48, 24), 96);
+      var gap = cfg.twoPage ? 64 : (pad * 2);
+      var colW = cfg.twoPage ? Math.max(240, Math.floor((vw - pad * 2 - gap) / 2)) : Math.max(260, vw - pad * 2);
+      var rule = cfg.twoPage ? 'column-rule: 1px solid rgba(128,128,128,0.18) !important;' : 'column-rule: none !important;';
+      layoutCSS =
+        'html { height: 100vh !important; overflow-y: hidden !important; overflow-x: hidden !important; }' +
+        'body {' +
+        '  height: calc(100vh - 48px) !important;' +
+        '  margin: 0 !important;' +
+        '  padding: 24px ' + pad + 'px !important;' +
+        '  max-width: none !important;' +
+        '  column-width: ' + colW + 'px !important;' +
+        '  column-gap: ' + gap + 'px !important;' +
+        '  column-fill: auto !important;' +
+        '  ' + rule +
+        '  box-sizing: content-box !important;' +
+        '}' +
+        'img, figure, blockquote { break-inside: avoid; max-height: calc(100vh - 110px) !important; object-fit: contain; }';
+    } else {
+      layoutCSS =
+        'html { height: auto !important; overflow-y: auto !important; overflow-x: hidden !important; }' +
+        'body {' +
+        '  height: auto !important;' +
+        '  margin: 0 auto !important;' +
+        '  padding: 28px ' + cfg.pad + 'px 96px ' + cfg.pad + 'px !important;' +
+        '  max-width: 780px !important;' +
+        '  column-count: 1 !important;' +
+        '  column-width: auto !important;' +
+        '  column-rule: none !important;' +
+        '  box-sizing: border-box !important;' +
+        '}';
+    }
+
     styleEl.textContent =
       'html, body {' +
       '  background-color: ' + cfg.bg + ' !important;' +
       '  color: ' + cfg.fg + ' !important;' +
       '  font-family: ' + cfg.font + ' !important;' +
       '  font-size: ' + cfg.size + 'px !important;' +
+      '  line-height: ' + cfg.lh + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
-      '  margin: 0 auto !important;' +
-      '  padding: 28px ' + cfg.pad + 'px 96px ' + cfg.pad + 'px !important;' +
-      '  box-sizing: border-box !important;' +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: break-word;' +
       '}' +
-      twoPageCSS +
+      layoutCSS +
       'p, div, span, li, blockquote, td, th {' +
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
@@ -442,6 +541,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'mark.echo-tts { background: rgba(57, 132, 237, 0.24) !important; border-bottom: 2px solid #3984ED; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
+    setTimeout(recalcPages, 40);
   };
 
   function unwrapMarks(cls) {
@@ -499,20 +599,52 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (!mark && sentence.length > 12) {
       mark = highlightQuote(sentence.slice(0, 12), 'echo-tts', null);
     }
-    if (mark) {
-      mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    // Intentionally do NOT auto-scroll or force-flip pages while reading aloud
   };
 
   window.__echoScrollPage = function(dir) {
+    if (currentCfg.paginated) {
+      goToPage(currentPageIndex + (dir > 0 ? 1 : -1), true);
+      return;
+    }
     var step = Math.max(window.innerHeight * 0.85, 200);
     window.scrollBy({ top: dir * step, behavior: 'smooth' });
   };
 
   window.__echoSetScrollRatio = function(ratio) {
+    if (currentCfg.paginated) {
+      recalcPages();
+      var idx = Math.min(Math.max(Math.round(ratio * Math.max(totalPageCount - 1, 0)), 0), Math.max(totalPageCount - 1, 0));
+      goToPage(idx, false);
+      return;
+    }
     var maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
     window.scrollTo(0, ratio * maxScroll);
   };
+
+  window.addEventListener('resize', function() {
+    if (currentCfg.paginated) {
+      var prevRatio = totalPageCount <= 1 ? 0 : currentPageIndex / (totalPageCount - 1);
+      window.__echoApplyStyle(currentCfg);
+      setTimeout(function() {
+        recalcPages();
+        var idx = Math.round(prevRatio * Math.max(totalPageCount - 1, 0));
+        goToPage(idx, false);
+      }, 60);
+    }
+  });
+
+  var wheelLock = false;
+  window.addEventListener('wheel', function(e) {
+    if (!currentCfg.paginated || document.getElementById('echo-lightbox')) return;
+    e.preventDefault();
+    if (wheelLock) return;
+    var delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(delta) < 12) return;
+    wheelLock = true;
+    goToPage(currentPageIndex + (delta > 0 ? 1 : -1), true);
+    setTimeout(function() { wheelLock = false; }, 320);
+  }, { passive: false });
 
   function postSelectionNow() {
     var text = (window.getSelection() || '').toString().trim();
@@ -551,6 +683,16 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (e.key === 'Escape') {
       var lb = document.getElementById('echo-lightbox');
       if (lb) lb.remove();
+      return;
+    }
+    if (currentCfg.paginated && !document.getElementById('echo-lightbox')) {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        e.preventDefault();
+        goToPage(currentPageIndex + 1, true);
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        goToPage(currentPageIndex - 1, true);
+      }
     }
   });
 
@@ -573,6 +715,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       return;
     }
     if (target && target.closest && target.closest('a, button, input, textarea')) return;
+    if (currentCfg.paginated) {
+      var w = pageWidth();
+      if (e.clientX < w * 0.18) {
+        goToPage(currentPageIndex - 1, true);
+        return;
+      }
+      if (e.clientX > w * 0.82) {
+        goToPage(currentPageIndex + 1, true);
+        return;
+      }
+    }
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoToggleChrome) {
       window.webkit.messageHandlers.echoToggleChrome.postMessage(true);
     }
