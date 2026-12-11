@@ -364,11 +364,23 @@ public struct BookReaderView: View {
                 }
 
                 Menu {
-                    Button("系统自动（中英切换）") { speech.selectedVoiceIdentifier = "" }
+                    Button {
+                        speech.selectedVoiceIdentifier = ""
+                    } label: {
+                        HStack {
+                            Text("自动优选（自然人声）")
+                            if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
+                        }
+                    }
                     Divider()
-                    ForEach(ReaderSpeechController.availableVoices(), id: \.identifier) { voice in
-                        Button("\(voice.name) (\(voice.language))") {
-                            speech.selectedVoiceIdentifier = voice.identifier
+                    ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                        Button {
+                            speech.selectedVoiceIdentifier = voice.id
+                        } label: {
+                            HStack {
+                                Text(voice.displayName)
+                                if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
+                            }
                         }
                     }
                 } label: {

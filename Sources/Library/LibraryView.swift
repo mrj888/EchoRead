@@ -159,10 +159,13 @@ public struct LibraryView: View {
                     Text("我的分组")
                 }
 
-                Section("工具") {
+                Section {
                     Button { showProbe = true } label: {
-                        Label("技术验证", systemImage: "wrench.and.screwdriver")
+                        Label("开发诊断", systemImage: "wrench.and.screwdriver")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("openProbeSidebar")
                 }
             }
@@ -267,22 +270,14 @@ public struct LibraryView: View {
         } description: {
             Text("点击下方按钮或直接拖入本地 EPUB / PDF 文件开始阅读。\n支持目录、主题排版、划线笔记、全文搜索与连续听书。")
         } actions: {
-            HStack(spacing: 12) {
-                Button {
-                    showImporter = true
-                } label: {
-                    Label("导入 EPUB / PDF", systemImage: "square.and.arrow.down")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.echoBlue)
-                .accessibilityIdentifier("importEmptyButton")
-
-                Button("打开技术验证") {
-                    showProbe = true
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("openProbe")
+            Button {
+                showImporter = true
+            } label: {
+                Label("导入 EPUB / PDF", systemImage: "square.and.arrow.down")
             }
+            .buttonStyle(.borderedProminent)
+            .tint(.echoBlue)
+            .accessibilityIdentifier("importEmptyButton")
         }
     }
 

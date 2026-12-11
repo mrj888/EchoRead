@@ -64,16 +64,90 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         self.selectedVoiceIdentifier = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
     }
 
+    public struct CuratedVoice: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let displayName: String
+        public let language: String
+        public let rank: Int
+    }
+
+    public static func curatedVoices() -> [CuratedVoice] {
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        var items: [CuratedVoice] = []
+        var seenBase = Set<String>()
+
+        for voice in all {
+            let id = voice.identifier
+            let lowerID = id.lowercased()
+            guard voice.language.hasPrefix("zh") || voice.language.hasPrefix("en-US") || voice.language.hasPrefix("en-GB") else {
+                continue
+            }
+            // Exclude robotic legacy Eloquence, novelty, and super-compact voices
+            if lowerID.contains("eloquence") || lowerID.contains("super-compact") || lowerID.contains("speech.synthesis.voice.") {
+                continue
+            }
+
+            let isNeural = lowerID.contains("siri.natural") || lowerID.contains("gryphon-neural") || lowerID.contains("neural")
+            let isPremium = voice.quality == .premium || lowerID.contains("premium")
+            let isEnhanced = voice.quality == .enhanced || lowerID.contains("enhanced")
+            let isMeijia = lowerID.contains("meijia")
+
+            // Keep only neural/premium/enhanced voices, plus Meijia as a pleasant fallback
+            guard isNeural || isPremium || isEnhanced || isMeijia else { continue }
+
+            let rank: Int
+            if voice.language.hasPrefix("zh-CN") && (isNeural || isPremium) { rank = 0 }
+            else if voice.language.hasPrefix("zh-CN") && isEnhanced { rank = 1 }
+            else if voice.language.hasPrefix("zh-TW") && (isNeural || isPremium || isEnhanced) { rank = 2 }
+            else if voice.language.hasPrefix("zh-HK") && (isNeural || isPremium || isEnhanced) { rank = 3 }
+            else if isMeijia { rank = 4 }
+            else if voice.language.hasPrefix("en") && (isNeural || isPremium || isEnhanced) { rank = 5 }
+            else { rank = 6 }
+
+            let label = friendlyVoiceLabel(voice: voice, isNeural: isNeural, isPremium: isPremium, isEnhanced: isEnhanced)
+            let dedupKey = "\(voice.language)|\(label)"
+            guard seenBase.insert(dedupKey).inserted else { continue }
+            items.append(CuratedVoice(id: id, displayName: label, language: voice.language, rank: rank))
+        }
+
+        // Fallback if a device has zero enhanced/neural voices installed
+        if items.isEmpty {
+            for voice in all where voice.language.hasPrefix("zh") && !voice.identifier.lowercased().contains("eloquence") && !voice.identifier.lowercased().contains("super-compact") {
+                items.append(CuratedVoice(id: voice.identifier, displayName: "\(voice.name) (\(voice.language))", language: voice.language, rank: 10))
+            }
+        }
+
+        return items.sorted { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.displayName < rhs.displayName
+        }
+    }
+
+    private static func friendlyVoiceLabel(voice: AVSpeechSynthesisVoice, isNeural: Bool, isPremium: Bool, isEnhanced: Bool) -> String {
+        let lowerID = voice.identifier.lowercased()
+        let region: String
+        if voice.language.hasPrefix("zh-CN") { region = "普通话" }
+        else if voice.language.hasPrefix("zh-TW") { region = "台湾国语" }
+        else if voice.language.hasPrefix("zh-HK") { region = "粤语" }
+        else { region = "英文" }
+
+        let tag: String
+        if isNeural || isPremium { tag = "自然人声" }
+        else if isEnhanced { tag = "增强" }
+        else { tag = "标准" }
+
+        if lowerID.contains("linfei") { return "\(region) · 林菲（Siri \(tag)）" }
+        if lowerID.contains("shufen") { return "\(region) · 淑芬（\(tag)）" }
+        if lowerID.contains("nora") { return "\(region) · Nora（\(tag)）" }
+        if lowerID.contains("meijia") { return "\(region) · 美佳 Meijia（\(tag)）" }
+        if lowerID.contains("tingting") { return "\(region) · 婷婷（\(tag)）" }
+        if lowerID.contains("yue") { return "\(region) · 悦（\(tag)）" }
+        if lowerID.contains("lili") { return "\(region) · 莉莉（\(tag)）" }
+        return "\(region) · \(voice.name)（\(tag)）"
+    }
+
     public static func availableVoices() -> [AVSpeechSynthesisVoice] {
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language.hasPrefix("zh") || $0.language.hasPrefix("en")
-        }
-        return voices.sorted { lhs, rhs in
-            let lZh = lhs.language.hasPrefix("zh")
-            let rZh = rhs.language.hasPrefix("zh")
-            if lZh != rZh { return lZh }
-            return lhs.name < rhs.name
-        }
+        curatedVoices().compactMap { AVSpeechSynthesisVoice(identifier: $0.id) }
     }
 
     public func start(text: String, startingAtSnippet snippet: String? = nil) {
@@ -182,7 +256,20 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             return chosen
         }
         let hasHan = sentence.range(of: #"\p{Han}"#, options: .regularExpression) != nil
-        return AVSpeechSynthesisVoice(language: hasHan ? "zh-CN" : "en-US")
+        let curated = Self.curatedVoices()
+        if hasHan {
+            if let bestZh = curated.first(where: { $0.language.hasPrefix("zh") }),
+               let voice = AVSpeechSynthesisVoice(identifier: bestZh.id) {
+                return voice
+            }
+            return AVSpeechSynthesisVoice(language: "zh-CN")
+        } else {
+            if let bestEn = curated.first(where: { $0.language.hasPrefix("en") }),
+               let voice = AVSpeechSynthesisVoice(identifier: bestEn.id) {
+                return voice
+            }
+            return AVSpeechSynthesisVoice(language: "en-US")
+        }
     }
 
     private func handleEndOfChapter() {
