@@ -161,13 +161,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         else if isEnhanced { tag = "增强" }
         else { tag = "标准" }
 
-        if lowerID.contains("linfei") { return "\(region) · 林菲（Siri \(tag)）" }
-        if lowerID.contains("shufen") { return "\(region) · 淑芬（\(tag)）" }
-        if lowerID.contains("nora") { return "\(region) · Nora（\(tag)）" }
-        if lowerID.contains("meijia") { return "\(region) · 美佳 Meijia（\(tag)）" }
-        if lowerID.contains("tingting") { return "\(region) · 婷婷（\(tag)）" }
-        if lowerID.contains("yue") { return "\(region) · 悦（\(tag)）" }
-        if lowerID.contains("lili") { return "\(region) · 莉莉（\(tag)）" }
+        if lowerID.contains("han") && voice.language.hasPrefix("zh") { return "\(region) · 翰（自然男声）" }
+        if lowerID.contains("lilian") { return "\(region) · 丽莲（自然女声）" }
+        if lowerID.contains("yue") { return "\(region) · 悦（自然女声）" }
+        if lowerID.contains("linfei") { return "\(region) · 林菲（Siri 自然女声）" }
+        if lowerID.contains("shufen") { return "\(region) · 淑芬（自然女声）" }
+        if lowerID.contains("nora") { return "\(region) · 诺拉（自然女声）" }
+        if lowerID.contains("meijia") { return "\(region) · 美佳（\(tag)女声）" }
+        if lowerID.contains("tingting") { return "\(region) · 婷婷（\(tag)女声）" }
+        if lowerID.contains("lili") { return "\(region) · 莉莉（\(tag)女声）" }
+        if lowerID.contains("sinji") { return "\(region) · 善怡（\(tag)女声）" }
         return "\(region) · \(voice.name)（\(tag)）"
     }
 

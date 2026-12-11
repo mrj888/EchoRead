@@ -1,5 +1,14 @@
 import SwiftUI
 import WebKit
+#if os(macOS)
+import AppKit
+#endif
+
+public enum ReaderContextAction: Sendable {
+    case readFromHere(String)
+    case highlight(String, HighlightColor)
+    case annotate(String)
+}
 
 public struct HighlightRenderItem: Equatable, Sendable {
     public let quote: String
@@ -106,6 +115,67 @@ public final class EPUBWebBridge: ObservableObject {
 }
 
 #if os(macOS)
+private final class EchoReaderWKWebView: WKWebView {
+    var selectionProvider: (() -> String)?
+    var onContextAction: ((ReaderContextAction) -> Void)?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        // Remove browser-like reload/navigation items
+        menu.items.removeAll { item in
+            let id = item.identifier?.rawValue ?? ""
+            return id.contains("Reload") || id.contains("Back") || id.contains("Forward")
+        }
+
+        let selected = selectionProvider?().trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !selected.isEmpty else { return }
+
+        var insertIndex = 0
+        let readItem = NSMenuItem(title: "从这里开始朗读", action: #selector(handleReadFromHere(_:)), keyEquivalent: "")
+        readItem.target = self
+        readItem.representedObject = selected
+        menu.insertItem(readItem, at: insertIndex); insertIndex += 1
+
+        let quickHighlight = NSMenuItem(title: "划线（明黄）", action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        quickHighlight.target = self
+        quickHighlight.representedObject = (selected, HighlightColor.yellow)
+        menu.insertItem(quickHighlight, at: insertIndex); insertIndex += 1
+
+        let colorParent = NSMenuItem(title: "更多划线颜色", action: nil, keyEquivalent: "")
+        let colorSubmenu = NSMenu(title: "更多划线颜色")
+        for color in HighlightColor.allCases {
+            let item = NSMenuItem(title: "\(color.displayName)划线", action: #selector(handleHighlight(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = (selected, color)
+            colorSubmenu.addItem(item)
+        }
+        colorParent.submenu = colorSubmenu
+        menu.insertItem(colorParent, at: insertIndex); insertIndex += 1
+
+        let annotateItem = NSMenuItem(title: "批注 / 写评论…", action: #selector(handleAnnotate(_:)), keyEquivalent: "")
+        annotateItem.target = self
+        annotateItem.representedObject = selected
+        menu.insertItem(annotateItem, at: insertIndex); insertIndex += 1
+
+        menu.insertItem(NSMenuItem.separator(), at: insertIndex)
+    }
+
+    @objc private func handleReadFromHere(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onContextAction?(.readFromHere(text))
+    }
+
+    @objc private func handleHighlight(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? (String, HighlightColor) else { return }
+        onContextAction?(.highlight(pair.0, pair.1))
+    }
+
+    @objc private func handleAnnotate(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onContextAction?(.annotate(text))
+    }
+}
+
 public struct EPUBReaderWebView: NSViewRepresentable {
     public let url: URL
     public let root: URL
@@ -116,9 +186,15 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     public let bridge: EPUBWebBridge
     public let onSelectionChanged: (String) -> Void
     public let onScrollRatioChanged: (Double) -> Void
+    public let onContextAction: (ReaderContextAction) -> Void
 
     public func makeCoordinator() -> EPUBReaderCoordinator {
-        EPUBReaderCoordinator(bridge: bridge, onSelectionChanged: onSelectionChanged, onScrollRatioChanged: onScrollRatioChanged)
+        EPUBReaderCoordinator(
+            bridge: bridge,
+            onSelectionChanged: onSelectionChanged,
+            onScrollRatioChanged: onScrollRatioChanged,
+            onContextAction: onContextAction
+        )
     }
 
     public func makeNSView(context: Context) -> WKWebView {
@@ -148,9 +224,15 @@ public struct EPUBReaderWebView: UIViewRepresentable {
     public let bridge: EPUBWebBridge
     public let onSelectionChanged: (String) -> Void
     public let onScrollRatioChanged: (Double) -> Void
+    public let onContextAction: (ReaderContextAction) -> Void
 
     public func makeCoordinator() -> EPUBReaderCoordinator {
-        EPUBReaderCoordinator(bridge: bridge, onSelectionChanged: onSelectionChanged, onScrollRatioChanged: onScrollRatioChanged)
+        EPUBReaderCoordinator(
+            bridge: bridge,
+            onSelectionChanged: onSelectionChanged,
+            onScrollRatioChanged: onScrollRatioChanged,
+            onContextAction: onContextAction
+        )
     }
 
     public func makeUIView(context: Context) -> WKWebView {
@@ -176,6 +258,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     private let bridge: EPUBWebBridge
     private let onSelectionChanged: (String) -> Void
     private let onScrollRatioChanged: (Double) -> Void
+    private let onContextAction: (ReaderContextAction) -> Void
+    private var latestSelection: String = ""
     private var loadedURL: URL?
     private var rootURL: URL?
     private var lastStyle: ReaderStyleSnapshot?
@@ -185,11 +269,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     init(
         bridge: EPUBWebBridge,
         onSelectionChanged: @escaping (String) -> Void,
-        onScrollRatioChanged: @escaping (Double) -> Void
+        onScrollRatioChanged: @escaping (Double) -> Void,
+        onContextAction: @escaping (ReaderContextAction) -> Void
     ) {
         self.bridge = bridge
         self.onSelectionChanged = onSelectionChanged
         self.onScrollRatioChanged = onScrollRatioChanged
+        self.onContextAction = onContextAction
     }
 
     func makeWebView() -> WKWebView {
@@ -203,11 +289,15 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         userContent.add(self, contentWorld: .defaultClient, name: "echoSelection")
         userContent.add(self, contentWorld: .defaultClient, name: "echoScroll")
 
+        #if os(macOS)
+        let webView = EchoReaderWKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.selectionProvider = { [weak self] in self?.latestSelection ?? "" }
+        webView.onContextAction = { [weak self] action in self?.onContextAction(action) }
+        #else
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
-        #if os(macOS)
-        webView.setValue(false, forKey: "drawsBackground")
-        #else
         webView.isOpaque = false
         webView.backgroundColor = .clear
         #endif
@@ -286,6 +376,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "echoSelection", let text = message.body as? String {
+            latestSelection = text
             onSelectionChanged(text)
         } else if message.name == "echoScroll", let ratio = message.body as? Double {
             onScrollRatioChanged(ratio)
@@ -400,16 +491,20 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     window.scrollTo(0, ratio * maxScroll);
   };
 
+  function postSelectionNow() {
+    var text = (window.getSelection() || '').toString().trim();
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoSelection) {
+      window.webkit.messageHandlers.echoSelection.postMessage(text);
+    }
+  }
+
   var selTimer = null;
   document.addEventListener('selectionchange', function() {
     clearTimeout(selTimer);
-    selTimer = setTimeout(function() {
-      var text = (window.getSelection() || '').toString().trim();
-      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoSelection) {
-        window.webkit.messageHandlers.echoSelection.postMessage(text);
-      }
-    }, 160);
+    selTimer = setTimeout(postSelectionNow, 80);
   });
+  document.addEventListener('mouseup', postSelectionNow);
+  document.addEventListener('contextmenu', postSelectionNow);
 
   var scrollTimer = null;
   window.addEventListener('scroll', function() {

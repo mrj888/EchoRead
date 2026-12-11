@@ -246,6 +246,24 @@ public struct BookReaderView: View {
                 onScrollRatioChanged: { ratio in
                     scrollRatio = ratio
                     persistProgress()
+                },
+                onContextAction: { action in
+                    switch action {
+                    case .readFromHere(let snippet):
+                        selectedText = ""
+                        webBridge.clearSelection()
+                        speech.start(text: currentReadableText(), startingAtSnippet: snippet)
+                    case .highlight(let quote, let color):
+                        addHighlight(quote: quote, note: "", color: color)
+                        selectedText = ""
+                        webBridge.clearSelection()
+                    case .annotate(let quote):
+                        selectedText = quote
+                        editingHighlight = nil
+                        draftNoteText = ""
+                        draftHighlightColor = .yellow
+                        showNoteEditor = true
+                    }
                 }
             )
         } else if let pdf {
@@ -286,7 +304,7 @@ public struct BookReaderView: View {
                 draftHighlightColor = .yellow
                 showNoteEditor = true
             } label: {
-                Label("写想法", systemImage: "square.and.pencil")
+                Label("批注/评论", systemImage: "square.and.pencil")
                     .font(.caption.weight(.medium))
             }
             .buttonStyle(.plain)
@@ -297,7 +315,7 @@ public struct BookReaderView: View {
                 webBridge.clearSelection()
                 speech.start(text: currentReadableText(), startingAtSnippet: snippet)
             } label: {
-                Label("从此处朗读", systemImage: "play.fill")
+                Label("从这里朗读", systemImage: "play.fill")
                     .font(.caption.weight(.medium))
             }
             .buttonStyle(.plain)
@@ -846,7 +864,7 @@ public struct BookReaderView: View {
                     }
                 }
 
-                Text("写下想法").font(.caption).foregroundStyle(.secondary)
+                Text("批注与评论").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $draftNoteText)
                     .frame(minHeight: 120)
                     .padding(6)
@@ -855,7 +873,7 @@ public struct BookReaderView: View {
                 Spacer()
             }
             .padding()
-            .navigationTitle(editingHighlight == nil ? "添加划线与想法" : "编辑想法")
+            .navigationTitle(editingHighlight == nil ? "添加划线与批注" : "编辑批注与评论")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { showNoteEditor = false }
