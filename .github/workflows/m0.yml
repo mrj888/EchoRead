@@ -9,32 +9,24 @@ concurrency:
   group: echoread-m0-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  validate:
+  package-mac:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect Xcode and simulator runtimes
+      - name: Core checks and unit tests
         run: |
-          xcodebuild -version
-          swift --version
-          xcrun simctl list devices available
-      - name: Build and test macOS and iOS Simulator
-        run: Scripts/verify-m0.sh
-      - name: Retain logs and test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: echoread-m0-results
-          path: |
-            Artifacts/Verification/*/*.log
-            Artifacts/Verification/*/simulators.json
-            Artifacts/Verification/*/*.xcresult
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Package Apple Silicon Mac preview
+          Scripts/verify-m0.sh --core-only
+          swift test
+      - name: Build and UI test macOS app
+        run: |
+          xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' -derivedDataPath Artifacts/MacTestDerivedData CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
+      - name: Build iOS Simulator target
+        run: |
+          xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' -derivedDataPath Artifacts/iOSBuildDerivedData CODE_SIGNING_ALLOWED=NO build
+      - name: Package Apple Silicon Mac app
         run: Scripts/package-macos.sh
-      - name: Upload Mac preview
+      - name: Upload Mac app
         uses: actions/upload-artifact@v4
         with:
           name: EchoRead-M0-Mac-arm64

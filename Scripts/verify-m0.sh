@@ -40,9 +40,7 @@ PY
 # arch=arm64 avoids the arm64/x86_64 duplicate-destination warning on Apple Silicon runners.
 # UI tests use the XCTRunner, so the test bundle must not set TEST_HOST.
 # The package executable is named EchoReadApp so it cannot shadow EchoRead.app.
-xcrun simctl boot "$simulator_id" >/dev/null 2>&1 || true
-xcrun simctl bootstatus "$simulator_id" -b >/dev/null 2>&1 || true
-run ios-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$simulator_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iOS-UI.xcresult" -retry-tests-on-failure -test-iterations 2 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
+run ios-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$simulator_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iOS-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
 ipad_id="$(python3 - "$output/simulators.json" <<'PYTHON'
 import json, sys
 for runtime, devices in json.load(open(sys.argv[1]))['devices'].items():
@@ -53,7 +51,5 @@ for runtime, devices in json.load(open(sys.argv[1]))['devices'].items():
 sys.exit('No available iPad simulator.')
 PYTHON
 )"
-xcrun simctl boot "$ipad_id" >/dev/null 2>&1 || true
-xcrun simctl bootstatus "$ipad_id" -b >/dev/null 2>&1 || true
-run ipad-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$ipad_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iPad-UI.xcresult" -retry-tests-on-failure -test-iterations 2 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
+run ipad-ui xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination "platform=iOS Simulator,id=$ipad_id,arch=arm64" -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/iPad-UI.xcresult" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
 echo "Automated checks passed. Complete Docs/M0-MANUAL-CHECKLIST.md before accepting M0. Logs: $output"
