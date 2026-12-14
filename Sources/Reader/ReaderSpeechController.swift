@@ -15,11 +15,11 @@ public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .off: return "关闭"
-        case .minutes15: return "15 分钟"
-        case .minutes30: return "30 分钟"
-        case .minutes60: return "60 分钟"
-        case .endOfChapter: return "播完本章"
+        case .off: return L10n.t("关闭", "Off")
+        case .minutes15: return L10n.t("15 分钟", "15 min")
+        case .minutes30: return L10n.t("30 分钟", "30 min")
+        case .minutes60: return L10n.t("60 分钟", "60 min")
+        case .endOfChapter: return L10n.t("播完本章", "End of Chapter")
         }
     }
 }

@@ -184,7 +184,17 @@ public final class ReaderSettingsStore: ObservableObject {
         didSet { UserDefaults.standard.set(turnMode.rawValue, forKey: "echoread.turnMode") }
     }
     @Published public var appLanguage: AppLanguage {
-        didSet { UserDefaults.standard.set(appLanguage.rawValue, forKey: "echoread.language") }
+        didSet {
+            UserDefaults.standard.set(appLanguage.rawValue, forKey: "echoread.language")
+            switch appLanguage {
+            case .system:
+                UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+            case .zhHans:
+                UserDefaults.standard.set(["zh-Hans"], forKey: "AppleLanguages")
+            case .en:
+                UserDefaults.standard.set(["en"], forKey: "AppleLanguages")
+            }
+        }
     }
 
     public var effectivePaginated: Bool {

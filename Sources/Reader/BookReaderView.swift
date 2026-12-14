@@ -629,7 +629,7 @@ public struct BookReaderView: View {
                 }
             }
         } label: {
-            Label("音色", systemImage: "waveform")
+            Label(L10n.t("音色", "Voice"), systemImage: "waveform")
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, isCompactLayout ? 10 : 0)
                 .padding(.vertical, isCompactLayout ? 5 : 0)
@@ -648,10 +648,10 @@ public struct BookReaderView: View {
                     Label("\(rem / 60):\(String(format: "%02d", rem % 60))", systemImage: "moon.zzz")
                         .font(.caption.monospacedDigit())
                 } else if speech.sleepOption == .endOfChapter {
-                    Label("本章结束", systemImage: "moon.zzz")
+                    Label(L10n.t("本章结束", "End of Ch."), systemImage: "moon.zzz")
                         .font(.caption)
                 } else if isCompactLayout {
-                    Label("定时", systemImage: "moon.zzz")
+                    Label(L10n.t("定时", "Sleep"), systemImage: "moon.zzz")
                         .font(.caption.weight(.medium))
                 } else {
                     Image(systemName: "moon.zzz")
@@ -756,7 +756,7 @@ public struct BookReaderView: View {
                     Button {
                         jumpToSpokenLocation()
                     } label: {
-                        Label("定位", systemImage: "location.fill")
+                        Label(L10n.t("定位", "Locate"), systemImage: "location.fill")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
@@ -814,7 +814,7 @@ public struct BookReaderView: View {
                     Button {
                         jumpToSpokenLocation()
                     } label: {
-                        Label("回到朗读处", systemImage: "location.fill")
+                        Label(L10n.t("回到朗读处", "Locate"), systemImage: "location.fill")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
@@ -852,7 +852,7 @@ public struct BookReaderView: View {
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
                         if let epub {
-                            Button("上一章") { goToChapter(chapterIndex - 1) }
+                            Button(L10n.t("上一章", "Prev")) { goToChapter(chapterIndex - 1) }
                                 .disabled(chapterIndex <= 0)
                                 .buttonStyle(.plain)
                                 .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -867,7 +867,7 @@ public struct BookReaderView: View {
                             )
                             .tint(.echoBlue)
 
-                            Button("下一章") { goToChapter(chapterIndex + 1) }
+                            Button(L10n.t("下一章", "Next")) { goToChapter(chapterIndex + 1) }
                                 .disabled(chapterIndex >= epub.chapters.count - 1)
                                 .buttonStyle(.plain)
                                 .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -896,17 +896,17 @@ public struct BookReaderView: View {
                     .font(.caption.weight(.medium))
 
                     HStack {
-                        compactDockButton("目录", systemImage: "list.bullet") { activePanel = .toc }
+                        compactDockButton(L10n.t("目录", "Contents"), systemImage: "list.bullet") { togglePanel(.toc) }
                         Spacer()
-                        compactDockButton("笔记", systemImage: "highlighter") { activePanel = .annotations }
+                        compactDockButton(L10n.t("笔记", "Notes"), systemImage: "highlighter") { togglePanel(.annotations) }
                         Spacer()
                         compactDockButton(
-                            speech.state == .playing ? "暂停" : "听书",
+                            speech.state == .playing ? L10n.t("暂停", "Pause") : L10n.t("听书", "Listen"),
                             systemImage: speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
                             isActive: speech.state == .playing || speech.state == .paused
                         ) { toggleSpeechWithResume() }
                         Spacer()
-                        compactDockButton("排版", systemImage: "textformat.size") { activePanel = .settings }
+                        compactDockButton(L10n.t("排版", "Aa"), systemImage: "textformat.size") { togglePanel(.settings) }
                     }
                     .padding(.horizontal, 8)
                 }
@@ -917,7 +917,7 @@ public struct BookReaderView: View {
             } else {
                 HStack(spacing: 12) {
                     if let epub {
-                        Button("上一章") { goToChapter(chapterIndex - 1) }
+                        Button(L10n.t("上一章", "Prev")) { goToChapter(chapterIndex - 1) }
                             .disabled(chapterIndex <= 0)
                             .buttonStyle(.plain)
                             .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -946,7 +946,7 @@ public struct BookReaderView: View {
                         .foregroundStyle(settings.theme.textColor.opacity(0.75))
                         .help(settings.effectivePaginated ? "下一页" : "下一屏")
 
-                        Button("下一章") { goToChapter(chapterIndex + 1) }
+                        Button(L10n.t("下一章", "Next")) { goToChapter(chapterIndex + 1) }
                             .disabled(chapterIndex >= epub.chapters.count - 1)
                             .buttonStyle(.plain)
                             .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -1132,8 +1132,8 @@ public struct BookReaderView: View {
                     proxy.scrollTo(target, anchor: .center)
                 }
             }
-            .navigationTitle("全书目录")
-            .toolbar { Button("关闭") { activePanel = nil } }
+            .navigationTitle(L10n.t("全书目录", "Table of Contents"))
+            .toolbar { Button(L10n.t("关闭", "Close")) { activePanel = nil } }
         }
         #if os(macOS)
         .frame(minWidth: 380, minHeight: 480)
@@ -1182,8 +1182,8 @@ public struct BookReaderView: View {
                     }
                 }
             }
-            .navigationTitle("全书搜索")
-            .toolbar { Button("关闭") { activePanel = nil } }
+            .navigationTitle(L10n.t("全书搜索", "Search"))
+            .toolbar { Button(L10n.t("关闭", "Close")) { activePanel = nil } }
         }
         #if os(macOS)
         .frame(minWidth: 440, minHeight: 500)
@@ -1277,7 +1277,7 @@ public struct BookReaderView: View {
                     }
                 }
             }
-            .navigationTitle("笔记与书签")
+            .navigationTitle(L10n.t("笔记与书签", "Notes & Bookmarks"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Menu("导出笔记") {

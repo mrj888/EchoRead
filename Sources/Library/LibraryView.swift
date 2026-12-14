@@ -17,10 +17,17 @@ private enum LibraryFilter: Hashable {
 }
 
 private enum LibrarySort: String, CaseIterable, Identifiable {
-    case recent = "最近阅读"
-    case added = "最近添加"
-    case title = "书名排序"
+    case recent = "recent"
+    case added = "added"
+    case title = "title"
     var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .recent: return L10n.t("最近阅读", "Recently Read")
+        case .added: return L10n.t("最近添加", "Recently Added")
+        case .title: return L10n.t("书名排序", "Title")
+        }
+    }
 }
 
 public struct LibraryView: View {
@@ -43,6 +50,7 @@ public struct LibraryView: View {
     @State private var showBackupImporter = false
     @State private var backupDocument = BackupExportDocument(data: Data())
     @State private var showProbe = false
+    @State private var showHelp = false
     @State private var showNewCollection = false
     @State private var newCollectionName = ""
     @State private var statusBanner: String?
@@ -88,9 +96,9 @@ public struct LibraryView: View {
 
     private var navigationTitleText: String {
         switch selectedFilter {
-        case .all: return "书架"
-        case .recent: return "最近阅读"
-        case .allNotes: return "全部笔记"
+        case .all: return L10n.t("书架", "Library")
+        case .recent: return L10n.t("最近阅读", "Recent")
+        case .allNotes: return L10n.t("全部笔记", "All Notes")
         case .collection(let name): return name
         }
     }
@@ -108,6 +116,7 @@ public struct LibraryView: View {
         }
         .tint(.echoBlue)
         .sheet(isPresented: $showProbe) { ProbeView() }
+        .sheet(isPresented: $showHelp) { HelpGuideView() }
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: Self.supportedImportTypes,
@@ -346,13 +355,37 @@ public struct LibraryView: View {
             .toolbar {
                 ToolbarItemGroup {
                     Menu {
-                        Picker("排序方式", selection: $sortOrder) {
-                            ForEach(LibrarySort.allCases) { s in
-                                Text(s.rawValue).tag(s)
+                        ForEach(AppLanguage.allCases) { lang in
+                            Button {
+                                settings.appLanguage = lang
+                                showStatus(L10n.t("已切换界面语言（菜单栏重开后完全同步）", "Language updated (relaunch for system menu bar)"))
+                            } label: {
+                                HStack {
+                                    Text(lang.displayName)
+                                    if settings.appLanguage == lang { Image(systemName: "checkmark") }
+                                }
                             }
                         }
                     } label: {
-                        Label("排序", systemImage: "arrow.up.arrow.down")
+                        Label(L10n.isEnglish ? "EN" : "中文", systemImage: "globe")
+                    }
+                    .help(L10n.t("切换界面语言", "Switch Language"))
+
+                    Button {
+                        showHelp = true
+                    } label: {
+                        Label(L10n.t("使用帮助", "Help"), systemImage: "questionmark.circle")
+                    }
+                    .help(L10n.t("使用帮助", "Help Guide"))
+
+                    Menu {
+                        Picker(L10n.t("排序方式", "Sort By"), selection: $sortOrder) {
+                            ForEach(LibrarySort.allCases) { s in
+                                Text(s.displayName).tag(s)
+                            }
+                        }
+                    } label: {
+                        Label(L10n.t("排序", "Sort"), systemImage: "arrow.up.arrow.down")
                     }
 
                     Menu {
@@ -428,7 +461,7 @@ public struct LibraryView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索全部书的划线、批注与书名", text: $notesSearchText)
+                TextField(L10n.t("搜索全部书的划线、批注与书名", "Search highlights, notes, or titles"), text: $notesSearchText)
                     .textFieldStyle(.plain)
                 if !notesSearchText.isEmpty {
                     Button { notesSearchText = "" } label: {
@@ -444,7 +477,11 @@ public struct LibraryView: View {
             .padding(.bottom, 10)
 
             if matched.isEmpty {
-                ContentUnavailableView("暂无划线与批注", systemImage: "highlighter", description: Text("在阅读正文时选中文字，右键或点浮动条即可划线与写评论。"))
+                ContentUnavailableView(
+                    L10n.t("暂无划线与批注", "No Highlights or Notes"),
+                    systemImage: "highlighter",
+                    description: Text(L10n.t("在阅读正文时选中文字，右键或点浮动条即可划线与写评论。", "Select text while reading to highlight or add notes."))
+                )
             } else {
                 List(matched) { item in
                     let ownerBook = booksByID[item.bookID]
