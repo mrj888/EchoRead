@@ -28,9 +28,20 @@ private struct SearchHit: Identifiable {
 
 public struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @ObservedObject private var settings = ReaderSettingsStore.shared
     @StateObject private var speech = ReaderSpeechController()
     @StateObject private var webBridge = EPUBWebBridge()
+
+    private var isCompactLayout: Bool {
+        #if os(iOS)
+        return horizontalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     public let book: BookRecord
     public let initialChapterIndex: Int?
@@ -142,16 +153,18 @@ public struct BookReaderView: View {
                 if isSpeechBarVisible {
                     Divider().opacity(0.2)
                     speechPlayerBar
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, isCompactLayout ? 10 : 12)
+                        .padding(.vertical, isCompactLayout ? 6 : 8)
                         .background(settings.theme.backgroundColor)
                 } else if showChrome {
                     Divider().opacity(0.2)
                     bottomBar
                 }
 
-                Divider().opacity(0.18)
-                readingFooterBar
+                if !showChrome || isSpeechBarVisible {
+                    Divider().opacity(0.18)
+                    readingFooterBar
+                }
             }
         }
         .preferredColorScheme(settings.theme.isDark ? .dark : .light)
@@ -206,14 +219,21 @@ public struct BookReaderView: View {
     // MARK: - Top Toolbar
 
     private var topToolbar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: isCompactLayout ? 8 : 12) {
             Button {
                 speech.stop()
                 persistProgress()
                 onClose()
             } label: {
-                Label("书架", systemImage: "chevron.left")
-                    .font(.subheadline.weight(.medium))
+                if isCompactLayout {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                } else {
+                    Label("书架", systemImage: "chevron.left")
+                        .font(.subheadline.weight(.medium))
+                }
             }
             .buttonStyle(.plain)
             .foregroundStyle(settings.theme.textColor)
@@ -229,36 +249,54 @@ public struct BookReaderView: View {
                     .foregroundStyle(settings.theme.textColor.opacity(0.65))
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            HStack(spacing: 14) {
-                toolbarIconButton("list.bullet", help: "目录") { activePanel = .toc }
-                toolbarIconButton("magnifyingglass", help: "全书搜索") { activePanel = .search }
-                toolbarIconButton("highlighter", help: "划线与笔记") { activePanel = .annotations }
-                toolbarIconButton(
-                    isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
-                    tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
-                    help: "书签"
-                ) { toggleBookmark() }
-                toolbarIconButton(
-                    speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
-                    tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
-                    help: "听书朗读"
-                ) {
-                    toggleSpeechWithResume()
+            if isCompactLayout {
+                HStack(spacing: 10) {
+                    toolbarIconButton("magnifyingglass", help: "全书搜索") { activePanel = .search }
+                    toolbarIconButton(
+                        isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
+                        tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
+                        help: "书签"
+                    ) { toggleBookmark() }
+                    toolbarIconButton(
+                        speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
+                        tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
+                        help: "听书朗读"
+                    ) {
+                        toggleSpeechWithResume()
+                    }
                 }
-                toolbarIconButton(
-                    settings.pageLayout == .double ? "book.pages.fill" : "book.pages",
-                    tint: settings.pageLayout == .double ? .echoBlue : settings.theme.textColor,
-                    help: settings.pageLayout == .double ? "切换为单页" : "切换为双页"
-                ) {
-                    settings.pageLayout = (settings.pageLayout == .double) ? .single : .double
-                    showToast(settings.pageLayout == .double ? "已切换为双页排版" : "已切换为单页排版")
+            } else {
+                HStack(spacing: 14) {
+                    toolbarIconButton("list.bullet", help: "目录") { activePanel = .toc }
+                    toolbarIconButton("magnifyingglass", help: "全书搜索") { activePanel = .search }
+                    toolbarIconButton("highlighter", help: "划线与笔记") { activePanel = .annotations }
+                    toolbarIconButton(
+                        isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
+                        tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
+                        help: "书签"
+                    ) { toggleBookmark() }
+                    toolbarIconButton(
+                        speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
+                        tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
+                        help: "听书朗读"
+                    ) {
+                        toggleSpeechWithResume()
+                    }
+                    toolbarIconButton(
+                        settings.pageLayout == .double ? "book.pages.fill" : "book.pages",
+                        tint: settings.pageLayout == .double ? .echoBlue : settings.theme.textColor,
+                        help: settings.pageLayout == .double ? "切换为单页" : "切换为双页"
+                    ) {
+                        settings.pageLayout = (settings.pageLayout == .double) ? .single : .double
+                        showToast(settings.pageLayout == .double ? "已切换为双页排版" : "已切换为单页排版")
+                    }
+                    toolbarIconButton("textformat.size", help: "排版与主题") { activePanel = .settings }
                 }
-                toolbarIconButton("textformat.size", help: "排版与主题") { activePanel = .settings }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, isCompactLayout ? 12 : 16)
         .padding(.vertical, 10)
         .background(settings.theme.backgroundColor)
     }
@@ -355,69 +393,204 @@ public struct BookReaderView: View {
     // MARK: - Selection Floating Action Bar
 
     private var selectionActionBar: some View {
-        HStack(spacing: 12) {
-            ForEach(HighlightColor.allCases) { color in
-                Button {
-                    addHighlight(quote: selectedText, note: "", color: color)
-                    selectedText = ""
-                    webBridge.clearSelection()
-                } label: {
-                    Circle()
-                        .fill(color.swiftUIColor)
-                        .frame(width: 20, height: 20)
-                        .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+        Group {
+            if isCompactLayout {
+                VStack(spacing: 10) {
+                    HStack(spacing: 16) {
+                        ForEach(HighlightColor.allCases) { color in
+                            Button {
+                                addHighlight(quote: selectedText, note: "", color: color)
+                                selectedText = ""
+                                webBridge.clearSelection()
+                            } label: {
+                                Circle()
+                                    .fill(color.swiftUIColor)
+                                    .frame(width: 24, height: 24)
+                                    .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Divider().opacity(0.25)
+
+                    HStack(spacing: 18) {
+                        Button {
+                            editingHighlight = nil
+                            draftNoteText = ""
+                            draftHighlightColor = .yellow
+                            showNoteEditor = true
+                        } label: {
+                            Label("批注", systemImage: "square.and.pencil")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            let snippet = selectedText
+                            selectedText = ""
+                            webBridge.clearSelection()
+                            spokenChapterIndex = chapterIndex
+                            speech.nowPlayingChapterTitle = currentChapterTitle
+                            speech.start(text: currentReadableText(), startingAtSnippet: snippet)
+                        } label: {
+                            Label("朗读", systemImage: "play.fill")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            copyToClipboard(selectedText)
+                            selectedText = ""
+                            webBridge.clearSelection()
+                            showToast("已复制选中文字")
+                        } label: {
+                            Label("复制", systemImage: "doc.on.doc")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
-                .help("\(color.displayName)划线")
-            }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+            } else {
+                HStack(spacing: 12) {
+                    ForEach(HighlightColor.allCases) { color in
+                        Button {
+                            addHighlight(quote: selectedText, note: "", color: color)
+                            selectedText = ""
+                            webBridge.clearSelection()
+                        } label: {
+                            Circle()
+                                .fill(color.swiftUIColor)
+                                .frame(width: 20, height: 20)
+                                .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(color.displayName)划线")
+                    }
 
-            Divider().frame(height: 18)
+                    Divider().frame(height: 18)
 
-            Button {
-                editingHighlight = nil
-                draftNoteText = ""
-                draftHighlightColor = .yellow
-                showNoteEditor = true
-            } label: {
-                Label("批注/评论", systemImage: "square.and.pencil")
-                    .font(.caption.weight(.medium))
-            }
-            .buttonStyle(.plain)
+                    Button {
+                        editingHighlight = nil
+                        draftNoteText = ""
+                        draftHighlightColor = .yellow
+                        showNoteEditor = true
+                    } label: {
+                        Label("批注/评论", systemImage: "square.and.pencil")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
 
-            Button {
-                let snippet = selectedText
-                selectedText = ""
-                webBridge.clearSelection()
-                spokenChapterIndex = chapterIndex
-                speech.nowPlayingChapterTitle = currentChapterTitle
-                speech.start(text: currentReadableText(), startingAtSnippet: snippet)
-            } label: {
-                Label("从这里朗读", systemImage: "play.fill")
-                    .font(.caption.weight(.medium))
-            }
-            .buttonStyle(.plain)
+                    Button {
+                        let snippet = selectedText
+                        selectedText = ""
+                        webBridge.clearSelection()
+                        spokenChapterIndex = chapterIndex
+                        speech.nowPlayingChapterTitle = currentChapterTitle
+                        speech.start(text: currentReadableText(), startingAtSnippet: snippet)
+                    } label: {
+                        Label("从这里朗读", systemImage: "play.fill")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
 
-            Button {
-                copyToClipboard(selectedText)
-                selectedText = ""
-                webBridge.clearSelection()
-                showToast("已复制选中文字")
-            } label: {
-                Label("复制", systemImage: "doc.on.doc")
-                    .font(.caption.weight(.medium))
+                    Button {
+                        copyToClipboard(selectedText)
+                        selectedText = ""
+                        webBridge.clearSelection()
+                        showToast("已复制选中文字")
+                    } label: {
+                        Label("复制", systemImage: "doc.on.doc")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
     }
 
-    // MARK: - Floating Speech Player Bar
+    // MARK: - Docked Speech Player Bar
+
+    private var speechSpeedMenu: some View {
+        Menu {
+            ForEach([Float(0.75), 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                Button("\(String(format: "%.2gx", rate))") { speech.speedMultiplier = rate }
+            }
+        } label: {
+            Text(isCompactLayout ? "语速 \(String(format: "%.2gx", speech.speedMultiplier))" : "\(String(format: "%.2gx", speech.speedMultiplier))")
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.secondary.opacity(0.14), in: Capsule())
+        }
+    }
+
+    private var speechVoiceMenu: some View {
+        Menu {
+            Button {
+                speech.selectedVoiceIdentifier = ""
+            } label: {
+                HStack {
+                    Text("自动优选（自然人声）")
+                    if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
+                }
+            }
+            Divider()
+            ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                Button {
+                    speech.selectedVoiceIdentifier = voice.id
+                } label: {
+                    HStack {
+                        Text(voice.displayName)
+                        if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        } label: {
+            Label("音色", systemImage: "waveform")
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, isCompactLayout ? 10 : 0)
+                .padding(.vertical, isCompactLayout ? 5 : 0)
+                .background(isCompactLayout ? AnyShapeStyle(.secondary.opacity(0.14)) : AnyShapeStyle(.clear), in: Capsule())
+        }
+    }
+
+    private var speechSleepMenu: some View {
+        Menu {
+            ForEach(SleepTimerOption.allCases) { opt in
+                Button(opt.label) { speech.sleepOption = opt }
+            }
+        } label: {
+            Group {
+                if let rem = speech.sleepRemainingSeconds {
+                    Label("\(rem / 60):\(String(format: "%02d", rem % 60))", systemImage: "moon.zzz")
+                        .font(.caption.monospacedDigit())
+                } else if speech.sleepOption == .endOfChapter {
+                    Label("本章结束", systemImage: "moon.zzz")
+                        .font(.caption)
+                } else if isCompactLayout {
+                    Label("定时", systemImage: "moon.zzz")
+                        .font(.caption.weight(.medium))
+                } else {
+                    Image(systemName: "moon.zzz")
+                }
+            }
+            .padding(.horizontal, isCompactLayout ? 10 : 0)
+            .padding(.vertical, isCompactLayout ? 5 : 0)
+            .background(isCompactLayout ? AnyShapeStyle(.secondary.opacity(0.14)) : AnyShapeStyle(.clear), in: Capsule())
+        }
+    }
 
     private var speechPlayerBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: isCompactLayout ? 10 : 8) {
             if let err = speech.errorMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -426,140 +599,172 @@ public struct BookReaderView: View {
                         .font(.caption)
                         .lineLimit(2)
                     Spacer()
+                    if isCompactLayout {
+                        Button { speech.stop() } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             } else if !speech.currentSentence.isEmpty {
-                Button {
-                    jumpToSpokenLocation()
-                } label: {
-                    HStack(spacing: 6) {
-                        if speech.state == .preparing {
-                            ProgressView().controlSize(.mini)
+                HStack(alignment: .top, spacing: 8) {
+                    Button {
+                        jumpToSpokenLocation()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if speech.state == .preparing {
+                                ProgressView().controlSize(.mini)
+                            }
+                            Text(speech.currentSentence)
+                                .font(.caption)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .foregroundStyle(.secondary)
                         }
-                        Text(speech.currentSentence)
-                            .font(.caption)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("点击回到正在朗读的位置")
+
+                    if isCompactLayout {
+                        Button { speech.stop() } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if isCompactLayout {
+                HStack(spacing: 12) {
+                    Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 42, alignment: .leading)
+
+                    Spacer()
+
+                    Button { speech.previousSentence() } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        if speech.state == .playing || speech.state == .preparing { speech.pause() }
+                        else if speech.state == .paused { speech.resume() }
+                        else { speech.start(text: currentReadableText()) }
+                    } label: {
+                        Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 42))
+                            .foregroundStyle(Color.echoBlue)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button { speech.nextSentence() } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Button {
+                        jumpToSpokenLocation()
+                    } label: {
+                        Label("定位", systemImage: "location.fill")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color.echoBlue.opacity(0.14), in: Capsule())
+                            .foregroundStyle(Color.echoBlue)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                HStack(spacing: 10) {
+                    speechSpeedMenu
+                    Spacer()
+                    speechVoiceMenu
+                    Spacer()
+                    speechSleepMenu
+                }
+            } else {
+                HStack(spacing: 14) {
+                    Button { speech.previousSentence() } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("上一句")
+
+                    Button {
+                        if speech.state == .playing || speech.state == .preparing { speech.pause() }
+                        else if speech.state == .paused { speech.resume() }
+                        else { speech.start(text: currentReadableText()) }
+                    } label: {
+                        Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(Color.echoBlue)
+                            .frame(width: 46, height: 46)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(speech.state == .playing ? "暂停" : "播放")
+
+                    Button { speech.nextSentence() } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("下一句")
+
+                    Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        jumpToSpokenLocation()
+                    } label: {
+                        Label("回到朗读处", systemImage: "location.fill")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color.echoBlue.opacity(0.14), in: Capsule())
+                            .foregroundStyle(Color.echoBlue)
+                    }
+                    .buttonStyle(.plain)
+                    .help("定位到当前朗读所在页")
+
+                    Spacer()
+
+                    speechSpeedMenu
+                    speechVoiceMenu
+                    speechSleepMenu
+
+                    Button { speech.stop() } label: {
+                        Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .help("点击回到正在朗读的位置")
-            }
-
-            HStack(spacing: 14) {
-                Button { speech.previousSentence() } label: {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("上一句")
-
-                Button {
-                    if speech.state == .playing || speech.state == .preparing { speech.pause() }
-                    else if speech.state == .paused { speech.resume() }
-                    else { speech.start(text: currentReadableText()) }
-                } label: {
-                    Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 40))
-                        .foregroundStyle(Color.echoBlue)
-                        .frame(width: 46, height: 46)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(speech.state == .playing ? "暂停" : "播放")
-
-                Button { speech.nextSentence() } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("下一句")
-
-                Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    jumpToSpokenLocation()
-                } label: {
-                    Label("回到朗读处", systemImage: "location.fill")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Color.echoBlue.opacity(0.14), in: Capsule())
-                        .foregroundStyle(Color.echoBlue)
-                }
-                .buttonStyle(.plain)
-                .help("定位到当前朗读所在页")
-
-                Spacer()
-
-                Menu {
-                    ForEach([Float(0.75), 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                        Button("\(String(format: "%.2gx", rate))") { speech.speedMultiplier = rate }
-                    }
-                } label: {
-                    Text("\(String(format: "%.2gx", speech.speedMultiplier))")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.secondary.opacity(0.15), in: Capsule())
-                }
-
-                Menu {
-                    Button {
-                        speech.selectedVoiceIdentifier = ""
-                    } label: {
-                        HStack {
-                            Text("自动优选（自然人声）")
-                            if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
-                        }
-                    }
-                    Divider()
-                    ForEach(ReaderSpeechController.curatedVoices()) { voice in
-                        Button {
-                            speech.selectedVoiceIdentifier = voice.id
-                        } label: {
-                            HStack {
-                                Text(voice.displayName)
-                                if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("音色", systemImage: "waveform")
-                        .font(.caption)
-                }
-
-                Menu {
-                    ForEach(SleepTimerOption.allCases) { opt in
-                        Button(opt.label) { speech.sleepOption = opt }
-                    }
-                } label: {
-                    if let rem = speech.sleepRemainingSeconds {
-                        Text("\(rem / 60):\(String(format: "%02d", rem % 60))")
-                            .font(.caption.monospacedDigit())
-                    } else if speech.sleepOption == .endOfChapter {
-                        Text("本章结束").font(.caption)
-                    } else {
-                        Image(systemName: "moon.zzz")
-                    }
-                }
-
-                Button { speech.stop() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, isCompactLayout ? 14 : 16)
         .padding(.vertical, 10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
@@ -568,87 +773,179 @@ public struct BookReaderView: View {
     // MARK: - Bottom Progress Bar
 
     private var bottomBar: some View {
-        HStack(spacing: 12) {
-            if let epub {
-                Button("上一章") { goToChapter(chapterIndex - 1) }
-                    .disabled(chapterIndex <= 0)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+        Group {
+            if isCompactLayout {
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        if let epub {
+                            Button("上一章") { goToChapter(chapterIndex - 1) }
+                                .disabled(chapterIndex <= 0)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
 
-                Button { webBridge.scrollPage(forward: false) } label: {
-                    Image(systemName: settings.effectivePaginated ? "chevron.left.circle" : "arrow.up.circle")
+                            Slider(
+                                value: Binding(
+                                    get: { Double(chapterIndex) },
+                                    set: { goToChapter(Int($0.rounded())) }
+                                ),
+                                in: 0...Double(max(epub.chapters.count - 1, 1)),
+                                step: 1
+                            )
+                            .tint(.echoBlue)
+
+                            Button("下一章") { goToChapter(chapterIndex + 1) }
+                                .disabled(chapterIndex >= epub.chapters.count - 1)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+                        } else if let pdf {
+                            Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
+                                .disabled(pdfPageIndex <= 0)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(pdfPageIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                            Slider(
+                                value: Binding(
+                                    get: { Double(pdfPageIndex) },
+                                    set: { pdfPageIndex = Int($0.rounded()) }
+                                ),
+                                in: 0...Double(max(pdf.pageCount - 1, 1)),
+                                step: 1
+                            )
+                            .tint(.echoBlue)
+
+                            Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
+                                .disabled(pdfPageIndex >= pdf.pageCount - 1)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(pdfPageIndex < pdf.pageCount - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+
+                    HStack {
+                        compactDockButton("目录", systemImage: "list.bullet") { activePanel = .toc }
+                        Spacer()
+                        compactDockButton("笔记", systemImage: "highlighter") { activePanel = .annotations }
+                        Spacer()
+                        compactDockButton(
+                            speech.state == .playing ? "暂停" : "听书",
+                            systemImage: speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
+                            isActive: speech.state == .playing || speech.state == .paused
+                        ) { toggleSpeechWithResume() }
+                        Spacer()
+                        compactDockButton("排版", systemImage: "textformat.size") { activePanel = .settings }
+                    }
+                    .padding(.horizontal, 8)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                .help(settings.effectivePaginated ? "上一页" : "上一屏")
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .background(settings.theme.backgroundColor)
+            } else {
+                HStack(spacing: 12) {
+                    if let epub {
+                        Button("上一章") { goToChapter(chapterIndex - 1) }
+                            .disabled(chapterIndex <= 0)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(chapterIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
 
-                Slider(
-                    value: Binding(
-                        get: { Double(chapterIndex) },
-                        set: { goToChapter(Int($0.rounded())) }
-                    ),
-                    in: 0...Double(max(epub.chapters.count - 1, 1)),
-                    step: 1
-                )
-                .tint(.echoBlue)
+                        Button { webBridge.scrollPage(forward: false) } label: {
+                            Image(systemName: settings.effectivePaginated ? "chevron.left.circle" : "arrow.up.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                        .help(settings.effectivePaginated ? "上一页" : "上一屏")
 
-                Button { webBridge.scrollPage(forward: true) } label: {
-                    Image(systemName: settings.effectivePaginated ? "chevron.right.circle" : "arrow.down.circle")
+                        Slider(
+                            value: Binding(
+                                get: { Double(chapterIndex) },
+                                set: { goToChapter(Int($0.rounded())) }
+                            ),
+                            in: 0...Double(max(epub.chapters.count - 1, 1)),
+                            step: 1
+                        )
+                        .tint(.echoBlue)
+
+                        Button { webBridge.scrollPage(forward: true) } label: {
+                            Image(systemName: settings.effectivePaginated ? "chevron.right.circle" : "arrow.down.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                        .help(settings.effectivePaginated ? "下一页" : "下一屏")
+
+                        Button("下一章") { goToChapter(chapterIndex + 1) }
+                            .disabled(chapterIndex >= epub.chapters.count - 1)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                        Text(settings.effectivePaginated
+                             ? "第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · \(progressPercent)%"
+                             : "本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                            .fixedSize()
+                    } else if let pdf {
+                        Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
+                            .disabled(pdfPageIndex <= 0)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(pdfPageIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                        Slider(
+                            value: Binding(
+                                get: { Double(pdfPageIndex) },
+                                set: { pdfPageIndex = Int($0.rounded()) }
+                            ),
+                            in: 0...Double(max(pdf.pageCount - 1, 1)),
+                            step: 1
+                        )
+                        .tint(.echoBlue)
+
+                        Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
+                            .disabled(pdfPageIndex >= pdf.pageCount - 1)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(pdfPageIndex < pdf.pageCount - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
+
+                        Text("\(pdfPageIndex + 1)/\(max(pdf.pageCount, 1))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                    }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                .help(settings.effectivePaginated ? "下一页" : "下一屏")
-
-                Button("下一章") { goToChapter(chapterIndex + 1) }
-                    .disabled(chapterIndex >= epub.chapters.count - 1)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
-
-                Text(settings.effectivePaginated
-                     ? "第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · \(progressPercent)%"
-                     : "本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(settings.theme.textColor.opacity(0.7))
-                    .fixedSize()
-            } else if let pdf {
-                Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
-                    .disabled(pdfPageIndex <= 0)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(pdfPageIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
-
-                Slider(
-                    value: Binding(
-                        get: { Double(pdfPageIndex) },
-                        set: { pdfPageIndex = Int($0.rounded()) }
-                    ),
-                    in: 0...Double(max(pdf.pageCount - 1, 1)),
-                    step: 1
-                )
-                .tint(.echoBlue)
-
-                Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
-                    .disabled(pdfPageIndex >= pdf.pageCount - 1)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(pdfPageIndex < pdf.pageCount - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
-
-                Text("\(pdfPageIndex + 1)/\(max(pdf.pageCount, 1))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(settings.theme.backgroundColor)
             }
         }
-        .font(.caption.weight(.medium))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(settings.theme.backgroundColor)
+    }
+
+    private func compactDockButton(_ title: String, systemImage: String, isActive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 18, weight: .medium))
+                Text(title)
+                    .font(.caption2)
+            }
+            .foregroundStyle(isActive ? Color.echoBlue : settings.theme.textColor.opacity(0.85))
+            .frame(minWidth: 52, minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var readingFooterBar: some View {
-        HStack(spacing: 12) {
-            Text(currentChapterTitle)
-                .font(.caption2)
-                .foregroundStyle(settings.theme.textColor.opacity(0.6))
-                .lineLimit(1)
-                .frame(maxWidth: 240, alignment: .leading)
+        HStack(spacing: isCompactLayout ? 8 : 12) {
+            if !isCompactLayout {
+                Text(currentChapterTitle)
+                    .font(.caption2)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                    .lineLimit(1)
+                    .frame(maxWidth: 240, alignment: .leading)
+            } else {
+                Text(settings.effectivePaginated ? "\(currentPageInChapter)/\(totalPagesInChapter) 页" : "约 \(estimatedChapterMinutes) 分钟")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(settings.theme.textColor.opacity(0.65))
+                    .fixedSize()
+            }
 
             if let epub, epub.chapters.count > 1 {
                 Slider(
@@ -678,12 +975,12 @@ public struct BookReaderView: View {
                     .scaleEffect(x: 1, y: 0.6, anchor: .center)
             }
 
-            Text(footerStatusText)
+            Text(isCompactLayout ? "\(progressPercent)%" : footerStatusText)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(settings.theme.textColor.opacity(0.65))
                 .fixedSize()
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, isCompactLayout ? 14 : 16)
         .padding(.vertical, 5)
         .background(settings.theme.backgroundColor)
     }
@@ -744,7 +1041,9 @@ public struct BookReaderView: View {
             .navigationTitle("目录")
             .toolbar { Button("关闭") { activePanel = nil } }
         }
+        #if os(macOS)
         .frame(minWidth: 380, minHeight: 480)
+        #endif
     }
 
     private var searchSheet: some View {
@@ -792,7 +1091,9 @@ public struct BookReaderView: View {
             .navigationTitle("全书搜索")
             .toolbar { Button("关闭") { activePanel = nil } }
         }
+        #if os(macOS)
         .frame(minWidth: 440, minHeight: 500)
+        #endif
     }
 
     private var annotationsSheet: some View {
@@ -906,7 +1207,9 @@ public struct BookReaderView: View {
                 }
             }
         }
+        #if os(macOS)
         .frame(minWidth: 460, minHeight: 520)
+        #endif
     }
 
     private var settingsSheet: some View {
@@ -1000,12 +1303,26 @@ public struct BookReaderView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+
+                Section("听书音色") {
+                    Picker("朗读人声", selection: $speech.selectedVoiceIdentifier) {
+                        Text("自动优选（自然人声）").tag("")
+                        ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                            Text(voice.displayName).tag(voice.id)
+                        }
+                    }
+                    Text("提示：如需更多免费自然人声（如 悦、丽莲、翰），可在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载苹果高品质语音，重启阅声即可使用。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
             .navigationTitle("排版与主题")
             .toolbar { Button("完成") { activePanel = nil } }
         }
+        #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)
+        #endif
     }
 
     private var noteEditorSheet: some View {
@@ -1076,7 +1393,9 @@ public struct BookReaderView: View {
                 }
             }
         }
+        #if os(macOS)
         .frame(minWidth: 420, minHeight: 340)
+        #endif
     }
 
     private var keyboardShortcutsLayer: some View {

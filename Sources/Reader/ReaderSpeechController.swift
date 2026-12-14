@@ -88,51 +88,106 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     public static func curatedVoices() -> [CuratedVoice] {
         let all = AVSpeechSynthesisVoice.speechVoices()
-        var items: [CuratedVoice] = []
-        var seenBase = Set<String>()
 
+        struct Candidate {
+            let voice: AVSpeechSynthesisVoice
+            let qualityTier: Int // 0 = neural/premium, 1 = enhanced, 2 = compact/default, 3 = super-compact
+            let isNeural: Bool
+            let isPremium: Bool
+            let isEnhanced: Bool
+            let rank: Int
+            let dedupKey: String
+        }
+
+        var candidates: [Candidate] = []
         for voice in all {
-            let id = voice.identifier
-            let lowerID = id.lowercased()
+            let lowerID = voice.identifier.lowercased()
             guard voice.language.hasPrefix("zh") || voice.language.hasPrefix("en-US") || voice.language.hasPrefix("en-GB") else {
                 continue
             }
-            if lowerID.contains("eloquence") || lowerID.contains("super-compact") || lowerID.contains("speech.synthesis.voice.") {
+            if lowerID.contains("eloquence") || lowerID.contains("speech.synthesis.voice.") {
                 continue
             }
 
-            let isNeural = lowerID.contains("siri.natural") || lowerID.contains("gryphon-neural") || lowerID.contains("neural")
+            let isNeural = lowerID.contains("siri.natural") || lowerID.contains("gryphon-neural") || lowerID.contains("neural") || lowerID.contains("siri_")
             let isPremium = voice.quality == .premium || lowerID.contains("premium")
             let isEnhanced = voice.quality == .enhanced || lowerID.contains("enhanced")
-            let isMeijia = lowerID.contains("meijia")
+            let isSuperCompact = lowerID.contains("super-compact")
 
-            guard isNeural || isPremium || isEnhanced || isMeijia else { continue }
+            let qualityTier: Int
+            if isNeural || isPremium { qualityTier = 0 }
+            else if isEnhanced { qualityTier = 1 }
+            else if !isSuperCompact { qualityTier = 2 }
+            else { qualityTier = 3 }
 
+            let isHighQuality = isNeural || isPremium || isEnhanced
             let rank: Int
-            if voice.language.hasPrefix("zh-CN") && (isNeural || isPremium) { rank = 0 }
-            else if voice.language.hasPrefix("zh-CN") && isEnhanced { rank = 1 }
-            else if voice.language.hasPrefix("zh-TW") && (isNeural || isPremium || isEnhanced) { rank = 2 }
-            else if voice.language.hasPrefix("zh-HK") && (isNeural || isPremium || isEnhanced) { rank = 3 }
-            else if isMeijia { rank = 4 }
-            else if voice.language.hasPrefix("en") && (isNeural || isPremium || isEnhanced) { rank = 5 }
-            else { rank = 6 }
+            if voice.language.hasPrefix("zh-CN") {
+                rank = (isNeural || isPremium) ? 0 : (isEnhanced ? 1 : 2)
+            } else if voice.language.hasPrefix("zh-TW") {
+                rank = isHighQuality ? 3 : 4
+            } else if voice.language.hasPrefix("zh-HK") {
+                rank = isHighQuality ? 5 : 6
+            } else {
+                rank = isHighQuality ? 7 : 8
+            }
 
-            let label = friendlyVoiceLabel(voice: voice, isNeural: isNeural, isPremium: isPremium, isEnhanced: isEnhanced)
-            let dedupKey = "\(voice.language)|\(label)"
-            guard seenBase.insert(dedupKey).inserted else { continue }
-            items.append(CuratedVoice(id: id, displayName: label, language: voice.language, rank: rank))
+            let baseKey = canonicalVoiceKey(voice: voice)
+            candidates.append(Candidate(
+                voice: voice,
+                qualityTier: qualityTier,
+                isNeural: isNeural,
+                isPremium: isPremium,
+                isEnhanced: isEnhanced,
+                rank: rank,
+                dedupKey: "\(voice.language)|\(baseKey)"
+            ))
         }
 
-        if items.isEmpty {
-            for voice in all where voice.language.hasPrefix("zh") && !voice.identifier.lowercased().contains("eloquence") && !voice.identifier.lowercased().contains("super-compact") {
-                items.append(CuratedVoice(id: voice.identifier, displayName: "\(voice.name) (\(voice.language))", language: voice.language, rank: 10))
-            }
+        // Prefer higher quality tier first so premium/enhanced/compact beats super-compact for the same voice
+        candidates.sort { lhs, rhs in
+            if lhs.qualityTier != rhs.qualityTier { return lhs.qualityTier < rhs.qualityTier }
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.voice.identifier < rhs.voice.identifier
+        }
+
+        var items: [CuratedVoice] = []
+        var seenBase = Set<String>()
+        var seenLabel = Set<String>()
+
+        for c in candidates {
+            guard seenBase.insert(c.dedupKey).inserted else { continue }
+            let label = friendlyVoiceLabel(voice: c.voice, isNeural: c.isNeural, isPremium: c.isPremium, isEnhanced: c.isEnhanced)
+            let labelKey = "\(c.voice.language)|\(label)"
+            guard seenLabel.insert(labelKey).inserted else { continue }
+            items.append(CuratedVoice(id: c.voice.identifier, displayName: label, language: c.voice.language, rank: c.rank))
         }
 
         return items.sorted { lhs, rhs in
             if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
             return lhs.displayName < rhs.displayName
         }
+    }
+
+    private static func canonicalVoiceKey(voice: AVSpeechSynthesisVoice) -> String {
+        let lowerID = voice.identifier.lowercased()
+        let knownKeys = [
+            "han", "lilian", "yue", "linfei", "yu-shu", "yushu", "li-mu", "limu",
+            "shufen", "meijia", "tingting", "lili", "sinji", "nora", "samantha",
+            "daniel", "karen", "moira", "nicky", "aaron", "arthur", "martha", "zoe", "evan"
+        ]
+        for key in knownKeys where lowerID.contains(key) {
+            return key.replacingOccurrences(of: "-", with: "")
+        }
+        let cleanedName = voice.name
+            .replacingOccurrences(of: " (Premium)", with: "")
+            .replacingOccurrences(of: " (Enhanced)", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if !cleanedName.isEmpty && !cleanedName.hasPrefix("声音") && !cleanedName.hasPrefix("voice") {
+            return cleanedName
+        }
+        return lowerID
     }
 
     private static func friendlyVoiceLabel(voice: AVSpeechSynthesisVoice, isNeural: Bool, isPremium: Bool, isEnhanced: Bool) -> String {
@@ -148,17 +203,26 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         else if isEnhanced { tag = "增强" }
         else { tag = "标准" }
 
-        if lowerID.contains("han") && voice.language.hasPrefix("zh") { return "\(region) · 翰（自然男声）" }
-        if lowerID.contains("lilian") { return "\(region) · 丽莲（自然女声）" }
-        if lowerID.contains("yue") { return "\(region) · 悦（自然女声）" }
+        if lowerID.contains("han") && voice.language.hasPrefix("zh") { return "\(region) · 翰（\(tag)男声）" }
+        if lowerID.contains("lilian") { return "\(region) · 丽莲（\(tag)女声）" }
+        if lowerID.contains("yue") { return "\(region) · 悦（\(tag)女声）" }
         if lowerID.contains("linfei") { return "\(region) · 林菲（Siri 自然女声）" }
+        if lowerID.contains("yu-shu") || lowerID.contains("yushu") { return "\(region) · 雨舒（Siri \(tag)女声）" }
+        if lowerID.contains("li-mu") || lowerID.contains("limu") { return "\(region) · 李牧（Siri \(tag)男声）" }
         if lowerID.contains("shufen") { return "\(region) · 淑芬（自然女声）" }
-        if lowerID.contains("nora") { return "\(region) · 诺拉（自然女声）" }
         if lowerID.contains("meijia") { return "\(region) · 美佳（\(tag)女声）" }
         if lowerID.contains("tingting") { return "\(region) · 婷婷（\(tag)女声）" }
         if lowerID.contains("lili") { return "\(region) · 莉莉（\(tag)女声）" }
         if lowerID.contains("sinji") { return "\(region) · 善怡（\(tag)女声）" }
-        return "\(region) · \(voice.name)（\(tag)）"
+        if lowerID.contains("nora") { return "\(region) · 诺拉（自然女声）" }
+        if lowerID.contains("samantha") { return "\(region) · 萨曼莎（\(tag)女声）" }
+        if lowerID.contains("daniel") { return "\(region) · 丹尼尔（\(tag)男声）" }
+        if lowerID.contains("zoe") { return "\(region) · 佐伊（\(tag)女声）" }
+        if lowerID.contains("evan") { return "\(region) · 埃文（\(tag)男声）" }
+        let cleanName = voice.name
+            .replacingOccurrences(of: " (Premium)", with: "")
+            .replacingOccurrences(of: " (Enhanced)", with: "")
+        return "\(region) · \(cleanName)（\(tag)）"
     }
 
     public static func availableVoices() -> [AVSpeechSynthesisVoice] {
@@ -325,6 +389,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         currentSentence = sentence
         onSentenceChanged?(currentIndex)
         updateNowPlaying(isPlaying: true)
+
+        #if os(iOS)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? session.setActive(true)
+        #endif
 
         let utterance = AVSpeechUtterance(string: sentence)
         utterance.voice = resolveVoice(for: sentence)

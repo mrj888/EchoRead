@@ -488,22 +488,26 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (!styleEl.parentNode && document.head) document.head.appendChild(styleEl);
 
     var layoutCSS = '';
+    var vw = pageWidth();
+    var isPhoneWidth = vw < 560;
+    var effectiveTwoPage = cfg.twoPage && !isPhoneWidth;
     if (cfg.paginated) {
-      var vw = pageWidth();
-      var pad = cfg.twoPage
-        ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.75), 24), 48)
-        : Math.min(Math.max(cfg.pad || 48, 28), 110);
+      var pad = isPhoneWidth
+        ? Math.min(Math.max(cfg.pad || 20, 14), 24)
+        : (effectiveTwoPage
+          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.75), 24), 48)
+          : Math.min(Math.max(cfg.pad || 48, 28), 110));
       var gap = pad * 2;
-      var colW = cfg.twoPage
+      var colW = effectiveTwoPage
         ? Math.max(220, (vw - pad * 4) / 2)
-        : Math.max(260, vw - pad * 2);
-      var rule = cfg.twoPage ? 'column-rule: 1px solid rgba(128,128,128,0.18) !important;' : 'column-rule: none !important;';
+        : Math.max(220, vw - pad * 2);
+      var rule = effectiveTwoPage ? 'column-rule: 1px solid rgba(128,128,128,0.18) !important;' : 'column-rule: none !important;';
       layoutCSS =
         'html { height: 100vh !important; overflow-y: hidden !important; overflow-x: hidden !important; }' +
         'body {' +
         '  height: 100vh !important;' +
         '  margin: 0 !important;' +
-        '  padding: 26px ' + pad + 'px 34px ' + pad + 'px !important;' +
+        '  padding: ' + (isPhoneWidth ? '18px ' : '26px ') + pad + 'px ' + (isPhoneWidth ? '22px ' : '34px ') + pad + 'px !important;' +
         '  max-width: none !important;' +
         '  column-width: ' + colW + 'px !important;' +
         '  column-gap: ' + gap + 'px !important;' +
@@ -513,12 +517,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         '}' +
         'img, figure, blockquote { break-inside: avoid; max-height: calc(100vh - 120px) !important; object-fit: contain; }';
     } else {
+      var scrollPad = isPhoneWidth ? Math.min(Math.max(cfg.pad || 20, 14), 24) : (cfg.pad || 48);
       layoutCSS =
         'html { height: auto !important; overflow-y: auto !important; overflow-x: hidden !important; }' +
         'body {' +
         '  height: auto !important;' +
         '  margin: 0 auto !important;' +
-        '  padding: 28px ' + cfg.pad + 'px 96px ' + cfg.pad + 'px !important;' +
+        '  padding: ' + (isPhoneWidth ? '18px ' : '28px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
         '  max-width: 780px !important;' +
         '  column-count: 1 !important;' +
         '  column-width: auto !important;' +
