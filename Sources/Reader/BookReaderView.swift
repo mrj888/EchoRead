@@ -63,6 +63,9 @@ public struct BookReaderView: View {
     @State private var editingHighlight: HighlightRecord?
     @State private var showChrome = true
     @State private var showLeftRail = true
+    @State private var showSpeechSettings = false
+    @State private var customSleepMinutesText = ""
+    @State private var sliderDragFraction: Double? = nil
     @State private var toastMessage: String?
     @State private var showMarkdownExporter = false
     @State private var exportMarkdownDoc = MarkdownExportDocument(text: "")
@@ -931,7 +934,7 @@ public struct BookReaderView: View {
                         .buttonStyle(.plain)
                     }
                 }
-            } else if !speech.currentSentence.isEmpty {
+            } else if isCompactLayout && !speech.currentSentence.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
                     Button {
                         jumpToSpokenLocation()
@@ -1024,73 +1027,214 @@ public struct BookReaderView: View {
                     speechSleepMenu
                 }
             } else {
-                HStack(spacing: 14) {
+                HStack(spacing: 22) {
+                    Spacer(minLength: 0)
+
+                    Button {
+                        jumpToSpokenLocation()
+                    } label: {
+                        Text(L10n.t("回到朗读处", "Locate"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.t("定位到当前朗读所在页", "Jump to Spoken Location"))
+
                     Button { speech.previousSentence() } label: {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 18, weight: .medium))
-                            .frame(width: 34, height: 34)
+                        Image(systemName: "backward.end")
+                            .font(.system(size: 15, weight: .light))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                            .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("上一句")
+                    .help(L10n.t("上一句", "Previous Sentence"))
 
                     Button {
                         if speech.state == .playing || speech.state == .preparing { speech.pause() }
                         else if speech.state == .paused { speech.resume() }
                         else { speech.start(text: currentReadableText()) }
                     } label: {
-                        Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(settings.theme.detailColor)
-                            .frame(width: 46, height: 46)
-                            .contentShape(Circle())
+                        ZStack {
+                            Circle()
+                                .fill(settings.theme.detailColor)
+                                .frame(width: 42, height: 42)
+                            Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.fill" : "play.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(settings.theme.backgroundColor)
+                                .offset(x: (speech.state == .playing || speech.state == .preparing) ? 0 : 1)
+                        }
+                        .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help(speech.state == .playing ? "暂停" : "播放")
+                    .help(speech.state == .playing ? L10n.t("暂停", "Pause") : L10n.t("播放", "Play"))
 
                     Button { speech.nextSentence() } label: {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 18, weight: .medium))
-                            .frame(width: 34, height: 34)
+                        Image(systemName: "forward.end")
+                            .font(.system(size: 15, weight: .light))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                            .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("下一句")
+                    .help(L10n.t("下一句", "Next Sentence"))
 
-                    Text("\(speech.currentIndex + 1)/\(max(speech.totalSentences, 1))")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    Menu {
+                        ForEach([Float(0.75), 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                            Button {
+                                speech.speedMultiplier = rate
+                            } label: {
+                                HStack {
+                                    Text("\(String(format: "%.2gx", rate))")
+                                    if abs(speech.speedMultiplier - rate) < 0.01 { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        Text("\(String(format: "%.2gx", speech.speedMultiplier))")
+                            .font(.system(size: 13).monospacedDigit())
+                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                            .frame(minWidth: 32, minHeight: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.t("调节朗读语速", "Playback Speed"))
 
                     Button {
-                        jumpToSpokenLocation()
+                        showSpeechSettings.toggle()
                     } label: {
-                        Label(L10n.t("回到朗读处", "Locate"), systemImage: "location.fill")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(settings.theme.detailColor.opacity(0.14), in: Capsule())
-                            .foregroundStyle(settings.theme.detailColor)
+                        HStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 15, weight: .light))
+                            if let rem = speech.sleepRemainingSeconds {
+                                Text("\(rem / 60):\(String(format: "%02d", rem % 60))")
+                                    .font(.caption2.monospacedDigit())
+                            }
+                        }
+                        .foregroundStyle(showSpeechSettings || speech.sleepRemainingSeconds != nil || speech.sleepOption == .endOfChapter ? settings.theme.detailColor : settings.theme.textColor.opacity(0.82))
+                        .frame(minWidth: 28, minHeight: 28)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("定位到当前朗读所在页")
-
-                    Spacer()
-
-                    speechSpeedMenu
-                    speechVoiceMenu
-                    speechSleepMenu
+                    .help(L10n.t("听书设置（音色 / 定时停止）", "Audiobook Settings (Voice / Sleep Timer)"))
+                    .popover(isPresented: $showSpeechSettings, arrowEdge: .top) {
+                        speechSettingsPopover
+                    }
 
                     Button { speech.stop() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .light))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.72))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(L10n.t("关闭听书", "Stop Listening"))
+
+                    Spacer(minLength: 0)
                 }
             }
         }
         .padding(.horizontal, isCompactLayout ? 14 : 28)
-        .padding(.vertical, 9)
-        .background(settings.theme.sideColor.opacity(0.45))
+        .padding(.vertical, isCompactLayout ? 9 : 11)
+        .background(settings.theme.sideColor)
+    }
+
+    private var speechSettingsPopover: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(L10n.t("听书设置", "Audiobook Settings"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(settings.theme.textColor)
+                Spacer()
+                Button { showSpeechSettings = false } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack {
+                Text(L10n.t("音色", "Voice"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(settings.theme.textColor.opacity(0.85))
+                Spacer()
+                Picker("", selection: $speech.selectedVoiceIdentifier) {
+                    Text(L10n.t("自动优选", "Auto")).tag("")
+                    ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                        Text(voice.displayName).tag(voice.id)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 190)
+            }
+
+            Divider().opacity(0.25)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L10n.t("定时停止", "Sleep Timer"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.85))
+                    Spacer()
+                    if let rem = speech.sleepRemainingSeconds {
+                        Text(L10n.t("剩余 \(rem / 60):\(String(format: "%02d", rem % 60))", "\(rem / 60):\(String(format: "%02d", rem % 60)) left"))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(settings.theme.detailColor)
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    ForEach(SleepTimerOption.allCases) { opt in
+                        let isSelected = speech.sleepOption == opt && (opt != .off || speech.sleepRemainingSeconds == nil)
+                        Button {
+                            speech.sleepOption = opt
+                        } label: {
+                            Text(opt.label)
+                                .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(
+                                    isSelected ? settings.theme.detailColor : settings.theme.textColor.opacity(0.08),
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                )
+                                .foregroundStyle(isSelected ? settings.theme.backgroundColor : settings.theme.textColor)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text(L10n.t("自定义", "Custom"))
+                        .font(.caption)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                    TextField(L10n.t("分钟", "min"), text: $customSleepMinutesText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 68)
+                        .font(.caption.monospacedDigit())
+                    Text(L10n.t("分钟后停止", "min"))
+                        .font(.caption)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                    Spacer()
+                    Button(L10n.t("设定", "Set")) {
+                        if let mins = Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)), mins > 0 {
+                            speech.setCustomSleepTimer(minutes: mins)
+                            customSleepMinutesText = ""
+                        }
+                    }
+                    .font(.caption.weight(.medium))
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.theme.detailColor)
+                    .disabled((Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)) ?? 0) <= 0)
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 310)
+        .background(settings.theme.popupColor)
     }
 
     // MARK: - Bottom Progress Bar
@@ -1255,39 +1399,73 @@ public struct BookReaderView: View {
         .buttonStyle(.plain)
     }
 
+    private func morandiProgressTrack(fraction: Double, onScrub: @escaping (Double, Bool) -> Void) -> some View {
+        let displayed = min(max(sliderDragFraction ?? fraction, 0), 1)
+        return GeometryReader { geo in
+            let w = max(geo.size.width, 1)
+            let thumbX = w * displayed
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(settings.theme.textColor.opacity(0.14))
+                    .frame(height: 2)
+                Capsule()
+                    .fill(settings.theme.accent)
+                    .frame(width: max(thumbX, 0), height: 2)
+                Circle()
+                    .fill(settings.theme.accent)
+                    .frame(width: sliderDragFraction == nil ? 9 : 11, height: sliderDragFraction == nil ? 9 : 11)
+                    .offset(x: max(0, min(thumbX - (sliderDragFraction == nil ? 4.5 : 5.5), w - 11)))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let f = min(max(value.location.x / w, 0), 1)
+                        sliderDragFraction = f
+                        onScrub(f, false)
+                    }
+                    .onEnded { value in
+                        let f = min(max(value.location.x / w, 0), 1)
+                        sliderDragFraction = nil
+                        onScrub(f, true)
+                    }
+            )
+        }
+        .frame(height: 20)
+    }
+
     private var readingFooterBar: some View {
-        HStack(spacing: isCompactLayout ? 8 : 16) {
-            Text("\(progressPercent)%")
+        let displayPercent: Int = {
+            if let f = sliderDragFraction { return Int((f * 100).rounded()) }
+            return progressPercent
+        }()
+        return HStack(spacing: isCompactLayout ? 8 : 16) {
+            Text("\(displayPercent)%")
                 .font(.caption.monospacedDigit().weight(.medium))
                 .foregroundStyle(settings.theme.detailColor)
                 .frame(minWidth: 34, alignment: .leading)
 
             if let epub, epub.chapters.count > 1 {
-                Slider(
-                    value: Binding(
-                        get: { Double(chapterIndex) },
-                        set: { goToChapter(Int($0.rounded())) }
-                    ),
-                    in: 0...Double(epub.chapters.count - 1),
-                    step: 1
-                )
-                .controlSize(.mini)
-                .tint(settings.theme.accent)
+                let total = Double(epub.chapters.count - 1)
+                let currentFraction = total > 0 ? Double(chapterIndex) / total : 0
+                morandiProgressTrack(fraction: currentFraction) { frac, _ in
+                    let target = Int((frac * total).rounded())
+                    if target != chapterIndex {
+                        goToChapter(target)
+                    }
+                }
             } else if let pdf, pdf.pageCount > 1 {
-                Slider(
-                    value: Binding(
-                        get: { Double(pdfPageIndex) },
-                        set: { pdfPageIndex = Int($0.rounded()) }
-                    ),
-                    in: 0...Double(pdf.pageCount - 1),
-                    step: 1
-                )
-                .controlSize(.mini)
-                .tint(settings.theme.accent)
+                let total = Double(pdf.pageCount - 1)
+                let currentFraction = total > 0 ? Double(pdfPageIndex) / total : 0
+                morandiProgressTrack(fraction: currentFraction) { frac, _ in
+                    let target = Int((frac * total).rounded())
+                    if target != pdfPageIndex {
+                        pdfPageIndex = target
+                    }
+                }
             } else {
-                ProgressView(value: computeProgressFraction())
-                    .tint(settings.theme.accent)
-                    .scaleEffect(x: 1, y: 0.55, anchor: .center)
+                morandiProgressTrack(fraction: computeProgressFraction()) { _, _ in }
             }
 
             HStack(spacing: 6) {
