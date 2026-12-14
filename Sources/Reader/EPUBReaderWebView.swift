@@ -86,8 +86,8 @@ public final class EPUBWebBridge: ObservableObject {
         applyHighlights(currentHighlights)
         applySpokenSentence(currentSpokenSentence)
         if let ratio = pendingScrollRatio {
-            eval("window.__echoSetScrollRatio && window.__echoSetScrollRatio(\(ratio));")
             pendingScrollRatio = nil
+            eval("window.__echoSetScrollRatio && window.__echoSetScrollRatio(\(ratio));")
         }
     }
 
@@ -434,6 +434,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   var totalPageCount = 1;
   var autoFollowSpoken = true;
   var programmaticScrollUntil = 0;
+  var pendingRestoreRatio = null;
+  var suppressScrollReportUntil = 0;
   var boundaryArmedDir = 0;
   var boundaryArmTimer = null;
   var boundaryHintTimer = null;
@@ -500,6 +502,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         total: totalPageCount
       });
     }
+    if (Date.now() < suppressScrollReportUntil || pendingRestoreRatio !== null) return;
     if (currentCfg.paginated && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoScroll) {
       var ratio = totalPageCount <= 1 ? 0 : currentPageIndex / (totalPageCount - 1);
       window.webkit.messageHandlers.echoScroll.postMessage(ratio);
@@ -703,15 +706,38 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     window.scrollBy({ top: dir * step, behavior: 'smooth' });
   };
 
-  window.__echoSetScrollRatio = function(ratio) {
+  function applyScrollRatioNow(ratio) {
     if (currentCfg.paginated) {
       recalcPages();
       var idx = Math.min(Math.max(Math.round(ratio * Math.max(totalPageCount - 1, 0)), 0), Math.max(totalPageCount - 1, 0));
-      goToPage(idx, false);
+      currentPageIndex = idx;
+      window.scrollTo({ left: currentPageIndex * pageWidth(), top: 0, behavior: 'auto' });
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoPageInfo) {
+        window.webkit.messageHandlers.echoPageInfo.postMessage({ current: currentPageIndex + 1, total: totalPageCount });
+      }
       return;
     }
     var maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
     window.scrollTo(0, ratio * maxScroll);
+  }
+
+  window.__echoSetScrollRatio = function(ratio) {
+    var clamped = Math.min(Math.max(Number(ratio) || 0, 0), 1);
+    pendingRestoreRatio = clamped;
+    suppressScrollReportUntil = Date.now() + 450;
+    applyScrollRatioNow(clamped);
+    requestAnimationFrame(function() {
+      if (pendingRestoreRatio !== null) applyScrollRatioNow(pendingRestoreRatio);
+    });
+    setTimeout(function() {
+      if (pendingRestoreRatio !== null) applyScrollRatioNow(pendingRestoreRatio);
+    }, 100);
+    setTimeout(function() {
+      if (pendingRestoreRatio !== null) {
+        applyScrollRatioNow(pendingRestoreRatio);
+        pendingRestoreRatio = null;
+      }
+    }, 260);
   };
 
   window.addEventListener('resize', function() {
@@ -913,14 +939,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
   var scrollTimer = null;
   window.addEventListener('scroll', function() {
+    if (Date.now() < suppressScrollReportUntil || pendingRestoreRatio !== null) return;
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function() {
+      if (Date.now() < suppressScrollReportUntil || pendingRestoreRatio !== null) return;
+      if (currentCfg.paginated) return;
       var maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
       var ratio = Math.min(Math.max(window.scrollY / maxScroll, 0), 1);
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoScroll) {
         window.webkit.messageHandlers.echoScroll.postMessage(ratio);
       }
-    }, 200);
+    }, 180);
   }, { passive: true });
 })();
 """#

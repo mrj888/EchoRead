@@ -1,4 +1,4 @@
-# 阅声 EchoRead `v1.1.0`
+# 阅声 EchoRead `v1.1.1`
 
 > 纯本地优先、无广告、无强制云同步的多端电子书阅读与听书应用（**macOS 14+ / iOS 17+ / iPadOS 17+ / Windows 10 & 11 x64**）。
 >

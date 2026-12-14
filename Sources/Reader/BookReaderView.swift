@@ -28,6 +28,7 @@ private struct SearchHit: Identifiable {
 
 public struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -217,6 +218,16 @@ public struct BookReaderView: View {
         .onDisappear {
             speech.stop()
             persistProgress()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .inactive || phase == .background {
+                persistProgress()
+            }
+        }
+        .onChange(of: speech.state) { _, newState in
+            if newState == .paused || newState == .idle {
+                persistProgress()
+            }
         }
         .background(keyboardShortcutsLayer)
         .fileExporter(
