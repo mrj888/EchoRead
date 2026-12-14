@@ -1,30 +1,91 @@
 # 阅声 EchoRead
 
-SwiftUI 原生阅读器 M0 工程。支持目标：iOS/iPadOS 17+、macOS 14+。
+> 纯本地优先、无广告、无强制云同步的 Apple 原生多端电子书阅读与听书应用（macOS 14+ / iOS 17+ / iPadOS 17+）。
 
-打开 `EchoRead.xcodeproj`，选择 EchoRead scheme 和 My Mac / iPhone Simulator。核心是本地 Swift Package `EchoReadKit`；ZIPFoundation 固定 0.9.20。首次解析依赖需要网络，运行不依赖服务端。
+---
 
-```sh
-swift build
-swift test
-xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
-xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-```
+## 核心功能
 
-安装完整 Xcode 后，在 Xcode Settings > Locations 选择 Command Line Tools，并安装 iOS Simulator runtime。UI测试选择实际可用模拟器或 My Mac；核心单元测试也可打开 Package.swift 后在 EchoReadPackage scheme 执行。
+### 1. 书架管理与 16 种格式导入
+- **拖拽或按钮导入**：点击右上角 `+` 或直接把本地电子书/文档拖进书架，自动 SHA-256 去重、提取封面/书名/作者/目录并持久化保存在本机。
+- **支持 16 种本地格式**：
+  - **电子书**：`EPUB`、`PDF`、`MOBI` / `PRC` / `AZW` / `AZW3`（免 DRM 原生解压）、`FB2`
+  - **漫画 / 图集**：`CBZ`（自动按页序生成图文书，首页作封面，支持灯箱缩放）
+  - **文本与办公文档**：`TXT`（自动识别 UTF-8 / GB18030 编码并智能切分章节）、`Markdown (.md)`、`HTML`、`WebArchive`（Safari 网页归档）、`RTF`、`DOC` / `DOCX`、`ODT`
+- **书库整理**：支持「全部书籍」「最近阅读」「全部笔记」、自定义分组、书架搜索、多维度排序，以及单本书已读时长与阅读进度展示。
 
-`project.yml` 是 XcodeGen 工程配置；修改配置后 `xcodegen generate`。已生成 xcodeproj，不要求用户安装 XcodeGen 才能打开。
+### 2. 沉浸阅读与真实翻页
+- **双页 / 单页自由切换**：
+  - 点击顶部工具栏 **📖 书页图标** 或进入 **`Aa`（排版与主题）** 一键切换。
+  - **双页模式**自动启用左右真实翻页（带中缝书脊线，按窗口整宽像素对齐分页，不偏位不截断）；**单页模式**可在「上下滚动」与「左右翻页」间自由切换。
+  - 支持点击页面左右边缘、键盘 `← / →`、滚轮/触控板翻页，章尾/章首自动续切下一章/上一章。
+- **6 套阅读主题与精细排版**：暖白、纯白、护眼、静蓝、深灰、纯黑；支持字号（12–36 pt）、行距、页边距、段间距、段首缩进（首行空两格）及系统默认 / 宋体 / 苹方 / Georgia 字体切换。
+- **沉浸交互与图片灯箱**：单击正文空白处隐藏/展开顶部工具栏；点击正文插图直接全屏暗色灯箱查看（支持滚轮缩放、`ESC` 关闭）；底部常驻极细全书进度滑块，随时可点击或拖动直达全书任意章节/页码。
 
-书架目前为空；“技术验证”可以临时打开真实 EPUB/PDF、显示内容、试播系统语音、查看范围回调、对输入文本执行中文/英文 FTS5 搜索。EPUB 探针能读未加密 XHTML/HTML spine，并用 EPUB 3 nav 或 EPUB 2 NCX 给章节标题；没有目录时仍显示“第 N 节”。不会假装已实现完整书库导入。样本在 `Tests/Fixtures`。
+### 3. 划线、批注、书签与全书检索
+- **选中文字即操作**（支持**原生右键菜单**与**底部浮动条**）：
+  - **从这里开始朗读**
+  - **4 色划线**（明黄、阅读蓝、青绿、浅粉）
+  - **批注 / 写评论**、复制
+- **点击正文已划线文字**：直接弹出批注编辑窗，可改颜色、改评论或一键删除划线。
+- **全局笔记库 & 导出**：书架左侧「全部笔记」可跨书检索全部划线与评论并一键跳转原文；单本书支持将划线、批注、书签直接保存为本地 `.md` 文件或复制到剪贴板。
+- **全书搜索**：内置 SQLite FTS5 + 中文分词引擎，支持中英文关键词全书检索并点击直达章节/页码。
 
-进度、限制和验收证据见 [Docs/STATUS.md](Docs/STATUS.md)。
+### 4. 听书朗读（离线自然人声 + 可选云端 AI 音色）
+- **本机精选离线人声**：自动过滤 macOS 机械音，自动优选已安装的 Apple 优质/增强自然人声（如 **翰 / 丽莲 / 悦 / 林菲 / 淑芬 / 美佳 / 诺拉**），断网免费无限听。
+- **可选云端真人 AI 音色**：内置微软 Azure（晓晓、云希，Azure 免费层 F0 每月含 50 万字符免费额度）与火山引擎豆包语音（剪映同款温柔淑女、磁性解说），在「音色 → 配置云端语音密钥…」填写个人密钥后即可直连使用，支持下一句后台预取。
+- **听书不抢画面 + 一键回到朗读处**：朗读时可自由翻页浏览前后章节不打断播放；点击听书条上的 **「📍 回到朗读处」** 或点击正在读的那句文字即可瞬间定位回朗读所在页。
+- **精确断点续听 & 媒体键**：每读一句自动落盘保存进度，意外关闭再打开仍可从上次那一句继续；支持倍速（0.75x–2.0x）、睡眠定时（15/30/60 分钟或播完本章），以及 **Mac 键盘媒体键 / AirPods** 控播。
 
-仅有 Command Line Tools 时，可验证核心：
-```sh
-swift run --package-path Verification Verify "$PWD/Tests/Fixtures"
-```
-此命令通过不等于完整 App 或 XCTest 验收通过。当前完整构建受 SwiftDataMacros 和 Xcode 缺失阻断。
+### 5. 一键本地备份与恢复（零云同步丢文件风险）
+- 点击书架右上角 **硬盘图标「备份」→ 导出完整本地备份…**，可将全部书籍、封面、阅读进度、阅读时长、分组、划线、批注与书签打包为单个 `.zip` 存至外置硬盘或任意目录，随时一键无损恢复（也可通过 AirDrop 传到 iPhone / iPad 恢复）。
 
-云端验收配置：`.github/workflows/m0.yml` 使用 GitHub Actions macOS 构建机。发往 `main` 的 pull request 会运行 **EchoRead M0 validation**，也可以手动触发。不需要本机先装 Xcode。私有仓库会使用账号的 Actions 额度。
+---
 
-本地统一验收：`Scripts/verify-m0.sh`；仅验证核心：`Scripts/verify-m0.sh --core-only`。脚本日志默认保存至 `Artifacts/Verification/`，人工验收清单见 `Docs/M0-MANUAL-CHECKLIST.md`。
+## 快捷键一览（macOS）
+
+| 快捷键 | 功能 |
+|---|---|
+| `Space`（空格键） | 播放 / 暂停听书（搜索或输入批注时自动避让） |
+| `←` / `→` | 上一页 / 下一页（分页模式） |
+| `⌘ + ←` / `⌘ + →` | 上一章 / 下一章（或 PDF 上/下一页） |
+| `⌘ + F` | 打开全书搜索 |
+| `⌘ + B` | 添加 / 取消当前位置书签 |
+| `ESC` | 关闭图片放大灯箱 |
+
+---
+
+## 安装与使用指南
+
+### macOS 安装（Apple Silicon M1/M2/M3/M4）
+1. 从 GitHub Actions 产物下载 `EchoRead-M0-Mac-arm64.zip` 并解压，将 `阅声.app`（或 `EchoRead.app`）拖入「应用程序」文件夹。
+2. **首次打开提示**：由于目前使用 ad-hoc 本地签名（尚未进行 Apple Developer ID 公证），首次双击如遇系统拦截，请按住 **Control 键点击图标 → 打开**，或前往 **系统设置 → 隐私与安全性** 底部点击「仍要打开」。
+
+### 强烈推荐：下载免费离线高清中文人声
+在 Mac 上打开 **系统设置 → 辅助功能 → 朗读内容 → 系统声音 → 管理声音（ⓘ）**，搜索 **中文**，免费下载以下 **优质（Premium）** 离线人声：
+- **Yue（优质）** — 阅声内显示为 `普通话 · 悦（自然女声）`
+- **Lilian（优质）** — 阅声内显示为 `普通话 · 丽莲（自然女声）`
+- **Han（优质）** — 阅声内显示为 `普通话 · 翰（自然男声）`
+
+下载完成后重启 **阅声** 即可自动识别并优先使用，永久免费、完全离线。
+
+---
+
+## 开发者构建与云端打包
+
+- **技术栈**：Swift 5.9+、SwiftUI、SwiftData、WKWebView（`WKContentWorld.defaultClient` 隔离桥接 + `WKContentRuleList` 拦截外链）、PDFKit、AVFoundation、MediaPlayer、SQLite3 FTS5 + NaturalLanguage、ZIPFoundation (`0.9.20`)。
+- **工程结构**：
+  - `Sources/Core`：共享模型、备份归档、多格式解析（MOBI/AZW3/FB2/CBZ）
+  - `Sources/EPUBEngine`：EPUB 容器安全解压、OPF/Nav/NCX 解析、纯文本提取
+  - `Sources/Persistence`：SwiftData 模型、原子导入与多格式转换、本地备份/恢复、Markdown 导出
+  - `Sources/Library`：书架、分组、全局笔记库与 M0 诊断面板
+  - `Sources/Reader`：沉浸阅读器、单/双页翻页、主题排版、右键菜单、听书引擎、云端 AI 语音客户端
+  - `Sources/Search`：SQLite FTS5 + 中英文分词检索
+- **本地构建（需完整 Xcode）**：
+  ```sh
+  swift test
+  xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+  xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  ```
+- **云端自动构建与打包**：`.github/workflows/m0.yml` 在 `macos-15` 上自动执行核心验证、单元测试、macOS UI 测试、iOS 模拟器编译，并打包输出 Apple Silicon `EchoRead-M0-Mac-arm64.zip` 与 `SHA256SUMS.txt`。
+- 详细开发记录与验证日志见 [Docs/STATUS.md](Docs/STATUS.md) 与 [ROADMAP.md](ROADMAP.md)。
