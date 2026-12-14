@@ -1,8 +1,12 @@
 # 阅声 EchoRead `v1.1.1`
 
-> 纯本地优先、无广告、无强制云同步的多端电子书阅读与听书应用（**macOS 14+ / iOS 17+ / iPadOS 17+ / Windows 10 & 11 x64**）。
+> **这是什么？**  
+> **阅声（EchoRead）** 是一款开源、纯本地优先、无广告、不强制云同步的跨平台电子书阅读与离线听书软件，支持 **macOS 14+ / iOS 17+ / iPadOS 17+ / Windows 10 & 11 (x64)**。书库与笔记 100% 存储在你自己的设备上，断网也能免费使用自然人声听书。
 >
-> **最新版下载**：[GitHub Releases](https://github.com/mrj888/EchoRead/releases) ｜ **完整版本更新记录**：[CHANGELOG.md](CHANGELOG.md)
+> **支持什么格式？（共 16 种本地格式，拖入即读）**  
+> `EPUB` · `PDF` · `MOBI` / `PRC` / `AZW` / `AZW3` · `FB2` · `CBZ` · `TXT` · `Markdown (.md)` · `HTML` · `WebArchive` · `RTF` · `DOC` / `DOCX` · `ODT`
+>
+> **最新版下载**：[GitHub Releases](https://github.com/mrj888/EchoRead/releases) ｜ **版本更新日志**：[CHANGELOG.md](CHANGELOG.md) ｜ **开源协议**：[MIT License](LICENSE)
 
 ---
 
