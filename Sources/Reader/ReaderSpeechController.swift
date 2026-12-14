@@ -68,12 +68,17 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private var generation: Int = 0
     private var activeUtterance: AVSpeechUtterance?
     private var sleepTimer: Timer?
+    private var backgroundActivity: NSObjectProtocol?
+    #if os(iOS)
+    private var interruptionObserver: NSObjectProtocol?
+    #endif
 
     public override init() {
         super.init()
         synthesizer.delegate = self
         #if os(iOS)
         synthesizer.usesApplicationAudioSession = true
+        installAudioInterruptionObserver()
         #endif
         let savedSpeed = UserDefaults.standard.float(forKey: "echoread.speech.speed")
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
@@ -87,6 +92,63 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             self.selectedVoiceIdentifier = savedVoice
         }
     }
+
+    private func beginBackgroundPlaybackProtection() {
+        #if os(macOS)
+        if backgroundActivity == nil {
+            backgroundActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "EchoRead background audiobook playback"
+            )
+        }
+        #elseif os(iOS)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [])
+        try? session.setActive(true)
+        #endif
+    }
+
+    private func endBackgroundPlaybackProtection(deactivateAudioSession: Bool) {
+        #if os(macOS)
+        if let activity = backgroundActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            backgroundActivity = nil
+        }
+        #elseif os(iOS)
+        if deactivateAudioSession {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private func installAudioInterruptionObserver() {
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let info = note.userInfo,
+                  let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
+            let optionsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch type {
+                case .began:
+                    if self.state == .playing { self.pause() }
+                case .ended:
+                    if options.contains(.shouldResume), self.state == .paused {
+                        self.resume()
+                    }
+                @unknown default:
+                    break
+                }
+            }
+        }
+    }
+    #endif
 
     public var activeVoiceLabel: String {
         if let curated = Self.curatedVoices().first(where: { $0.id == selectedVoiceIdentifier }) {
@@ -285,12 +347,14 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     public func pause() {
         if state == .playing, synthesizer.pauseSpeaking(at: .immediate) {
             state = .paused
+            endBackgroundPlaybackProtection(deactivateAudioSession: false)
             updateNowPlaying(isPlaying: false)
         }
     }
 
     public func resume() {
         guard state == .paused else { return }
+        beginBackgroundPlaybackProtection()
         if synthesizer.continueSpeaking() {
             state = .playing
             updateNowPlaying(isPlaying: true)
@@ -324,6 +388,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             sleepTimer?.invalidate()
             sleepTimer = nil
             sleepRemainingSeconds = nil
+            endBackgroundPlaybackProtection(deactivateAudioSession: true)
             clearNowPlaying()
         }
     }
@@ -408,13 +473,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         let sentence = segments[currentIndex].text
         currentSentence = sentence
         onSentenceChanged?(currentIndex)
+        beginBackgroundPlaybackProtection()
         updateNowPlaying(isPlaying: true)
-
-        #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
-        try? session.setActive(true)
-        #endif
 
         let utterance = AVSpeechUtterance(string: sentence)
         utterance.voice = resolveVoice(for: sentence)
