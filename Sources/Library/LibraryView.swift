@@ -509,7 +509,7 @@ public struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Circle()
-                                .fill((HighlightColor(rawValue: item.color) ?? .yellow).swiftUIColor)
+                                .fill(HighlightColor.decode(item.color).color.swiftUIColor)
                                 .frame(width: 10, height: 10)
                             Text(ownerBook?.title ?? "已删除书籍")
                                 .font(.caption.weight(.semibold))

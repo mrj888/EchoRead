@@ -217,6 +217,50 @@ public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
         case .pink: return "rgba(238, 122, 148, 0.32)"
         }
     }
+
+    public var strokeHex: String {
+        switch self {
+        case .yellow: return "#C99214"
+        case .blue: return "#3B7DD8"
+        case .green: return "#3D9460"
+        case .pink: return "#D45D79"
+        }
+    }
+
+    public static func encode(color: HighlightColor, style: HighlightStyle) -> String {
+        style == .marker ? color.rawValue : "\(color.rawValue):\(style.rawValue)"
+    }
+
+    public static func decode(_ raw: String) -> (color: HighlightColor, style: HighlightStyle) {
+        let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+        let color = HighlightColor(rawValue: parts.first ?? "") ?? .yellow
+        let style = parts.count > 1 ? (HighlightStyle(rawValue: parts[1]) ?? .marker) : .marker
+        return (color, style)
+    }
+}
+
+public enum HighlightStyle: String, CaseIterable, Identifiable, Sendable {
+    case marker
+    case underline
+    case wavy
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .marker: return L10n.t("荧光", "Marker")
+        case .underline: return L10n.t("直线", "Line")
+        case .wavy: return L10n.t("波浪", "Wavy")
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .marker: return "highlighter"
+        case .underline: return "underline"
+        case .wavy: return "water.waves"
+        }
+    }
 }
 
 @MainActor
@@ -249,6 +293,9 @@ public final class ReaderSettingsStore: ObservableObject {
     }
     @Published public var turnMode: ReaderTurnMode {
         didSet { UserDefaults.standard.set(turnMode.rawValue, forKey: "echoread.turnMode") }
+    }
+    @Published public var highlightStyle: HighlightStyle {
+        didSet { UserDefaults.standard.set(highlightStyle.rawValue, forKey: "echoread.highlightStyle") }
     }
     @Published public var appLanguage: AppLanguage {
         didSet {
@@ -283,6 +330,7 @@ public final class ReaderSettingsStore: ObservableObject {
         self.firstLineIndent = d.bool(forKey: "echoread.firstLineIndent")
         self.pageLayout = ReaderPageLayout(rawValue: d.string(forKey: "echoread.pageLayout") ?? "") ?? .single
         self.turnMode = ReaderTurnMode(rawValue: d.string(forKey: "echoread.turnMode") ?? "") ?? .scroll
+        self.highlightStyle = HighlightStyle(rawValue: d.string(forKey: "echoread.highlightStyle") ?? "") ?? .marker
         self.appLanguage = AppLanguage(rawValue: d.string(forKey: "echoread.language") ?? "") ?? .system
     }
 }

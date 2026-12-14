@@ -59,6 +59,7 @@ public struct BookReaderView: View {
     @State private var showNoteEditor = false
     @State private var draftNoteText = ""
     @State private var draftHighlightColor: HighlightColor = .yellow
+    @State private var draftHighlightStyle: HighlightStyle = .marker
     @State private var editingHighlight: HighlightRecord?
     @State private var showChrome = true
     @State private var showLeftRail = true
@@ -100,8 +101,13 @@ public struct BookReaderView: View {
         highlights
             .filter { $0.chapterIndex == chapterIndex }
             .map {
-                let color = HighlightColor(rawValue: $0.color) ?? .yellow
-                return HighlightRenderItem(quote: $0.quote, colorRGBA: color.cssRGBA)
+                let decoded = HighlightColor.decode($0.color)
+                return HighlightRenderItem(
+                    quote: $0.quote,
+                    colorRGBA: decoded.color.cssRGBA,
+                    style: decoded.style.rawValue,
+                    strokeColor: decoded.color.strokeHex
+                )
             }
     }
 
@@ -601,8 +607,9 @@ public struct BookReaderView: View {
                         spokenChapterIndex = chapterIndex
                         speech.nowPlayingChapterTitle = currentChapterTitle
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
-                    case .highlight(let quote, let color):
-                        addHighlight(quote: quote, note: "", color: color)
+                    case .highlight(let quote, let color, let style):
+                        settings.highlightStyle = style
+                        addHighlight(quote: quote, note: "", color: color, style: style)
                         selectedText = ""
                         webBridge.clearSelection()
                     case .annotate(let quote):
@@ -610,12 +617,15 @@ public struct BookReaderView: View {
                         editingHighlight = nil
                         draftNoteText = ""
                         draftHighlightColor = .yellow
+                        draftHighlightStyle = settings.highlightStyle
                         showNoteEditor = true
                     case .tapHighlight(let quote):
                         if let match = highlights.first(where: { $0.chapterIndex == chapterIndex && ($0.quote == quote || $0.quote.contains(quote) || quote.contains($0.quote)) }) {
                             editingHighlight = match
                             draftNoteText = match.note
-                            draftHighlightColor = HighlightColor(rawValue: match.color) ?? .yellow
+                            let decoded = HighlightColor.decode(match.color)
+                            draftHighlightColor = decoded.color
+                            draftHighlightStyle = decoded.style
                             showNoteEditor = true
                         }
                     case .toggleChrome:
@@ -651,14 +661,38 @@ public struct BookReaderView: View {
 
     // MARK: - Selection Floating Action Bar
 
+    private var highlightStyleStrip: some View {
+        HStack(spacing: 4) {
+            ForEach(HighlightStyle.allCases) { style in
+                let isSelected = settings.highlightStyle == style
+                Button {
+                    settings.highlightStyle = style
+                } label: {
+                    Text(style.displayName)
+                        .font(.caption2.weight(isSelected ? .semibold : .regular))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            isSelected ? settings.theme.detailColor : Color.secondary.opacity(0.12),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(isSelected ? settings.theme.backgroundColor : .primary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private var selectionActionBar: some View {
         Group {
             if isCompactLayout {
                 VStack(spacing: 10) {
+                    highlightStyleStrip
+
                     HStack(spacing: 16) {
                         ForEach(HighlightColor.allCases) { color in
                             Button {
-                                addHighlight(quote: selectedText, note: "", color: color)
+                                addHighlight(quote: selectedText, note: "", color: color, style: settings.highlightStyle)
                                 selectedText = ""
                                 webBridge.clearSelection()
                             } label: {
@@ -678,6 +712,7 @@ public struct BookReaderView: View {
                             editingHighlight = nil
                             draftNoteText = ""
                             draftHighlightColor = .yellow
+                            draftHighlightStyle = settings.highlightStyle
                             showNoteEditor = true
                         } label: {
                             Label("批注", systemImage: "square.and.pencil")
@@ -715,10 +750,14 @@ public struct BookReaderView: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             } else {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    highlightStyleStrip
+
+                    Divider().frame(height: 18)
+
                     ForEach(HighlightColor.allCases) { color in
                         Button {
-                            addHighlight(quote: selectedText, note: "", color: color)
+                            addHighlight(quote: selectedText, note: "", color: color, style: settings.highlightStyle)
                             selectedText = ""
                             webBridge.clearSelection()
                         } label: {
@@ -728,7 +767,7 @@ public struct BookReaderView: View {
                                 .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
-                        .help("\(color.displayName)划线")
+                        .help("\(color.displayName) · \(settings.highlightStyle.displayName)")
                     }
 
                     Divider().frame(height: 18)
@@ -737,6 +776,7 @@ public struct BookReaderView: View {
                         editingHighlight = nil
                         draftNoteText = ""
                         draftHighlightColor = .yellow
+                        draftHighlightStyle = settings.highlightStyle
                         showNoteEditor = true
                     } label: {
                         Label("批注/评论", systemImage: "square.and.pencil")
@@ -1411,7 +1451,7 @@ public struct BookReaderView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Circle()
-                                        .fill((HighlightColor(rawValue: item.color) ?? .yellow).swiftUIColor)
+                                        .fill(HighlightColor.decode(item.color).color.swiftUIColor)
                                         .frame(width: 10, height: 10)
                                     Text(item.chapterTitle)
                                         .font(.caption)
@@ -1420,7 +1460,9 @@ public struct BookReaderView: View {
                                     Button("编辑") {
                                         editingHighlight = item
                                         draftNoteText = item.note
-                                        draftHighlightColor = HighlightColor(rawValue: item.color) ?? .yellow
+                                        let decoded = HighlightColor.decode(item.color)
+                                        draftHighlightColor = decoded.color
+                                        draftHighlightStyle = decoded.style
                                         activePanel = nil
                                         showNoteEditor = true
                                     }
@@ -1702,7 +1744,18 @@ public struct BookReaderView: View {
                     .background(draftHighlightColor.swiftUIColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
 
                 HStack(spacing: 12) {
-                    Text("划线颜色").font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.t("划线样式", "Style")).font(.caption).foregroundStyle(.secondary)
+                    Picker("", selection: $draftHighlightStyle) {
+                        ForEach(HighlightStyle.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 200)
+                }
+
+                HStack(spacing: 12) {
+                    Text(L10n.t("划线颜色", "Color")).font(.caption).foregroundStyle(.secondary)
                     ForEach(HighlightColor.allCases) { color in
                         Button {
                             draftHighlightColor = color
@@ -1745,13 +1798,14 @@ public struct BookReaderView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
+                        settings.highlightStyle = draftHighlightStyle
                         if let existing = editingHighlight {
                             existing.note = draftNoteText
-                            existing.color = draftHighlightColor.rawValue
+                            existing.color = HighlightColor.encode(color: draftHighlightColor, style: draftHighlightStyle)
                             try? modelContext.save()
                             refreshAnnotations()
                         } else {
-                            addHighlight(quote: selectedText, note: draftNoteText, color: draftHighlightColor)
+                            addHighlight(quote: selectedText, note: draftNoteText, color: draftHighlightColor, style: draftHighlightStyle)
                             selectedText = ""
                             webBridge.clearSelection()
                         }
@@ -1929,7 +1983,7 @@ public struct BookReaderView: View {
         bookmarks = (try? modelContext.fetch(bDesc)) ?? []
     }
 
-    private func addHighlight(quote: String, note: String, color: HighlightColor) {
+    private func addHighlight(quote: String, note: String, color: HighlightColor, style: HighlightStyle = .marker) {
         let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let record = HighlightRecord(
@@ -1938,7 +1992,7 @@ public struct BookReaderView: View {
             chapterTitle: currentChapterTitle,
             quote: trimmed,
             note: note,
-            color: color.rawValue
+            color: HighlightColor.encode(color: color, style: style)
         )
         modelContext.insert(record)
         try? modelContext.save()
@@ -2086,6 +2140,8 @@ public struct BookReaderView: View {
             panel.title = L10n.t("保存图片", "Save Image")
             let finishSave: (NSApplication.ModalResponse) -> Void = { response in
                 guard response == .OK, let dest = panel.url else { return }
+                let accessed = dest.startAccessingSecurityScopedResource()
+                defer { if accessed { dest.stopAccessingSecurityScopedResource() } }
                 do {
                     try data.write(to: dest, options: .atomic)
                     showToast(L10n.t("已保存图片", "Image saved"))

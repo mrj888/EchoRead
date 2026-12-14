@@ -6,7 +6,7 @@ import AppKit
 
 public enum ReaderContextAction: Sendable {
     case readFromHere(String)
-    case highlight(String, HighlightColor)
+    case highlight(String, HighlightColor, HighlightStyle)
     case annotate(String)
     case tapHighlight(String)
     case toggleChrome
@@ -19,10 +19,14 @@ public enum ReaderContextAction: Sendable {
 public struct HighlightRenderItem: Equatable, Sendable {
     public let quote: String
     public let colorRGBA: String
+    public let style: String
+    public let strokeColor: String
 
-    public init(quote: String, colorRGBA: String) {
+    public init(quote: String, colorRGBA: String, style: String = "marker", strokeColor: String = "#C99214") {
         self.quote = quote
         self.colorRGBA = colorRGBA
+        self.style = style
+        self.strokeColor = strokeColor
     }
 }
 
@@ -119,7 +123,12 @@ public final class EPUBWebBridge: ObservableObject {
 
     fileprivate func applyHighlights(_ items: [HighlightRenderItem]) {
         currentHighlights = items
-        let payload = items.map { ["quote": $0.quote, "color": $0.colorRGBA] }
+        let payload = items.map { [
+            "quote": $0.quote,
+            "color": $0.colorRGBA,
+            "style": $0.style,
+            "stroke": $0.strokeColor
+        ] }
         if let json = jsonString(payload) {
             eval("window.__echoApplyHighlights && window.__echoApplyHighlights(\(json));")
         }
@@ -203,18 +212,33 @@ private final class EchoReaderWKWebView: WKWebView {
         readItem.representedObject = selected
         menu.insertItem(readItem, at: insertIndex); insertIndex += 1
 
-        let quickHighlight = NSMenuItem(title: L10n.t("划线（明黄）", "Highlight (Yellow)"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
-        quickHighlight.target = self
-        quickHighlight.representedObject = (selected, HighlightColor.yellow)
-        menu.insertItem(quickHighlight, at: insertIndex); insertIndex += 1
+        let lineHighlight = NSMenuItem(title: L10n.t("直线划线", "Underline"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        lineHighlight.target = self
+        lineHighlight.representedObject = (selected, HighlightColor.blue, HighlightStyle.underline)
+        menu.insertItem(lineHighlight, at: insertIndex); insertIndex += 1
 
-        let colorParent = NSMenuItem(title: L10n.t("更多划线颜色", "More Highlight Colors"), action: nil, keyEquivalent: "")
-        let colorSubmenu = NSMenu(title: L10n.t("更多划线颜色", "More Highlight Colors"))
-        for color in HighlightColor.allCases {
-            let item = NSMenuItem(title: L10n.t("\(color.displayName)划线", "Highlight \(color.displayName)"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = (selected, color)
-            colorSubmenu.addItem(item)
+        let wavyHighlight = NSMenuItem(title: L10n.t("波浪线划线", "Wavy Underline"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        wavyHighlight.target = self
+        wavyHighlight.representedObject = (selected, HighlightColor.pink, HighlightStyle.wavy)
+        menu.insertItem(wavyHighlight, at: insertIndex); insertIndex += 1
+
+        let markerHighlight = NSMenuItem(title: L10n.t("荧光涂色", "Marker Highlight"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        markerHighlight.target = self
+        markerHighlight.representedObject = (selected, HighlightColor.yellow, HighlightStyle.marker)
+        menu.insertItem(markerHighlight, at: insertIndex); insertIndex += 1
+
+        let colorParent = NSMenuItem(title: L10n.t("更多划线颜色与样式", "More Colors & Styles"), action: nil, keyEquivalent: "")
+        let colorSubmenu = NSMenu(title: L10n.t("更多划线颜色与样式", "More Colors & Styles"))
+        for style in HighlightStyle.allCases {
+            for color in HighlightColor.allCases {
+                let item = NSMenuItem(title: "\(color.displayName) · \(style.displayName)", action: #selector(handleHighlight(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = (selected, color, style)
+                colorSubmenu.addItem(item)
+            }
+            if style != HighlightStyle.allCases.last {
+                colorSubmenu.addItem(NSMenuItem.separator())
+            }
         }
         colorParent.submenu = colorSubmenu
         menu.insertItem(colorParent, at: insertIndex); insertIndex += 1
@@ -247,8 +271,8 @@ private final class EchoReaderWKWebView: WKWebView {
     }
 
     @objc private func handleHighlight(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? (String, HighlightColor) else { return }
-        onContextAction?(.highlight(pair.0, pair.1))
+        guard let triple = sender.representedObject as? (String, HighlightColor, HighlightStyle) else { return }
+        onContextAction?(.highlight(triple.0, triple.1, triple.2))
     }
 
     @objc private func handleAnnotate(_ sender: NSMenuItem) {
@@ -283,6 +307,9 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.onSelectionChanged = onSelectionChanged
+        context.coordinator.onScrollRatioChanged = onScrollRatioChanged
+        context.coordinator.onContextAction = onContextAction
         context.coordinator.update(
             view: view,
             url: url,
@@ -321,6 +348,9 @@ public struct EPUBReaderWebView: UIViewRepresentable {
     }
 
     public func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.onSelectionChanged = onSelectionChanged
+        context.coordinator.onScrollRatioChanged = onScrollRatioChanged
+        context.coordinator.onContextAction = onContextAction
         context.coordinator.update(
             view: view,
             url: url,
@@ -337,9 +367,9 @@ public struct EPUBReaderWebView: UIViewRepresentable {
 @MainActor
 public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private let bridge: EPUBWebBridge
-    private let onSelectionChanged: (String) -> Void
-    private let onScrollRatioChanged: (Double) -> Void
-    private let onContextAction: (ReaderContextAction) -> Void
+    var onSelectionChanged: (String) -> Void
+    var onScrollRatioChanged: (Double) -> Void
+    var onContextAction: (ReaderContextAction) -> Void
     private var latestSelection: String = ""
     private var latestContextImage: String? = nil
     private var loadedURL: URL?
@@ -692,7 +722,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
   }
 
-  function highlightQuote(quote, cls, bgColor) {
+  function highlightQuote(quote, cls, bgColor, style, strokeColor) {
     if (!quote || quote.length < 2 || !document.body) return null;
     var needle = quote.trim();
     if (!needle) return null;
@@ -709,7 +739,21 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         var mark = document.createElement('mark');
         mark.className = cls;
         mark.dataset.quote = needle;
-        if (bgColor) mark.style.backgroundColor = bgColor;
+        if (style === 'underline') {
+          mark.style.backgroundColor = 'transparent';
+          mark.style.textDecoration = 'underline solid ' + (strokeColor || '#3B7DD8');
+          mark.style.webkitTextDecoration = 'underline solid ' + (strokeColor || '#3B7DD8');
+          mark.style.textDecorationThickness = '2px';
+          mark.style.textUnderlineOffset = '4px';
+        } else if (style === 'wavy') {
+          mark.style.backgroundColor = 'transparent';
+          mark.style.textDecoration = 'underline wavy ' + (strokeColor || '#D45D79');
+          mark.style.webkitTextDecoration = 'underline wavy ' + (strokeColor || '#D45D79');
+          mark.style.textDecorationThickness = '1.8px';
+          mark.style.textUnderlineOffset = '4px';
+        } else if (bgColor) {
+          mark.style.backgroundColor = bgColor;
+        }
         try {
           range.surroundContents(mark);
           return mark;
@@ -725,7 +769,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     unwrapMarks('echo-hl');
     if (!Array.isArray(items)) return;
     items.forEach(function(item) {
-      highlightQuote(item.quote, 'echo-hl', item.color);
+      highlightQuote(item.quote, 'echo-hl', item.color, item.style || 'marker', item.stroke || '');
     });
   };
 
