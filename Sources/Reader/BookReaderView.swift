@@ -539,7 +539,7 @@ public struct BookReaderView: View {
                 speech.selectedVoiceIdentifier = ""
             } label: {
                 HStack {
-                    Text("自动优选（自然人声）")
+                    Text("自动优选（中文书不切英文，英文书自动切英文）")
                     if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
                 }
             }
@@ -1306,11 +1306,14 @@ public struct BookReaderView: View {
 
                 Section("听书音色") {
                     Picker("朗读人声", selection: $speech.selectedVoiceIdentifier) {
-                        Text("自动优选（自然人声）").tag("")
+                        Text("自动优选（中文书不切英文，英文书自动切英文）").tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in
                             Text(voice.displayName).tag(voice.id)
                         }
                     }
+                    Text("说明：「自动优选」按整章语言匹配人声，中文书中出现英文段落不会中途切换人声；检测到整本英文书时自动使用英文人声。标注「仅读英文书」的音色仅适用于英文书籍。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     Text("提示：如需更多免费自然人声（如 悦、丽莲、翰），可在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载苹果高品质语音，重启阅声即可使用。")
                         .font(.caption)
                         .foregroundStyle(.secondary)

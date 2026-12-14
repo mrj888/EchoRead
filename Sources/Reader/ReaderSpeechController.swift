@@ -64,6 +64,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private let synthesizer = AVSpeechSynthesizer()
     private var remoteCommandsInstalled = false
     private var segments: [SpeechSegment] = []
+    private var isEnglishBook: Bool = false
     private var generation: Int = 0
     private var activeUtterance: AVSpeechUtterance?
     private var sleepTimer: Timer?
@@ -80,7 +81,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         let savedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
         let lowerSaved = savedVoice.lowercased()
-        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia") || lowerSaved.contains("en-us") || lowerSaved.contains("en-gb") {
+        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia") {
             self.selectedVoiceIdentifier = ""
         } else {
             self.selectedVoiceIdentifier = savedVoice
@@ -110,7 +111,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         var candidates: [Candidate] = []
         for voice in all {
             let lowerID = voice.identifier.lowercased()
-            guard voice.language.hasPrefix("zh") else {
+            guard voice.language.hasPrefix("zh") || voice.language.hasPrefix("en-US") || voice.language.hasPrefix("en-GB") else {
                 continue
             }
             if lowerID.contains("eloquence")
@@ -225,14 +226,17 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if lowerID.contains("tingting") { return "\(region) · 婷婷（\(tag)女声）" }
         if lowerID.contains("lili") { return "\(region) · 莉莉（\(tag)女声）" }
         if lowerID.contains("sinji") { return "\(region) · 善怡（\(tag)女声）" }
-        if lowerID.contains("nora") { return "\(region) · 诺拉（自然女声）" }
-        if lowerID.contains("samantha") { return "\(region) · 萨曼莎（\(tag)女声）" }
-        if lowerID.contains("daniel") { return "\(region) · 丹尼尔（\(tag)男声）" }
-        if lowerID.contains("zoe") { return "\(region) · 佐伊（\(tag)女声）" }
-        if lowerID.contains("evan") { return "\(region) · 埃文（\(tag)男声）" }
+        if lowerID.contains("nora") { return "\(region) · 诺拉（自然女声 · 仅读英文书）" }
+        if lowerID.contains("samantha") { return "\(region) · 萨曼莎（\(tag)女声 · 仅读英文书）" }
+        if lowerID.contains("daniel") { return "\(region) · 丹尼尔（\(tag)男声 · 仅读英文书）" }
+        if lowerID.contains("zoe") { return "\(region) · 佐伊（\(tag)女声 · 仅读英文书）" }
+        if lowerID.contains("evan") { return "\(region) · 埃文（\(tag)男声 · 仅读英文书）" }
         let cleanName = voice.name
             .replacingOccurrences(of: " (Premium)", with: "")
             .replacingOccurrences(of: " (Enhanced)", with: "")
+        if voice.language.hasPrefix("en") {
+            return "\(region) · \(cleanName)（\(tag) · 仅读英文书）"
+        }
         return "\(region) · \(cleanName)（\(tag)）"
     }
 
@@ -250,6 +254,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             return
         }
         segments = segs
+        isEnglishBook = Self.detectEnglishBook(text)
         totalSentences = segs.count
         var startIndex = 0
         if let preferredIndex, preferredIndex >= 0, preferredIndex < segs.count {
@@ -430,28 +435,38 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
+    private static func detectEnglishBook(_ text: String) -> Bool {
+        var hanCount = 0
+        var latinCount = 0
+        for scalar in text.unicodeScalars.prefix(3000) {
+            let v = scalar.value
+            if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
+                hanCount += 1
+            } else if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
+                latinCount += 1
+            }
+        }
+        return latinCount >= 40 && hanCount * 10 < latinCount
+    }
+
     private func resolveVoice(for sentence: String) -> AVSpeechSynthesisVoice? {
-        let hasHan = sentence.range(of: #"\p{Han}"#, options: .regularExpression) != nil
         if !selectedVoiceIdentifier.isEmpty,
            let chosen = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier) {
-            if !hasHan || chosen.language.hasPrefix("zh") {
+            if isEnglishBook || chosen.language.hasPrefix("zh") {
                 return chosen
             }
         }
         let curated = Self.curatedVoices()
-        if hasHan {
+        if !isEnglishBook {
             if let bestZh = curated.first(where: { $0.language.hasPrefix("zh") }),
                let voice = AVSpeechSynthesisVoice(identifier: bestZh.id) {
                 return voice
             }
             return AVSpeechSynthesisVoice(language: "zh-CN")
         } else {
-            let allEn = AVSpeechSynthesisVoice.speechVoices().filter {
-                ($0.language.hasPrefix("en-US") || $0.language.hasPrefix("en-GB"))
-                && !$0.identifier.lowercased().contains("eloquence")
-            }
-            if let bestEn = allEn.first(where: { $0.quality == .premium || $0.quality == .enhanced || $0.identifier.lowercased().contains("neural") }) ?? allEn.first {
-                return bestEn
+            if let bestEn = curated.first(where: { $0.language.hasPrefix("en") }),
+               let voice = AVSpeechSynthesisVoice(identifier: bestEn.id) {
+                return voice
             }
             return AVSpeechSynthesisVoice(language: "en-US")
         }
