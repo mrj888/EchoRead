@@ -21,12 +21,14 @@ public struct HighlightRenderItem: Equatable, Sendable {
     public let colorRGBA: String
     public let style: String
     public let strokeColor: String
+    public let note: String
 
-    public init(quote: String, colorRGBA: String, style: String = "marker", strokeColor: String = "#C99214") {
+    public init(quote: String, colorRGBA: String, style: String = "marker", strokeColor: String = "#C99214", note: String = "") {
         self.quote = quote
         self.colorRGBA = colorRGBA
         self.style = style
         self.strokeColor = strokeColor
+        self.note = note
     }
 }
 
@@ -127,7 +129,8 @@ public final class EPUBWebBridge: ObservableObject {
             "quote": $0.quote,
             "color": $0.colorRGBA,
             "style": $0.style,
-            "stroke": $0.strokeColor
+            "stroke": $0.strokeColor,
+            "note": $0.note
         ] }
         if let json = jsonString(payload) {
             eval("window.__echoApplyHighlights && window.__echoApplyHighlights(\(json));")
@@ -707,6 +710,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
       'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
       'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
+      'span.echo-note-badge { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 3px; vertical-align: super; line-height: 1; color: var(--echo-badge, ' + cfg.accent + '); cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.85; transition: transform 0.15s ease, opacity 0.15s ease; }' +
+      'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
+      'span.echo-note-badge svg { width: 13px !important; height: 13px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
@@ -714,6 +720,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   };
 
   function unwrapMarks(cls) {
+    if (cls === 'echo-hl') {
+      document.querySelectorAll('span.echo-note-badge').forEach(function(b) { b.remove(); });
+    }
     var nodes = document.querySelectorAll('mark.' + cls);
     nodes.forEach(function(m) {
       var parent = m.parentNode;
@@ -736,7 +745,18 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   }
 
-  function highlightQuote(quote, cls, bgColor, style, strokeColor) {
+  function createNoteBadge(quote, note, strokeColor) {
+    var badge = document.createElement('span');
+    badge.className = 'echo-note-badge';
+    badge.dataset.quote = quote;
+    badge.title = note;
+    badge.setAttribute('aria-label', note);
+    if (strokeColor) badge.style.setProperty('--echo-badge', strokeColor);
+    badge.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.8L3.4 14v-2.3h-.9a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/></svg>';
+    return badge;
+  }
+
+  function highlightQuote(quote, cls, bgColor, style, strokeColor, note) {
     if (!quote || quote.length < 2 || !document.body) return null;
     var needle = quote.trim();
     if (!needle) return null;
@@ -789,6 +809,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     // Wrap each slice in reverse order to keep offsets valid
     var firstMark = null;
+    var lastMark = null;
     for (var k = slices.length - 1; k >= 0; k--) {
       var sl = slices[k];
       try {
@@ -800,8 +821,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         mark.dataset.quote = needle;
         applyMarkStyle(mark, bgColor, style, strokeColor);
         range.surroundContents(mark);
+        if (!lastMark) lastMark = mark;
         firstMark = mark;
       } catch (e) {}
+    }
+
+    if (cls === 'echo-hl' && lastMark && note && String(note).trim().length > 0) {
+      var trimmedNote = String(note).trim();
+      var badge = createNoteBadge(needle, trimmedNote, strokeColor);
+      if (lastMark.parentNode) {
+        lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
+      }
     }
     return firstMark;
   }
@@ -810,7 +840,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     unwrapMarks('echo-hl');
     if (!Array.isArray(items)) return;
     items.forEach(function(item) {
-      highlightQuote(item.quote, 'echo-hl', item.color, item.style || 'marker', item.stroke || '');
+      highlightQuote(item.quote, 'echo-hl', item.color, item.style || 'marker', item.stroke || '', item.note || '');
     });
   };
 
@@ -1136,9 +1166,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       openLightbox(clickedImgSrc);
       return;
     }
-    var hl = target && target.closest ? target.closest('mark.echo-hl') : null;
+    var hl = target && target.closest ? target.closest('mark.echo-hl, span.echo-note-badge') : null;
     if (hl && hl.dataset && hl.dataset.quote) {
       e.preventDefault();
+      e.stopPropagation();
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoHighlightTap) {
         window.webkit.messageHandlers.echoHighlightTap.postMessage(hl.dataset.quote);
       }

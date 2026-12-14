@@ -106,7 +106,8 @@ public struct BookReaderView: View {
                     quote: $0.quote,
                     colorRGBA: decoded.color.cssRGBA,
                     style: decoded.style.rawValue,
-                    strokeColor: decoded.color.strokeHex
+                    strokeColor: decoded.color.strokeHex,
+                    note: $0.note
                 )
             }
     }
