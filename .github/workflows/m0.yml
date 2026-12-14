@@ -1,6 +1,8 @@
 name: EchoRead M0 validation
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 2 1 * *'
   pull_request:
     branches: [main]
 permissions:

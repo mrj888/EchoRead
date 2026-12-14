@@ -1,6 +1,8 @@
 name: EchoRead Windows build
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 2 1 * *'
   push:
     branches: [main]
     paths:
