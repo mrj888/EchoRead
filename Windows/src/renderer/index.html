@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob: file:; img-src 'self' data: blob: file:; frame-src 'self' file: blob:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>阅声</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- BOOKSHELF VIEW -->
+  <div id="library-view" class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../../assets/icon.png" alt="阅声" class="brand-icon" />
+        <div>
+          <div class="brand-title">阅声</div>
+          <div class="brand-sub">纯本地阅读与听书</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-nav="all">📚 全部书籍</button>
+        <button class="nav-item" data-nav="recent">🕘 最近阅读</button>
+        <button class="nav-item" data-nav="notes">📝 全部笔记</button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-section-header">
+          <span>自定义分组</span>
+          <button id="btn-new-collection" class="icon-mini" title="新建分组">＋</button>
+        </div>
+        <div id="collection-list" class="nav-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button id="btn-backup" class="secondary-btn full">💾 导出本地备份 (.zip)</button>
+        <button id="btn-restore" class="secondary-btn full">📂 从备份恢复书库</button>
+      </div>
+    </aside>
+
+    <main class="library-main">
+      <header class="library-header">
+        <h1 id="library-heading">全部书籍</h1>
+        <div class="library-actions">
+          <input id="library-search" type="search" placeholder="搜索书名、作者或笔记…" />
+          <select id="library-sort" title="排序">
+            <option value="recent">按最近阅读</option>
+            <option value="added">按导入时间</option>
+            <option value="title">按书名</option>
+            <option value="progress">按阅读进度</option>
+          </select>
+          <button id="btn-import" class="primary-btn">＋ 导入本地书籍</button>
+        </div>
+      </header>
+
+      <div id="drop-zone" class="library-content">
+        <div id="book-grid" class="book-grid"></div>
+        <div id="global-notes-list" class="notes-list hidden"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <div class="empty-icon">📖</div>
+          <h2>书架空空，阅读待续</h2>
+          <p>点击右上角「导入本地书籍」，或直接把本地文件拖到此处开始阅读。</p>
+          <p class="empty-formats">支持 EPUB、PDF、MOBI / PRC / AZW / AZW3、FB2、CBZ、TXT、Markdown、HTML、RTF、DOCX、ODT</p>
+          <button id="btn-import-empty" class="primary-btn">导入本地书籍</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- READER VIEW -->
+  <div id="reader-view" class="reader-shell hidden">
+    <header id="reader-top-bar" class="reader-top-bar">
+      <div class="reader-top-left">
+        <button id="btn-back-library" class="ghost-btn">‹ 书架</button>
+        <div class="reader-title-group">
+          <div id="reader-book-title" class="reader-book-title"></div>
+          <div id="reader-chapter-title" class="reader-chapter-title"></div>
+        </div>
+      </div>
+      <div class="reader-top-right">
+        <button id="btn-toc" class="tool-btn" title="目录">☰</button>
+        <button id="btn-search" class="tool-btn" title="全书搜索 (Ctrl+F)">🔍</button>
+        <button id="btn-annotations" class="tool-btn" title="划线与笔记">🖍</button>
+        <button id="btn-bookmark" class="tool-btn" title="书签 (Ctrl+B)">🔖</button>
+        <button id="btn-speech" class="tool-btn" title="听书朗读 (Space)">🎧</button>
+        <button id="btn-layout-toggle" class="tool-btn" title="单页/双页切换">📖</button>
+        <button id="btn-settings" class="tool-btn" title="字体与主题">Aa</button>
+      </div>
+    </header>
+
+    <div id="reader-canvas-wrap" class="reader-canvas-wrap">
+      <div id="reader-viewport" class="reader-viewport">
+        <article id="reader-article" class="reader-article"></article>
+      </div>
+      <iframe id="pdf-frame" class="pdf-frame hidden"></iframe>
+
+      <div id="selection-bar" class="selection-bar hidden">
+        <button class="hl-dot yellow" data-color="yellow" title="明黄划线"></button>
+        <button class="hl-dot blue" data-color="blue" title="阅读蓝划线"></button>
+        <button class="hl-dot green" data-color="green" title="青绿划线"></button>
+        <button class="hl-dot pink" data-color="pink" title="浅粉划线"></button>
+        <span class="bar-sep"></span>
+        <button id="sel-annotate" class="sel-btn">✎ 批注</button>
+        <button id="sel-read" class="sel-btn">▶ 从这里朗读</button>
+        <button id="sel-copy" class="sel-btn">📋 复制</button>
+      </div>
+    </div>
+
+    <!-- DOCKED SPEECH BAR -->
+    <div id="speech-bar" class="speech-bar hidden">
+      <div class="speech-sentence-row">
+        <button id="speech-sentence-btn" class="speech-sentence-btn" title="点击回到正在朗读的位置"></button>
+        <button id="speech-close" class="speech-close-btn" title="关闭听书">✕</button>
+      </div>
+      <div class="speech-controls-row">
+        <button id="speech-prev" class="speech-ctrl" title="上一句">⏮</button>
+        <button id="speech-play-pause" class="speech-play-btn" title="播放/暂停 (空格键)">▶</button>
+        <button id="speech-next" class="speech-ctrl" title="下一句">⏭</button>
+        <span id="speech-counter" class="speech-counter">0/0</span>
+        <button id="speech-locate" class="pill-btn accent">📍 回到朗读处</button>
+        <div class="spacer"></div>
+        <select id="speech-speed" class="pill-select" title="语速">
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="1.75">1.75x</option>
+          <option value="2">2x</option>
+        </select>
+        <select id="speech-voice" class="pill-select voice-select" title="朗读音色"></select>
+        <select id="speech-sleep" class="pill-select" title="定时停止">
+          <option value="0">定时: 关</option>
+          <option value="15">15 分钟</option>
+          <option value="30">30 分钟</option>
+          <option value="60">60 分钟</option>
+          <option value="-1">播完本章</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- READER BOTTOM BAR -->
+    <div id="reader-bottom-bar" class="reader-bottom-bar">
+      <button id="btn-prev-chapter" class="ghost-btn small">上一章</button>
+      <button id="btn-prev-page" class="ghost-btn small" title="上一页">‹</button>
+      <input id="chapter-slider" type="range" min="0" max="0" step="1" value="0" />
+      <button id="btn-next-page" class="ghost-btn small" title="下一页">›</button>
+      <button id="btn-next-chapter" class="ghost-btn small">下一章</button>
+      <span id="reader-status-text" class="reader-status-text">0%</span>
+    </div>
+
+    <!-- SLIM FOOTER (shown when chrome hidden or speech bar open) -->
+    <div id="reader-footer" class="reader-footer hidden">
+      <span id="footer-chapter-name" class="footer-chapter-name"></span>
+      <input id="footer-slider" type="range" min="0" max="0" step="1" value="0" />
+      <span id="footer-status" class="footer-status">0%</span>
+    </div>
+  </div>
+
+  <!-- MODAL PANEL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title"></h3>
+        <button id="modal-close" class="ghost-btn">关闭</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX -->
+  <div id="lightbox" class="lightbox hidden">
+    <img id="lightbox-img" alt="预览" />
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

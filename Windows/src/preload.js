@@ -1,0 +1,19 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('echoAPI', {
+  loadLibrary: () => ipcRenderer.invoke('library:load'),
+  saveDB: (db) => ipcRenderer.invoke('library:save-db', db),
+  importDialog: () => ipcRenderer.invoke('library:import-dialog'),
+  importPaths: (paths) => ipcRenderer.invoke('library:import-paths', paths),
+  getBookContent: (bookId) => ipcRenderer.invoke('library:get-book-content', bookId),
+  deleteBook: (bookId) => ipcRenderer.invoke('library:delete-book', bookId),
+  exportMarkdown: (payload) => ipcRenderer.invoke('library:export-markdown', payload),
+  exportBackup: () => ipcRenderer.invoke('library:export-backup'),
+  restoreBackup: () => ipcRenderer.invoke('library:restore-backup'),
+  setPowerBlocker: (active) => ipcRenderer.invoke('speech:set-power-blocker', active),
+  showContextMenu: (text) => ipcRenderer.send('reader:show-context-menu', text),
+  onContextAction: (cb) => {
+    ipcRenderer.removeAllListeners('reader:context-action');
+    ipcRenderer.on('reader:context-action', (_, payload) => cb(payload));
+  }
+});

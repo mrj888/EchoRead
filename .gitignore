@@ -4,3 +4,6 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 Artifacts/
+
+Windows/node_modules/
+Windows/dist/

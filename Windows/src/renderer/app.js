@@ -1,0 +1,1426 @@
+/* 阅声 EchoRead Windows Renderer */
+
+const THEMES = {
+  warm:  { name: '暖白', bg: '#f7f4ec', fg: '#24211c', dark: false },
+  paper: { name: '纯白', bg: '#ffffff', fg: '#1a1a1a', dark: false },
+  eye:   { name: '护眼', bg: '#e3f1e5', fg: '#1f3324', dark: false },
+  blue:  { name: '静蓝', bg: '#e8f0f8', fg: '#1c2b3a', dark: false },
+  dark:  { name: '深灰', bg: '#1e1f22', fg: '#d7dbe0', dark: true },
+  black: { name: '纯黑', bg: '#0c0c0e', fg: '#cfd3da', dark: true }
+};
+
+const FONTS = {
+  yahei:    { name: '微软雅黑', css: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif' },
+  songti:   { name: '优雅宋体', css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif' },
+  kaiti:    { name: '清秀楷体', css: '"KaiTi", "STKaiti", "Kaiti SC", serif' },
+  fangsong: { name: '典雅仿宋', css: '"FangSong", "STFangsong", "SimSun", serif' },
+  heiti:    { name: '经典黑体', css: '"SimHei", "Microsoft YaHei", sans-serif' }
+};
+
+const HL_COLORS = {
+  yellow: { name: '明黄', rgba: 'rgba(245, 200, 66, 0.38)' },
+  blue:   { name: '阅读蓝', rgba: 'rgba(57, 132, 237, 0.28)' },
+  green:  { name: '青绿', rgba: 'rgba(82, 189, 122, 0.32)' },
+  pink:   { name: '浅粉', rgba: 'rgba(238, 122, 148, 0.32)' }
+};
+
+let db = null;
+let currentNav = 'all';
+let currentBook = null;
+let currentChapters = [];
+let currentChapterIndex = 0;
+let currentPageIndex = 0;
+let totalPageCount = 1;
+let showChrome = true;
+let selectedQuote = '';
+let readingTimer = null;
+
+// Chapter boundary resistance state (WeChat Read style)
+let boundaryArmedDir = 0;
+let boundaryArmTimer = null;
+let wheelLock = false;
+let wheelOverscroll = 0;
+let wheelOverscrollTimer = null;
+
+// Speech state
+const speech = {
+  state: 'idle', // idle | playing | paused
+  segments: [],
+  index: 0,
+  spokenChapterIndex: 0,
+  isEnglishBook: false,
+  generation: 0,
+  sleepOption: 0,
+  sleepTimerId: null,
+  voices: []
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add('hidden'), 2000);
+}
+
+async function persistDB() {
+  if (!db) return;
+  await window.echoAPI.saveDB(db);
+}
+
+// ==================== LIBRARY ====================
+
+async function refreshLibrary() {
+  db = await window.echoAPI.loadLibrary();
+  renderCollections();
+  renderLibrary();
+}
+
+function renderCollections() {
+  const container = $('collection-list');
+  container.innerHTML = '';
+  for (const name of db.collections || []) {
+    const btn = document.createElement('button');
+    btn.className = `nav-item${currentNav === `col:${name}` ? ' active' : ''}`;
+    btn.textContent = `📁 ${name}`;
+    btn.onclick = () => {
+      currentNav = `col:${name}`;
+      updateNavActive();
+      renderLibrary();
+    };
+    container.appendChild(btn);
+  }
+}
+
+function updateNavActive() {
+  document.querySelectorAll('.sidebar .nav-item').forEach(b => {
+    const nav = b.dataset.nav;
+    if (nav) b.classList.toggle('active', nav === currentNav);
+  });
+  renderCollections();
+}
+
+function renderLibrary() {
+  const query = ($('library-search').value || '').trim().toLowerCase();
+  const sort = $('library-sort').value;
+  const grid = $('book-grid');
+  const notesEl = $('global-notes-list');
+  const empty = $('empty-state');
+
+  if (currentNav === 'notes') {
+    $('library-heading').textContent = '全部笔记';
+    grid.classList.add('hidden');
+    empty.classList.add('hidden');
+    notesEl.classList.remove('hidden');
+    renderGlobalNotes(query);
+    return;
+  }
+
+  notesEl.classList.add('hidden');
+  let books = [...(db.books || [])];
+  if (currentNav === 'recent') {
+    $('library-heading').textContent = '最近阅读';
+    books = books.filter(b => b.progressFraction > 0 || b.readingSeconds > 0);
+  } else if (currentNav.startsWith('col:')) {
+    const col = currentNav.slice(4);
+    $('library-heading').textContent = col;
+    books = books.filter(b => b.collectionName === col);
+  } else {
+    $('library-heading').textContent = '全部书籍';
+  }
+
+  if (query) {
+    books = books.filter(b =>
+      (b.title || '').toLowerCase().includes(query) ||
+      (b.author || '').toLowerCase().includes(query)
+    );
+  }
+
+  books.sort((a, b) => {
+    if (sort === 'title') return (a.title || '').localeCompare(b.title || '', 'zh-CN');
+    if (sort === 'added') return (b.addedAt || 0) - (a.addedAt || 0);
+    if (sort === 'progress') return (b.progressFraction || 0) - (a.progressFraction || 0);
+    return (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0);
+  });
+
+  grid.innerHTML = '';
+  if (books.length === 0) {
+    grid.classList.add('hidden');
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+  grid.classList.remove('hidden');
+
+  for (const book of books) {
+    const card = document.createElement('div');
+    card.className = 'book-card';
+    const pct = Math.round((book.progressFraction || 0) * 100);
+    const mins = Math.floor((book.readingSeconds || 0) / 60);
+    card.innerHTML = `
+      <button class="book-card-del" title="删除书籍">✕</button>
+      <div class="book-cover">${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="" />` : escapeHtml(book.title)}</div>
+      <div class="book-title" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</div>
+      <div class="book-meta"><span>${escapeHtml(book.author || '未知')}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
+      <div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div>
+    `;
+    card.querySelector('.book-card-del').onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`确定删除《${book.title}》吗？`)) return;
+      await window.echoAPI.deleteBook(book.id);
+      await refreshLibrary();
+      showToast('已删除书籍');
+    };
+    card.onclick = () => openBook(book);
+    grid.appendChild(card);
+  }
+}
+
+function renderGlobalNotes(query) {
+  const el = $('global-notes-list');
+  el.innerHTML = '';
+  let list = [...(db.highlights || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (query) {
+    list = list.filter(h =>
+      (h.quote || '').toLowerCase().includes(query) ||
+      (h.note || '').toLowerCase().includes(query)
+    );
+  }
+  if (list.length === 0) {
+    el.innerHTML = `<div class="empty-state"><h2>暂无划线与笔记</h2><p>在阅读正文时选中文字即可划线或写批注。</p></div>`;
+    return;
+  }
+  for (const item of list) {
+    const book = db.books.find(b => b.id === item.bookId);
+    const card = document.createElement('div');
+    card.className = 'note-card';
+    card.innerHTML = `
+      <div class="note-card-head">
+        <span>《${escapeHtml(book ? book.title : '未知书籍')}》 · ${escapeHtml(item.chapterTitle || '')}</span>
+        <span>${new Date(item.createdAt || Date.now()).toLocaleDateString()}</span>
+      </div>
+      <div class="note-quote">${escapeHtml(item.quote)}</div>
+      ${item.note ? `<div class="note-comment">想法：${escapeHtml(item.note)}</div>` : ''}
+    `;
+    card.onclick = () => {
+      if (book) openBook(book, item.chapterIndex);
+    };
+    el.appendChild(card);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ==================== READER ====================
+
+async function openBook(book, jumpChapter = null) {
+  try {
+    const content = await window.echoAPI.getBookContent(book.id);
+    currentBook = db.books.find(b => b.id === book.id) || book;
+    currentBook.lastOpenedAt = Date.now();
+    $('library-view').classList.add('hidden');
+    $('reader-view').classList.remove('hidden');
+    $('reader-book-title').textContent = currentBook.title;
+
+    if (content.format === 'pdf') {
+      currentChapters = [];
+      $('reader-viewport').classList.add('hidden');
+      $('pdf-frame').classList.remove('hidden');
+      $('pdf-frame').src = content.fileUrl;
+      $('reader-chapter-title').textContent = 'PDF 文档';
+      applyReaderSettings();
+      return;
+    }
+
+    $('pdf-frame').classList.add('hidden');
+    $('reader-viewport').classList.remove('hidden');
+    currentChapters = content.chapters || [];
+    currentBook.totalChapters = currentChapters.length;
+    const targetChap = jumpChapter !== null ? jumpChapter : (currentBook.currentChapterIndex || 0);
+    currentChapterIndex = Math.min(Math.max(targetChap, 0), Math.max(currentChapters.length - 1, 0));
+
+    applyReaderSettings();
+    renderChapter(jumpChapter !== null ? 0 : (currentBook.currentScrollOffset || 0));
+
+    clearInterval(readingTimer);
+    readingTimer = setInterval(() => {
+      if (currentBook) {
+        currentBook.readingSeconds = (currentBook.readingSeconds || 0) + 15;
+        persistDB();
+      }
+    }, 15000);
+    persistDB();
+  } catch (err) {
+    showToast(`打开失败：${err.message}`);
+  }
+}
+
+function closeReader() {
+  stopSpeech(true);
+  clearInterval(readingTimer);
+  readingTimer = null;
+  currentBook = null;
+  $('reader-view').classList.add('hidden');
+  $('library-view').classList.remove('hidden');
+  refreshLibrary();
+}
+
+function isPaginated() {
+  const s = db.settings;
+  return s.pageLayout === 'double' || s.turnMode === 'paginated';
+}
+
+function applyReaderSettings() {
+  const s = db.settings;
+  const theme = THEMES[s.theme] || THEMES.warm;
+  const font = FONTS[s.fontFamily] || FONTS.songti;
+  const root = document.documentElement;
+  root.style.setProperty('--bg', theme.bg);
+  root.style.setProperty('--fg', theme.fg);
+  root.style.setProperty('--surface', theme.dark ? 'rgba(38, 40, 44, 0.92)' : 'rgba(255, 255, 255, 0.92)');
+  root.style.setProperty('--border', theme.dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)');
+  root.style.setProperty('--muted', theme.dark ? 'rgba(220,224,230,0.65)' : 'rgba(36,33,28,0.62)');
+
+  const vp = $('reader-viewport');
+  const art = $('reader-article');
+  const paginated = isPaginated();
+  vp.classList.toggle('paginated', paginated);
+  $('btn-layout-toggle').classList.toggle('active', s.pageLayout === 'double');
+
+  art.style.fontFamily = font.css;
+  art.style.fontSize = `${s.fontSize}px`;
+  art.style.lineHeight = String(s.lineHeight);
+
+  if (paginated) {
+    const vw = Math.max(vp.clientWidth, 320);
+    const twoPage = s.pageLayout === 'double' && vw >= 720;
+    const pad = twoPage ? Math.min(Math.max(Math.round(s.horizontalPadding * 0.75), 24), 48) : Math.min(Math.max(s.horizontalPadding, 24), 110);
+    const gap = pad * 2;
+    const colW = twoPage ? Math.max(220, (vw - pad * 4) / 2) : Math.max(260, vw - pad * 2);
+    art.style.padding = `26px ${pad}px 32px ${pad}px`;
+    art.style.columnWidth = `${colW}px`;
+    art.style.columnGap = `${gap}px`;
+    art.style.columnRule = twoPage ? '1px solid rgba(128,128,128,0.2)' : 'none';
+  } else {
+    art.style.padding = `28px ${s.horizontalPadding}px 96px ${s.horizontalPadding}px`;
+    art.style.columnWidth = 'auto';
+    art.style.columnGap = 'normal';
+    art.style.columnRule = 'none';
+  }
+
+  art.querySelectorAll('p').forEach(p => {
+    p.style.margin = `${s.paragraphSpacing}em 0`;
+    p.style.textIndent = s.firstLineIndent ? '2em' : '0';
+  });
+
+  if (paginated) {
+    setTimeout(() => {
+      recalcPages();
+      goToPage(Math.min(currentPageIndex, totalPageCount - 1), false);
+    }, 30);
+  }
+  updateReaderChromeVisibility();
+}
+
+function renderChapter(scrollRatio = 0) {
+  if (!currentChapters.length) return;
+  const chap = currentChapters[currentChapterIndex];
+  $('reader-chapter-title').textContent = chap.title;
+  $('footer-chapter-name').textContent = chap.title;
+  $('reader-article').innerHTML = chap.html;
+
+  // Apply paragraph spacing/indent & enforce font inheritance
+  const s = db.settings;
+  $('reader-article').querySelectorAll('p').forEach(p => {
+    p.style.margin = `${s.paragraphSpacing}em 0`;
+    p.style.textIndent = s.firstLineIndent ? '2em' : '0';
+  });
+
+  applyHighlightsToDOM();
+  if (speech.state !== 'idle' && speech.spokenChapterIndex === currentChapterIndex) {
+    highlightSpokenInDOM(speech.segments[speech.index] || '');
+  }
+
+  const maxChap = Math.max(currentChapters.length - 1, 0);
+  $('chapter-slider').max = String(maxChap);
+  $('chapter-slider').value = String(currentChapterIndex);
+  $('footer-slider').max = String(maxChap);
+  $('footer-slider').value = String(currentChapterIndex);
+  updateBookmarkButton();
+
+  const vp = $('reader-viewport');
+  setTimeout(() => {
+    if (isPaginated()) {
+      recalcPages();
+      const targetPage = Math.min(Math.max(Math.round(scrollRatio * Math.max(totalPageCount - 1, 0)), 0), Math.max(totalPageCount - 1, 0));
+      goToPage(targetPage, false);
+    } else {
+      const maxY = Math.max(vp.scrollHeight - vp.clientHeight, 1);
+      vp.scrollTop = scrollRatio * maxY;
+      updateProgressUI(scrollRatio);
+    }
+  }, 30);
+}
+
+function recalcPages() {
+  const vp = $('reader-viewport');
+  if (!isPaginated()) {
+    currentPageIndex = 0;
+    totalPageCount = 1;
+    return;
+  }
+  const pw = Math.max(vp.clientWidth, 320);
+  const sw = vp.scrollWidth || pw;
+  totalPageCount = Math.max(1, Math.round(sw / pw));
+  currentPageIndex = Math.min(Math.max(Math.round(vp.scrollLeft / pw), 0), totalPageCount - 1);
+}
+
+function triggerChapterBoundary(forward, force = false) {
+  const dir = forward ? 1 : -1;
+  if (forward && currentChapterIndex >= currentChapters.length - 1) {
+    showToast('已经是全书最后一章');
+    return;
+  }
+  if (!forward && currentChapterIndex <= 0) {
+    showToast('已经是第一章');
+    return;
+  }
+  if (force || boundaryArmedDir === dir) {
+    boundaryArmedDir = 0;
+    clearTimeout(boundaryArmTimer);
+    currentChapterIndex += dir;
+    renderChapter(forward ? 0 : 1);
+    return;
+  }
+  boundaryArmedDir = dir;
+  clearTimeout(boundaryArmTimer);
+  boundaryArmTimer = setTimeout(() => { boundaryArmedDir = 0; }, 2500);
+  showToast(forward ? '已到本章末尾 · 再翻一次或用力滑动进入下一章' : '已到本章开头 · 再翻一次或用力滑动返回上一章');
+}
+
+function goToPage(index, smooth = true, forceBoundary = false) {
+  recalcPages();
+  if (index < 0) {
+    triggerChapterBoundary(false, forceBoundary);
+    return;
+  }
+  if (index >= totalPageCount) {
+    triggerChapterBoundary(true, forceBoundary);
+    return;
+  }
+  boundaryArmedDir = 0;
+  currentPageIndex = index;
+  const vp = $('reader-viewport');
+  vp.scrollTo({ left: currentPageIndex * Math.max(vp.clientWidth, 320), top: 0, behavior: smooth ? 'smooth' : 'auto' });
+  const ratio = totalPageCount <= 1 ? 0 : currentPageIndex / (totalPageCount - 1);
+  updateProgressUI(ratio);
+}
+
+function updateProgressUI(ratio) {
+  if (!currentBook || !currentChapters.length) return;
+  const total = Math.max(currentChapters.length, 1);
+  const frac = Math.min(Math.max((currentChapterIndex + ratio) / total, 0), 1);
+  const pct = Math.round(frac * 100);
+  currentBook.currentChapterIndex = currentChapterIndex;
+  currentBook.currentScrollOffset = ratio;
+  currentBook.progressFraction = frac;
+
+  const txt = isPaginated()
+    ? `第 ${currentPageIndex + 1}/${totalPageCount} 页 · 全书 ${pct}%`
+    : `全书 ${pct}%`;
+  $('reader-status-text').textContent = txt;
+  $('footer-status').textContent = txt;
+  persistDB();
+}
+
+function updateReaderChromeVisibility() {
+  const speechOpen = speech.state !== 'idle';
+  $('reader-top-bar').classList.toggle('hidden', !showChrome);
+  $('speech-bar').classList.toggle('hidden', !speechOpen);
+  $('reader-bottom-bar').classList.toggle('hidden', speechOpen || !showChrome);
+  $('reader-footer').classList.toggle('hidden', showChrome && !speechOpen);
+}
+
+// ==================== HIGHLIGHTS & BOOKMARKS ====================
+
+function highlightQuoteInDOM(quote, cls, bgColor) {
+  if (!quote || quote.length < 2) return null;
+  const art = $('reader-article');
+  const walker = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) {
+    if (n.nodeValue && n.nodeValue.trim()) nodes.push(n);
+  }
+  for (const node of nodes) {
+    const idx = node.nodeValue.indexOf(quote);
+    if (idx !== -1) {
+      const range = document.createRange();
+      range.setStart(node, idx);
+      range.setEnd(node, idx + quote.length);
+      const mark = document.createElement('mark');
+      mark.className = cls;
+      if (bgColor) mark.style.backgroundColor = bgColor;
+      mark.dataset.quote = quote;
+      try {
+        range.surroundContents(mark);
+        return mark;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function unwrapMarks(cls) {
+  $('reader-article').querySelectorAll(`mark.${cls}`).forEach(m => {
+    const parent = m.parentNode;
+    while (m.firstChild) parent.insertBefore(m.firstChild, m);
+    parent.removeChild(m);
+    parent.normalize();
+  });
+}
+
+function applyHighlightsToDOM() {
+  unwrapMarks('echo-hl');
+  if (!currentBook) return;
+  const list = (db.highlights || []).filter(h => h.bookId === currentBook.id && h.chapterIndex === currentChapterIndex);
+  for (const item of list) {
+    const c = HL_COLORS[item.color] || HL_COLORS.yellow;
+    highlightQuoteInDOM(item.quote, 'echo-hl', c.rgba);
+  }
+}
+
+function highlightSpokenInDOM(sentence) {
+  unwrapMarks('echo-tts');
+  if (!sentence) return;
+  let mark = highlightQuoteInDOM(sentence, 'echo-tts', null);
+  if (!mark && sentence.length > 14) {
+    highlightQuoteInDOM(sentence.slice(0, 14), 'echo-tts', null);
+  }
+}
+
+function addHighlight(quote, note = '', color = 'yellow') {
+  if (!currentBook || !quote.trim()) return;
+  db.highlights.unshift({
+    id: crypto.randomUUID(),
+    bookId: currentBook.id,
+    chapterIndex: currentChapterIndex,
+    chapterTitle: currentChapters[currentChapterIndex]?.title || '',
+    quote: quote.trim(),
+    note: note.trim(),
+    color,
+    createdAt: Date.now()
+  });
+  persistDB();
+  applyHighlightsToDOM();
+  showToast(note ? '已保存划线与批注' : '已添加划线');
+}
+
+function updateBookmarkButton() {
+  if (!currentBook) return;
+  const exists = (db.bookmarks || []).some(b => b.bookId === currentBook.id && b.chapterIndex === currentChapterIndex);
+  $('btn-bookmark').classList.toggle('active', exists);
+}
+
+function toggleBookmark() {
+  if (!currentBook) return;
+  const idx = db.bookmarks.findIndex(b => b.bookId === currentBook.id && b.chapterIndex === currentChapterIndex);
+  if (idx !== -1) {
+    db.bookmarks.splice(idx, 1);
+    showToast('已取消书签');
+  } else {
+    db.bookmarks.unshift({
+      id: crypto.randomUUID(),
+      bookId: currentBook.id,
+      chapterIndex: currentChapterIndex,
+      chapterTitle: currentChapters[currentChapterIndex]?.title || '',
+      excerpt: (currentChapters[currentChapterIndex]?.text || '').slice(0, 60),
+      createdAt: Date.now()
+    });
+    showToast('已添加书签');
+  }
+  persistDB();
+  updateBookmarkButton();
+}
+
+// ==================== SPEECH (WINDOWS OFFLINE TTS) ====================
+
+function segmentText(text) {
+  return String(text || '')
+    .replace(/\r\n/g, '\n')
+    .split(/(?<=[。！？!?；;\n])/)
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+}
+
+function detectEnglishBook(text) {
+  let han = 0;
+  let latin = 0;
+  const sample = String(text || '').slice(0, 3000);
+  for (const ch of sample) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x4e00 && code <= 0x9fff) han++;
+    else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) latin++;
+  }
+  return latin >= 40 && han * 10 < latin;
+}
+
+function curatedWindowsVoices() {
+  const all = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  const filtered = all.filter(v => {
+    const lang = (v.lang || '').toLowerCase();
+    return lang.startsWith('zh') || lang.startsWith('en-us') || lang.startsWith('en-gb');
+  });
+
+  // Sort natural/neural/Chinese voices first
+  return filtered.map(v => {
+    const lang = (v.lang || '').toLowerCase();
+    const isZh = lang.startsWith('zh');
+    const isNeural = /natural|neural|xiaoxiao|yunxi|xiaoyi|yunjian/i.test(v.name);
+    let label = v.name.replace(/^Microsoft\s+/i, '');
+    if (isZh) {
+      label = `中文 · ${label}${isNeural ? '（自然）' : ''}`;
+    } else {
+      label = `英文 · ${label}（仅读英文书）`;
+    }
+    const rank = isZh ? (isNeural ? 0 : 1) : (isNeural ? 2 : 3);
+    return { voice: v, uri: v.voiceURI, label, isZh, rank };
+  }).sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'zh-CN'));
+}
+
+function populateVoiceSelect() {
+  speech.voices = curatedWindowsVoices();
+  const sel = $('speech-voice');
+  const current = db?.settings?.speechVoiceURI || '';
+  sel.innerHTML = `<option value="">自动优选（中文书不切英文，英文书自动切英文）</option>`;
+  for (const v of speech.voices) {
+    const opt = document.createElement('option');
+    opt.value = v.uri;
+    opt.textContent = v.label;
+    if (v.uri === current) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+function resolveSpeechVoice() {
+  const chosenURI = db.settings.speechVoiceURI || '';
+  if (chosenURI) {
+    const match = speech.voices.find(v => v.uri === chosenURI);
+    if (match && (speech.isEnglishBook || match.isZh)) {
+      return match.voice;
+    }
+  }
+  if (!speech.isEnglishBook) {
+    const bestZh = speech.voices.find(v => v.isZh);
+    return bestZh ? bestZh.voice : null;
+  }
+  const bestEn = speech.voices.find(v => !v.isZh);
+  return bestEn ? bestEn.voice : null;
+}
+
+function startSpeech(chapterIdx, startSnippet = null, preferredIndex = null) {
+  if (!currentChapters.length) return;
+  const text = currentChapters[chapterIdx]?.text || '';
+  const segs = segmentText(text);
+  if (!segs.length) {
+    showToast('当前章节没有可朗读文字');
+    return;
+  }
+  stopSpeech(false);
+  speech.spokenChapterIndex = chapterIdx;
+  speech.segments = segs;
+  speech.isEnglishBook = detectEnglishBook(text);
+
+  let idx = 0;
+  if (preferredIndex !== null && preferredIndex >= 0 && preferredIndex < segs.length) {
+    idx = preferredIndex;
+  } else if (startSnippet) {
+    const needle = startSnippet.trim().slice(0, 24);
+    const found = segs.findIndex(s => s.includes(needle) || needle.includes(s));
+    if (found !== -1) idx = found;
+  }
+  speech.index = idx;
+  configureSleepTimer();
+  speakCurrentSentence();
+}
+
+function speakCurrentSentence() {
+  if (speech.index < 0 || speech.index >= speech.segments.length) {
+    handleSpeechChapterEnd();
+    return;
+  }
+  speech.generation += 1;
+  const token = speech.generation;
+  window.speechSynthesis.cancel();
+
+  const sentence = speech.segments[speech.index];
+  speech.state = 'playing';
+  window.echoAPI.setPowerBlocker(true);
+  updateSpeechUI(sentence);
+
+  if (currentBook) {
+    currentBook.lastSpokenChapterIndex = speech.spokenChapterIndex;
+    currentBook.lastSpokenSentenceIndex = speech.index;
+    persistDB();
+  }
+  if (speech.spokenChapterIndex === currentChapterIndex) {
+    highlightSpokenInDOM(sentence);
+  }
+
+  const u = new SpeechSynthesisUtterance(sentence);
+  const voice = resolveSpeechVoice();
+  if (voice) u.voice = voice;
+  u.lang = speech.isEnglishBook ? 'en-US' : 'zh-CN';
+  u.rate = db.settings.speechSpeed || 1.0;
+  u.volume = 1.0;
+  u.onend = () => {
+    if (speech.generation !== token || speech.state !== 'playing') return;
+    speech.index += 1;
+    speakCurrentSentence();
+  };
+  setTimeout(() => {
+    if (speech.generation !== token || speech.state !== 'playing') return;
+    window.speechSynthesis.speak(u);
+  }, 50);
+}
+
+function pauseSpeech() {
+  if (speech.state !== 'playing') return;
+  speech.generation += 1;
+  window.speechSynthesis.cancel();
+  speech.state = 'paused';
+  window.echoAPI.setPowerBlocker(false);
+  updateSpeechUI(speech.segments[speech.index] || '');
+}
+
+function resumeSpeech() {
+  if (speech.state !== 'paused') return;
+  speakCurrentSentence();
+}
+
+function stopSpeech(resetSleep = true) {
+  speech.generation += 1;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  speech.state = 'idle';
+  window.echoAPI.setPowerBlocker(false);
+  unwrapMarks('echo-tts');
+  if (resetSleep) {
+    clearTimeout(speech.sleepTimerId);
+    speech.sleepTimerId = null;
+    speech.sleepOption = 0;
+    $('speech-sleep').value = '0';
+  }
+  updateReaderChromeVisibility();
+  $('btn-speech').classList.remove('active');
+}
+
+function toggleSpeechWithResume() {
+  if (speech.state === 'playing') { pauseSpeech(); return; }
+  if (speech.state === 'paused') { resumeSpeech(); return; }
+  if (!currentBook) return;
+  const savedChap = currentBook.lastSpokenChapterIndex || 0;
+  const savedIdx = currentBook.lastSpokenSentenceIndex || 0;
+  if (savedChap === currentChapterIndex && savedIdx > 0) {
+    startSpeech(currentChapterIndex, null, savedIdx);
+    showToast(`已从上次朗读的第 ${savedIdx + 1} 句继续`);
+  } else {
+    startSpeech(currentChapterIndex, null, 0);
+  }
+}
+
+function handleSpeechChapterEnd() {
+  if (speech.sleepOption === -1) {
+    stopSpeech(true);
+    showToast('本章朗读结束，已自动停止');
+    return;
+  }
+  if (speech.spokenChapterIndex + 1 < currentChapters.length) {
+    startSpeech(speech.spokenChapterIndex + 1, null, 0);
+  } else {
+    stopSpeech(true);
+    showToast('全书朗读完成');
+  }
+}
+
+function configureSleepTimer() {
+  clearTimeout(speech.sleepTimerId);
+  speech.sleepTimerId = null;
+  if (speech.sleepOption > 0) {
+    speech.sleepTimerId = setTimeout(() => {
+      stopSpeech(true);
+      showToast('定时停止已到，已暂停朗读');
+    }, speech.sleepOption * 60 * 1000);
+  }
+}
+
+function updateSpeechUI(sentence) {
+  $('speech-sentence-btn').textContent = sentence || '准备朗读…';
+  $('speech-play-pause').textContent = speech.state === 'playing' ? '⏸' : '▶';
+  $('speech-counter').textContent = `${speech.index + 1}/${Math.max(speech.segments.length, 1)}`;
+  $('btn-speech').classList.toggle('active', speech.state !== 'idle');
+  updateReaderChromeVisibility();
+}
+
+function jumpToSpokenLocation() {
+  if (speech.state === 'idle') return;
+  if (currentChapterIndex !== speech.spokenChapterIndex) {
+    currentChapterIndex = speech.spokenChapterIndex;
+    renderChapter(0);
+    setTimeout(scrollToSpokenMark, 120);
+  } else {
+    scrollToSpokenMark();
+  }
+  showToast('已回到朗读处');
+}
+
+function scrollToSpokenMark() {
+  const mark = $('reader-article').querySelector('mark.echo-tts');
+  if (!mark) return;
+  const vp = $('reader-viewport');
+  if (isPaginated()) {
+    recalcPages();
+    const rect = mark.getBoundingClientRect();
+    const vpRect = vp.getBoundingClientRect();
+    const absLeft = (rect.left - vpRect.left) + vp.scrollLeft;
+    const target = Math.min(Math.max(Math.floor(absLeft / Math.max(vp.clientWidth, 320)), 0), Math.max(totalPageCount - 1, 0));
+    goToPage(target, true);
+  } else {
+    mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+// ==================== MODALS ====================
+
+function openModal(title, renderFn) {
+  $('modal-title').textContent = title;
+  const body = $('modal-body');
+  body.innerHTML = '';
+  renderFn(body);
+  $('modal-backdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  $('modal-backdrop').classList.add('hidden');
+}
+
+function showTOCPanel() {
+  openModal('目录', (body) => {
+    currentChapters.forEach((c, idx) => {
+      const btn = document.createElement('button');
+      btn.className = `toc-item${idx === currentChapterIndex ? ' active' : ''}`;
+      btn.textContent = c.title;
+      btn.onclick = () => {
+        currentChapterIndex = idx;
+        renderChapter(0);
+        closeModal();
+      };
+      body.appendChild(btn);
+    });
+  });
+}
+
+function showSearchPanel() {
+  openModal('全书搜索', (body) => {
+    const row = document.createElement('div');
+    row.className = 'slider-row';
+    row.innerHTML = `<input id="modal-search-input" type="search" placeholder="输入中英文关键词回车搜索…" style="flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;" /><button id="modal-search-go" class="primary-btn">搜索</button>`;
+    const results = document.createElement('div');
+    results.style.display = 'flex';
+    results.style.flexDirection = 'column';
+    results.style.gap = '8px';
+    body.append(row, results);
+
+    const run = () => {
+      const q = ($('modal-search-input').value || '').trim().toLowerCase();
+      results.innerHTML = '';
+      if (!q) return;
+      let count = 0;
+      currentChapters.forEach((chap, idx) => {
+        const lower = (chap.text || '').toLowerCase();
+        const pos = lower.indexOf(q);
+        if (pos !== -1 && count < 60) {
+          count++;
+          const start = Math.max(0, pos - 24);
+          const snippet = chap.text.slice(start, start + 90).replace(/\s+/g, ' ');
+          const item = document.createElement('button');
+          item.className = 'toc-item';
+          item.innerHTML = `<div style="font-size:12px;color:#3984ed;font-weight:600">${escapeHtml(chap.title)}</div><div style="font-size:13px;color:#374151">…${escapeHtml(snippet)}…</div>`;
+          item.onclick = () => {
+            currentChapterIndex = idx;
+            renderChapter(0);
+            closeModal();
+          };
+          results.appendChild(item);
+        }
+      });
+      if (count === 0) results.innerHTML = `<div style="color:#6b7280;text-align:center;padding:24px;">未找到匹配内容</div>`;
+    };
+    row.querySelector('#modal-search-go').onclick = run;
+    row.querySelector('#modal-search-input').onkeydown = (e) => { if (e.key === 'Enter') run(); };
+    setTimeout(() => row.querySelector('#modal-search-input').focus(), 30);
+  });
+}
+
+function showAnnotationsPanel() {
+  openModal('划线、批注与书签', (body) => {
+    const hList = (db.highlights || []).filter(h => h.bookId === currentBook.id);
+    const bList = (db.bookmarks || []).filter(b => b.bookId === currentBook.id);
+
+    const exportBtn = document.createElement('button');
+    exportBtn.className = 'primary-btn';
+    exportBtn.textContent = '📄 导出全书笔记为 Markdown (.md)';
+    exportBtn.disabled = hList.length === 0 && bList.length === 0;
+    exportBtn.onclick = async () => {
+      const lines = [`# ${currentBook.title} — 阅声笔记`, ''];
+      if (hList.length) {
+        lines.push('## 划线与批注', '');
+        for (const h of hList) {
+          lines.push(`### ${h.chapterTitle}`, `> ${h.quote}`);
+          if (h.note) lines.push('', `**批注**：${h.note}`);
+          lines.push('');
+        }
+      }
+      if (bList.length) {
+        lines.push('## 书签', '');
+        for (const b of bList) lines.push(`- **${b.chapterTitle}**：${b.excerpt}`);
+      }
+      const res = await window.echoAPI.exportMarkdown({ title: currentBook.title, markdown: lines.join('\n') });
+      if (res.saved) showToast('已导出 Markdown 笔记文件');
+    };
+    body.appendChild(exportBtn);
+
+    const hTitle = document.createElement('div');
+    hTitle.className = 'settings-label';
+    hTitle.textContent = `划线与批注（${hList.length}）`;
+    body.appendChild(hTitle);
+
+    if (!hList.length) {
+      const p = document.createElement('div');
+      p.style.cssText = 'font-size:13px;color:#6b7280;';
+      p.textContent = '在正文中选中文字即可划线或写批注。';
+      body.appendChild(p);
+    } else {
+      for (const h of hList) {
+        const card = document.createElement('div');
+        card.className = 'note-card';
+        card.innerHTML = `
+          <div class="note-card-head">
+            <span>${escapeHtml(h.chapterTitle)}</span>
+            <button class="ghost-btn small" style="color:#dc2626">删除</button>
+          </div>
+          <div class="note-quote">${escapeHtml(h.quote)}</div>
+          ${h.note ? `<div class="note-comment">${escapeHtml(h.note)}</div>` : ''}
+        `;
+        card.querySelector('button').onclick = (e) => {
+          e.stopPropagation();
+          db.highlights = db.highlights.filter(x => x.id !== h.id);
+          persistDB();
+          applyHighlightsToDOM();
+          showAnnotationsPanel();
+        };
+        card.onclick = () => {
+          currentChapterIndex = h.chapterIndex;
+          renderChapter(0);
+          closeModal();
+        };
+        body.appendChild(card);
+      }
+    }
+
+    const bTitle = document.createElement('div');
+    bTitle.className = 'settings-label';
+    bTitle.textContent = `书签（${bList.length}）`;
+    body.appendChild(bTitle);
+    for (const b of bList) {
+      const btn = document.createElement('button');
+      btn.className = 'toc-item';
+      btn.textContent = `🔖 ${b.chapterTitle}`;
+      btn.onclick = () => {
+        currentChapterIndex = b.chapterIndex;
+        renderChapter(0);
+        closeModal();
+      };
+      body.appendChild(btn);
+    }
+  });
+}
+
+function showNoteEditor(quote, existing = null) {
+  openModal(existing ? '编辑批注与划线' : '添加划线与批注', (body) => {
+    let color = existing ? existing.color : 'yellow';
+    const qBox = document.createElement('div');
+    qBox.className = 'note-quote';
+    qBox.textContent = quote;
+
+    const colorRow = document.createElement('div');
+    colorRow.style.cssText = 'display:flex;gap:10px;align-items:center;';
+    Object.keys(HL_COLORS).forEach(k => {
+      const dot = document.createElement('button');
+      dot.className = `hl-dot ${k}`;
+      dot.style.outline = k === color ? '2px solid #1f2329' : 'none';
+      dot.onclick = () => {
+        color = k;
+        colorRow.querySelectorAll('.hl-dot').forEach(d => d.style.outline = 'none');
+        dot.style.outline = '2px solid #1f2329';
+      };
+      colorRow.appendChild(dot);
+    });
+
+    const ta = document.createElement('textarea');
+    ta.rows = 4;
+    ta.placeholder = '写下你的想法或批注…';
+    ta.value = existing ? existing.note : '';
+    ta.style.cssText = 'width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-family:inherit;font-size:14px;';
+
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;';
+    if (existing) {
+      const del = document.createElement('button');
+      del.className = 'secondary-btn';
+      del.style.color = '#dc2626';
+      del.textContent = '删除划线';
+      del.onclick = () => {
+        db.highlights = db.highlights.filter(x => x.id !== existing.id);
+        persistDB();
+        applyHighlightsToDOM();
+        closeModal();
+        showToast('已删除划线');
+      };
+      btnRow.appendChild(del);
+    }
+    const save = document.createElement('button');
+    save.className = 'primary-btn';
+    save.textContent = '保存';
+    save.onclick = () => {
+      if (existing) {
+        existing.note = ta.value.trim();
+        existing.color = color;
+        persistDB();
+        applyHighlightsToDOM();
+        showToast('已更新批注');
+      } else {
+        addHighlight(quote, ta.value, color);
+      }
+      closeModal();
+    };
+    btnRow.appendChild(save);
+    body.append(qBox, colorRow, ta, btnRow);
+    setTimeout(() => ta.focus(), 30);
+  });
+}
+
+function showSettingsPanel() {
+  openModal('字体、排版与主题', (body) => {
+    const s = db.settings;
+
+    // 1. Font & Size at the VERY TOP
+    const gFont = document.createElement('div');
+    gFont.className = 'settings-group';
+    gFont.innerHTML = `<div class="settings-label">字体与字号</div>`;
+    const sizeRow = document.createElement('div');
+    sizeRow.className = 'slider-row';
+    sizeRow.innerHTML = `<span>字号 <b id="lbl-size">${s.fontSize}</b> pt</span><input type="range" min="12" max="36" step="1" value="${s.fontSize}" />`;
+    sizeRow.querySelector('input').oninput = (e) => {
+      s.fontSize = Number(e.target.value);
+      sizeRow.querySelector('#lbl-size').textContent = s.fontSize;
+      applyReaderSettings();
+      persistDB();
+    };
+    gFont.appendChild(sizeRow);
+
+    const fontGrid = document.createElement('div');
+    fontGrid.className = 'chip-grid';
+    Object.entries(FONTS).forEach(([key, f]) => {
+      const btn = document.createElement('button');
+      btn.className = `chip-btn${s.fontFamily === key ? ' active' : ''}`;
+      btn.innerHTML = `<div style="font-family:${f.css};font-size:16px;margin-bottom:2px;">阅声</div><div>${f.name}</div>`;
+      btn.onclick = () => {
+        s.fontFamily = key;
+        applyReaderSettings();
+        persistDB();
+        showSettingsPanel();
+      };
+      fontGrid.appendChild(btn);
+    });
+    gFont.appendChild(fontGrid);
+    body.appendChild(gFont);
+
+    // 2. Theme
+    const gTheme = document.createElement('div');
+    gTheme.className = 'settings-group';
+    gTheme.innerHTML = `<div class="settings-label">阅读主题</div>`;
+    const themeGrid = document.createElement('div');
+    themeGrid.className = 'chip-grid';
+    Object.entries(THEMES).forEach(([key, t]) => {
+      const btn = document.createElement('button');
+      btn.className = `chip-btn${s.theme === key ? ' active' : ''}`;
+      btn.style.background = t.bg;
+      btn.style.color = t.fg;
+      btn.textContent = t.name;
+      btn.onclick = () => {
+        s.theme = key;
+        applyReaderSettings();
+        persistDB();
+        showSettingsPanel();
+      };
+      themeGrid.appendChild(btn);
+    });
+    gTheme.appendChild(themeGrid);
+    body.appendChild(gTheme);
+
+    // 3. Layout & Turn Mode
+    const gLayout = document.createElement('div');
+    gLayout.className = 'settings-group';
+    gLayout.innerHTML = `<div class="settings-label">页面布局与翻页</div>`;
+    const layRow = document.createElement('div');
+    layRow.className = 'chip-grid';
+    [
+      ['单页', () => { s.pageLayout = 'single'; }, s.pageLayout === 'single'],
+      ['双页', () => { s.pageLayout = 'double'; }, s.pageLayout === 'double'],
+      ['左右翻页', () => { s.turnMode = 'paginated'; }, s.turnMode === 'paginated'],
+      ['上下滚动', () => { s.pageLayout = 'single'; s.turnMode = 'scroll'; }, s.pageLayout === 'single' && s.turnMode === 'scroll']
+    ].forEach(([label, fn, active]) => {
+      const btn = document.createElement('button');
+      btn.className = `chip-btn${active ? ' active' : ''}`;
+      btn.textContent = label;
+      btn.onclick = () => { fn(); applyReaderSettings(); persistDB(); showSettingsPanel(); };
+      layRow.appendChild(btn);
+    });
+    gLayout.appendChild(layRow);
+    body.appendChild(gLayout);
+
+    // 4. Spacing
+    const gSpace = document.createElement('div');
+    gSpace.className = 'settings-group';
+    gSpace.innerHTML = `<div class="settings-label">间距与缩进</div>`;
+    const lhRow = document.createElement('div');
+    lhRow.className = 'slider-row';
+    lhRow.innerHTML = `<span>行距 <b id="lbl-lh">${s.lineHeight}</b></span><input type="range" min="1.35" max="2.3" step="0.05" value="${s.lineHeight}" />`;
+    lhRow.querySelector('input').oninput = (e) => {
+      s.lineHeight = Number(e.target.value);
+      lhRow.querySelector('#lbl-lh').textContent = s.lineHeight;
+      applyReaderSettings();
+      persistDB();
+    };
+    const padRow = document.createElement('div');
+    padRow.className = 'slider-row';
+    padRow.innerHTML = `<span>页边距 <b id="lbl-pad">${s.horizontalPadding}</b></span><input type="range" min="16" max="110" step="4" value="${s.horizontalPadding}" />`;
+    padRow.querySelector('input').oninput = (e) => {
+      s.horizontalPadding = Number(e.target.value);
+      padRow.querySelector('#lbl-pad').textContent = s.horizontalPadding;
+      applyReaderSettings();
+      persistDB();
+    };
+    const indentRow = document.createElement('label');
+    indentRow.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;';
+    indentRow.innerHTML = `<input type="checkbox" ${s.firstLineIndent ? 'checked' : ''} /> 段首缩进（首行空两格）`;
+    indentRow.querySelector('input').onchange = (e) => {
+      s.firstLineIndent = e.target.checked;
+      applyReaderSettings();
+      persistDB();
+    };
+    gSpace.append(lhRow, padRow, indentRow);
+    body.appendChild(gSpace);
+  });
+}
+
+// ==================== EVENT WIRING ====================
+
+function wireEvents() {
+  // Sidebar navigation
+  document.querySelectorAll('.sidebar .nav-item[data-nav]').forEach(btn => {
+    btn.onclick = () => {
+      currentNav = btn.dataset.nav;
+      updateNavActive();
+      renderLibrary();
+    };
+  });
+
+  $('library-search').oninput = () => renderLibrary();
+  $('library-sort').onchange = () => renderLibrary();
+
+  $('btn-new-collection').onclick = () => {
+    const name = prompt('输入新分组名称：');
+    if (name && name.trim() && !db.collections.includes(name.trim())) {
+      db.collections.push(name.trim());
+      persistDB();
+      renderCollections();
+    }
+  };
+
+  const doImport = async () => {
+    const res = await window.echoAPI.importDialog();
+    if (res.imported > 0 || res.skipped > 0) {
+      await refreshLibrary();
+      showToast(`已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`);
+    }
+    if (res.errors.length) showToast(`部分导入失败：${res.errors[0]}`);
+  };
+  $('btn-import').onclick = doImport;
+  $('btn-import-empty').onclick = doImport;
+
+  $('btn-backup').onclick = async () => {
+    const res = await window.echoAPI.exportBackup();
+    if (res.saved) showToast('已导出完整本地备份 (.zip)');
+  };
+  $('btn-restore').onclick = async () => {
+    try {
+      const res = await window.echoAPI.restoreBackup();
+      if (res.restored) {
+        await refreshLibrary();
+        showToast('已从本地备份恢复书库');
+      }
+    } catch (err) {
+      showToast(`恢复失败：${err.message}`);
+    }
+  };
+
+  // Drag & Drop import
+  const dz = $('drop-zone');
+  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag-over'); };
+  dz.ondragleave = () => dz.classList.remove('drag-over');
+  dz.ondrop = async (e) => {
+    e.preventDefault();
+    dz.classList.remove('drag-over');
+    const paths = [...e.dataTransfer.files].map(f => f.path).filter(Boolean);
+    if (!paths.length) return;
+    const res = await window.echoAPI.importPaths(paths);
+    await refreshLibrary();
+    showToast(`已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`);
+  };
+
+  // Reader toolbar
+  $('btn-back-library').onclick = closeReader;
+  $('btn-toc').onclick = showTOCPanel;
+  $('btn-search').onclick = showSearchPanel;
+  $('btn-annotations').onclick = showAnnotationsPanel;
+  $('btn-bookmark').onclick = toggleBookmark;
+  $('btn-speech').onclick = toggleSpeechWithResume;
+  $('btn-layout-toggle').onclick = () => {
+    db.settings.pageLayout = db.settings.pageLayout === 'double' ? 'single' : 'double';
+    applyReaderSettings();
+    persistDB();
+    showToast(db.settings.pageLayout === 'double' ? '已切换为双页排版' : '已切换为单页排版');
+  };
+  $('btn-settings').onclick = showSettingsPanel;
+
+  // Sliders & Chapter nav
+  $('btn-prev-chapter').onclick = () => { if (currentChapterIndex > 0) { currentChapterIndex--; renderChapter(0); } };
+  $('btn-next-chapter').onclick = () => { if (currentChapterIndex + 1 < currentChapters.length) { currentChapterIndex++; renderChapter(0); } };
+  $('btn-prev-page').onclick = () => {
+    if (isPaginated()) goToPage(currentPageIndex - 1, true);
+    else $('reader-viewport').scrollBy({ top: -Math.max($('reader-viewport').clientHeight * 0.85, 200), behavior: 'smooth' });
+  };
+  $('btn-next-page').onclick = () => {
+    if (isPaginated()) goToPage(currentPageIndex + 1, true);
+    else $('reader-viewport').scrollBy({ top: Math.max($('reader-viewport').clientHeight * 0.85, 200), behavior: 'smooth' });
+  };
+  const onSliderChange = (e) => {
+    currentChapterIndex = Number(e.target.value);
+    renderChapter(0);
+  };
+  $('chapter-slider').oninput = onSliderChange;
+  $('footer-slider').oninput = onSliderChange;
+
+  // Speech bar controls
+  $('speech-play-pause').onclick = toggleSpeechWithResume;
+  $('speech-prev').onclick = () => { if (speech.index > 0) { speech.index--; speakCurrentSentence(); } };
+  $('speech-next').onclick = () => { speech.index++; speakCurrentSentence(); };
+  $('speech-close').onclick = () => stopSpeech(true);
+  $('speech-locate').onclick = jumpToSpokenLocation;
+  $('speech-sentence-btn').onclick = jumpToSpokenLocation;
+  $('speech-speed').onchange = (e) => {
+    db.settings.speechSpeed = Number(e.target.value);
+    persistDB();
+    if (speech.state === 'playing') speakCurrentSentence();
+  };
+  $('speech-voice').onchange = (e) => {
+    db.settings.speechVoiceURI = e.target.value;
+    persistDB();
+    if (speech.state === 'playing') speakCurrentSentence();
+  };
+  $('speech-sleep').onchange = (e) => {
+    speech.sleepOption = Number(e.target.value);
+    configureSleepTimer();
+  };
+
+  // Selection bar & Native right-click menu
+  const updateSelectionBar = () => {
+    const sel = (window.getSelection() || '').toString().trim();
+    selectedQuote = sel;
+    $('selection-bar').classList.toggle('hidden', !sel || $('reader-view').classList.contains('hidden'));
+  };
+  document.addEventListener('mouseup', () => setTimeout(updateSelectionBar, 20));
+  $('reader-article').addEventListener('contextmenu', (e) => {
+    const sel = (window.getSelection() || '').toString().trim();
+    if (sel) {
+      e.preventDefault();
+      selectedQuote = sel;
+      window.echoAPI.showContextMenu(sel);
+    }
+  });
+  window.echoAPI.onContextAction((action) => {
+    if (action.type === 'readFromHere') {
+      window.getSelection()?.removeAllRanges();
+      $('selection-bar').classList.add('hidden');
+      startSpeech(currentChapterIndex, action.quote);
+    } else if (action.type === 'highlight') {
+      addHighlight(action.quote, '', action.color);
+      window.getSelection()?.removeAllRanges();
+      $('selection-bar').classList.add('hidden');
+    } else if (action.type === 'annotate') {
+      showNoteEditor(action.quote);
+      window.getSelection()?.removeAllRanges();
+      $('selection-bar').classList.add('hidden');
+    } else if (action.type === 'copy') {
+      navigator.clipboard?.writeText(action.quote);
+      showToast('已复制选中文字');
+    }
+  });
+
+  document.querySelectorAll('#selection-bar .hl-dot').forEach(dot => {
+    dot.onclick = () => {
+      addHighlight(selectedQuote, '', dot.dataset.color);
+      window.getSelection()?.removeAllRanges();
+      $('selection-bar').classList.add('hidden');
+    };
+  });
+  $('sel-annotate').onclick = () => {
+    showNoteEditor(selectedQuote);
+    window.getSelection()?.removeAllRanges();
+    $('selection-bar').classList.add('hidden');
+  };
+  $('sel-read').onclick = () => {
+    const q = selectedQuote;
+    window.getSelection()?.removeAllRanges();
+    $('selection-bar').classList.add('hidden');
+    startSpeech(currentChapterIndex, q);
+  };
+  $('sel-copy').onclick = () => {
+    navigator.clipboard?.writeText(selectedQuote);
+    window.getSelection()?.removeAllRanges();
+    $('selection-bar').classList.add('hidden');
+    showToast('已复制选中文字');
+  };
+
+  // Reader click (lightbox, edit highlight, edge flip, chrome toggle)
+  const vp = $('reader-viewport');
+  vp.addEventListener('click', (e) => {
+    const sel = (window.getSelection() || '').toString().trim();
+    if (sel) return;
+    if (e.target.tagName === 'IMG' && e.target.src) {
+      $('lightbox-img').src = e.target.src;
+      $('lightbox').classList.remove('hidden');
+      return;
+    }
+    const hl = e.target.closest && e.target.closest('mark.echo-hl');
+    if (hl && hl.dataset.quote) {
+      const match = db.highlights.find(h => h.bookId === currentBook.id && h.chapterIndex === currentChapterIndex && h.quote === hl.dataset.quote);
+      if (match) {
+        showNoteEditor(match.quote, match);
+        return;
+      }
+    }
+    if (isPaginated()) {
+      const rect = vp.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      if (x < rect.width * 0.16) { goToPage(currentPageIndex - 1, true); return; }
+      if (x > rect.width * 0.84) { goToPage(currentPageIndex + 1, true); return; }
+    }
+    showChrome = !showChrome;
+    updateReaderChromeVisibility();
+  });
+
+  // Wheel page turning + WeChat-Read chapter resistance
+  vp.addEventListener('wheel', (e) => {
+    if (!$('modal-backdrop').classList.contains('hidden')) return;
+    if (isPaginated()) {
+      e.preventDefault();
+      if (wheelLock) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(delta) < 12) return;
+      wheelLock = true;
+      goToPage(currentPageIndex + (delta > 0 ? 1 : -1), true, Math.abs(delta) > 90);
+      setTimeout(() => { wheelLock = false; }, 300);
+      return;
+    }
+    const maxY = Math.max(vp.scrollHeight - vp.clientHeight, 0);
+    const atBottom = vp.scrollTop >= maxY - 6;
+    const atTop = vp.scrollTop <= 6;
+    if ((atBottom && e.deltaY > 14) || (atTop && e.deltaY < -14)) {
+      const forward = e.deltaY > 0;
+      wheelOverscroll += Math.abs(e.deltaY);
+      clearTimeout(wheelOverscrollTimer);
+      wheelOverscrollTimer = setTimeout(() => { wheelOverscroll = 0; }, 500);
+      if (!wheelLock) {
+        wheelLock = true;
+        triggerChapterBoundary(forward, wheelOverscroll > 180);
+        if (wheelOverscroll > 180) wheelOverscroll = 0;
+        setTimeout(() => { wheelLock = false; }, 360);
+      }
+    }
+  }, { passive: false });
+
+  vp.addEventListener('scroll', () => {
+    if (isPaginated()) return;
+    clearTimeout(vp._st);
+    vp._st = setTimeout(() => {
+      const maxY = Math.max(vp.scrollHeight - vp.clientHeight, 1);
+      updateProgressUI(Math.min(Math.max(vp.scrollTop / maxY, 0), 1));
+    }, 180);
+  });
+
+  window.addEventListener('resize', () => {
+    if (currentBook && isPaginated()) applyReaderSettings();
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      $('lightbox').classList.add('hidden');
+      closeModal();
+      return;
+    }
+    if ($('reader-view').classList.contains('hidden')) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      toggleSpeechWithResume();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      showSearchPanel();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      toggleBookmark();
+    } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      if (isPaginated()) { e.preventDefault(); goToPage(currentPageIndex + 1, true); }
+    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      if (isPaginated()) { e.preventDefault(); goToPage(currentPageIndex - 1, true); }
+    }
+  });
+
+  $('modal-close').onclick = closeModal;
+  $('modal-backdrop').onclick = (e) => { if (e.target === $('modal-backdrop')) closeModal(); };
+  $('lightbox').onclick = () => $('lightbox').classList.add('hidden');
+
+  if (window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = populateVoiceSelect;
+    populateVoiceSelect();
+  }
+}
+
+// Init
+window.addEventListener('DOMContentLoaded', async () => {
+  wireEvents();
+  await refreshLibrary();
+  $('speech-speed').value = String(db.settings.speechSpeed || 1);
+  populateVoiceSelect();
+});

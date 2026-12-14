@@ -1,0 +1,55 @@
+name: EchoRead Windows build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Windows/**'
+      - '.github/workflows/windows.yml'
+permissions:
+  contents: read
+concurrency:
+  group: echoread-win-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Windows dependencies
+        working-directory: Windows
+        run: npm install
+      - name: Run parser smoke tests
+        working-directory: Windows
+        run: npm test
+      - name: Build Windows x64 Portable and Setup EXE
+        working-directory: Windows
+        run: npm run build:win
+      - name: Generate SHA-256 checksums
+        working-directory: Windows/dist
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -File -Filter "*.exe"
+          $lines = @()
+          foreach ($f in $files) {
+            $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
+            $lines += "$h  $($f.Name)"
+          }
+          $lines | Out-File -Encoding utf8 SHA256SUMS-Windows.txt
+          git rev-parse HEAD | Out-File -Encoding utf8 COMMIT-Windows.txt
+          Get-Content SHA256SUMS-Windows.txt
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoRead-Windows-x64
+          path: |
+            Windows/dist/EchoRead-Windows-x64-Portable.exe
+            Windows/dist/EchoRead-Windows-x64-Setup.exe
+            Windows/dist/SHA256SUMS-Windows.txt
+            Windows/dist/COMMIT-Windows.txt
+          if-no-files-found: error
+          retention-days: 14

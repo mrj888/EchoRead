@@ -1,0 +1,56 @@
+{
+  "name": "echoread-windows",
+  "productName": "阅声",
+  "version": "1.0.0",
+  "description": "阅声 EchoRead — 本地优先、离线可用的 Windows 电子书阅读与听书应用",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/smoke.test.js",
+    "build:win": "electron-builder --win --x64"
+  },
+  "dependencies": {
+    "iconv-lite": "^0.6.3",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.echoread.reader",
+    "productName": "阅声",
+    "artifactName": "EchoRead-Windows-x64-${version}-${type}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "EchoRead-Windows-x64-Portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "EchoRead-Windows-x64-Setup.exe"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # 阅声 EchoRead
 
-> 纯本地优先、无广告、无强制云同步的 Apple 原生多端电子书阅读与听书应用（macOS 14+ / iOS 17+ / iPadOS 17+）。
+> 纯本地优先、无广告、无强制云同步的多端电子书阅读与听书应用（**macOS 14+ / iOS 17+ / iPadOS 17+ / Windows 10 & 11 x64**）。
 
 ---
 
@@ -64,6 +64,19 @@
 ### macOS 安装（Apple Silicon M1/M2/M3/M4）
 1. 从 GitHub Actions 产物下载 `EchoRead-M0-Mac-arm64.zip` 并解压，将 `阅声.app`（或 `EchoRead.app`）拖入「应用程序」文件夹。
 2. **首次打开提示**：由于目前使用 ad-hoc 本地签名（尚未进行 Apple Developer ID 公证），首次双击如遇系统拦截，请按住 **Control 键点击图标 → 打开**，或前往 **系统设置 → 隐私与安全性** 底部点击「仍要打开」。
+
+### Windows 安装（Windows 10 / 11 x64）
+1. 从 GitHub Actions 的 `EchoRead Windows build` 产物下载 `EchoRead-Windows-x64`：
+   - **免安装绿色版**：`EchoRead-Windows-x64-Portable.exe`（双击直接运行，无需安装）
+   - **标准安装版**：`EchoRead-Windows-x64-Setup.exe`（支持自定义安装路径与创建桌面快捷方式）
+2. 支持 16 种本地格式拖拽导入、单/双页与微信读书式连续翻页、6 套主题、5 种中文字体（微软雅黑 / 宋体 / 楷体 / 仿宋 / 黑体）、右键划线/批注/从这里开始朗读、全书搜索、本地 `.zip` 备份与恢复、以及 Windows 离线语音后台持续朗读。
+3. **本地开发构建（Windows）**：
+   ```sh
+   cd Windows
+   npm install
+   npm test
+   npm run build:win
+   ```
 
 ### iPhone / iPad 安装（通过 Sideloadly 自签名）
 1. 从 GitHub Actions 产物下载 `EchoRead-iOS-arm64.ipa`。
