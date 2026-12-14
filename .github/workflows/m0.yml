@@ -35,3 +35,15 @@ jobs:
             Artifacts/Delivery/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+      - name: Package unsigned iOS IPA
+        run: Scripts/package-ios.sh
+      - name: Upload iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoRead-iOS-arm64
+          path: |
+            Artifacts/Delivery-iOS/EchoRead-iOS-arm64.ipa
+            Artifacts/Delivery-iOS/SHA256SUMS-iOS.txt
+            Artifacts/Delivery-iOS/COMMIT-iOS.txt
+          if-no-files-found: error
+          retention-days: 14
