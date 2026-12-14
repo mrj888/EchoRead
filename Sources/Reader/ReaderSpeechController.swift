@@ -71,12 +71,20 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     public override init() {
         super.init()
         synthesizer.delegate = self
+        #if os(iOS)
+        synthesizer.usesApplicationAudioSession = true
+        #endif
         let savedSpeed = UserDefaults.standard.float(forKey: "echoread.speech.speed")
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
             self.speedMultiplier = savedSpeed
         }
         let savedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
-        self.selectedVoiceIdentifier = savedVoice.hasPrefix("cloud:") ? "" : savedVoice
+        let lowerSaved = savedVoice.lowercased()
+        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia") || lowerSaved.contains("en-us") || lowerSaved.contains("en-gb") {
+            self.selectedVoiceIdentifier = ""
+        } else {
+            self.selectedVoiceIdentifier = savedVoice
+        }
     }
 
     public var activeVoiceLabel: String {
@@ -102,10 +110,13 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         var candidates: [Candidate] = []
         for voice in all {
             let lowerID = voice.identifier.lowercased()
-            guard voice.language.hasPrefix("zh") || voice.language.hasPrefix("en-US") || voice.language.hasPrefix("en-GB") else {
+            guard voice.language.hasPrefix("zh") else {
                 continue
             }
-            if lowerID.contains("eloquence") || lowerID.contains("speech.synthesis.voice.") {
+            if lowerID.contains("eloquence")
+                || lowerID.contains("speech.synthesis.voice.")
+                || lowerID.contains("tingting")
+                || lowerID.contains("meijia") {
                 continue
             }
 
@@ -381,8 +392,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             return
         }
         generation += 1
+        let token = generation
+        let wasActive = synthesizer.isSpeaking || synthesizer.isPaused
         activeUtterance = nil
-        synthesizer.stopSpeaking(at: .immediate)
+        if wasActive {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
         errorMessage = nil
 
         let sentence = segments[currentIndex].text
@@ -392,25 +407,37 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? session.setCategory(.playback, mode: .default, options: [])
         try? session.setActive(true)
         #endif
 
         let utterance = AVSpeechUtterance(string: sentence)
         utterance.voice = resolveVoice(for: sentence)
+        utterance.volume = 1.0
         let defaultRate = AVSpeechUtteranceDefaultSpeechRate
         let scaled = defaultRate * speedMultiplier
         utterance.rate = min(max(scaled, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         activeUtterance = utterance
         state = .playing
-        synthesizer.speak(utterance)
+
+        if wasActive {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+                guard let self, self.generation == token, self.state == .playing else { return }
+                self.synthesizer.speak(utterance)
+            }
+        } else {
+            synthesizer.speak(utterance)
+        }
     }
 
     private func resolveVoice(for sentence: String) -> AVSpeechSynthesisVoice? {
-        if !selectedVoiceIdentifier.isEmpty, let chosen = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier) {
-            return chosen
-        }
         let hasHan = sentence.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+        if !selectedVoiceIdentifier.isEmpty,
+           let chosen = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier) {
+            if !hasHan || chosen.language.hasPrefix("zh") {
+                return chosen
+            }
+        }
         let curated = Self.curatedVoices()
         if hasHan {
             if let bestZh = curated.first(where: { $0.language.hasPrefix("zh") }),
@@ -419,9 +446,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             }
             return AVSpeechSynthesisVoice(language: "zh-CN")
         } else {
-            if let bestEn = curated.first(where: { $0.language.hasPrefix("en") }),
-               let voice = AVSpeechSynthesisVoice(identifier: bestEn.id) {
-                return voice
+            let allEn = AVSpeechSynthesisVoice.speechVoices().filter {
+                ($0.language.hasPrefix("en-US") || $0.language.hasPrefix("en-GB"))
+                && !$0.identifier.lowercased().contains("eloquence")
+            }
+            if let bestEn = allEn.first(where: { $0.quality == .premium || $0.quality == .enhanced || $0.identifier.lowercased().contains("neural") }) ?? allEn.first {
+                return bestEn
             }
             return AVSpeechSynthesisVoice(language: "en-US")
         }
