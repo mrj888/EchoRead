@@ -432,6 +432,47 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   var currentCfg = { paginated: false, twoPage: false, pad: 48 };
   var currentPageIndex = 0;
   var totalPageCount = 1;
+  var boundaryArmedDir = 0;
+  var boundaryArmTimer = null;
+  var boundaryHintTimer = null;
+
+  function showBoundaryHint(msg) {
+    var el = document.getElementById('echo-boundary-hint');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'echo-boundary-hint';
+      el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(28,28,30,0.82);color:#fff;font-size:13px;font-family:-apple-system,sans-serif;z-index:99999;pointer-events:none;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,0.22);transition:opacity 0.2s ease;';
+      document.body && document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(boundaryHintTimer);
+    boundaryHintTimer = setTimeout(function() {
+      if (el) el.style.opacity = '0';
+    }, 1800);
+  }
+
+  function triggerChapterBoundary(forward, force) {
+    var dir = forward ? 1 : -1;
+    if (force || boundaryArmedDir === dir) {
+      boundaryArmedDir = 0;
+      clearTimeout(boundaryArmTimer);
+      var el = document.getElementById('echo-boundary-hint');
+      if (el) el.style.opacity = '0';
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoBoundary) {
+        window.webkit.messageHandlers.echoBoundary.postMessage(forward);
+      }
+      return;
+    }
+    boundaryArmedDir = dir;
+    clearTimeout(boundaryArmTimer);
+    boundaryArmTimer = setTimeout(function() { boundaryArmedDir = 0; }, 2500);
+    if (currentCfg.paginated) {
+      showBoundaryHint(forward ? '已到本章末尾 · 再翻一次或用力左滑进入下一章' : '已到本章开头 · 再翻一次或用力右滑返回上一章');
+    } else {
+      showBoundaryHint(forward ? '已到本章末尾 · 再上拉或用力上滑进入下一章' : '已到本章开头 · 再下拉或用力下滑返回上一章');
+    }
+  }
 
   function pageWidth() {
     return Math.max(window.innerWidth, 320);
@@ -463,20 +504,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   }
 
-  function goToPage(index, smooth) {
+  function goToPage(index, smooth, forceBoundary) {
     recalcPages();
     if (index < 0) {
-      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoBoundary) {
-        window.webkit.messageHandlers.echoBoundary.postMessage(false);
-      }
+      triggerChapterBoundary(false, !!forceBoundary);
       return;
     }
     if (index >= totalPageCount) {
-      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoBoundary) {
-        window.webkit.messageHandlers.echoBoundary.postMessage(true);
-      }
+      triggerChapterBoundary(true, !!forceBoundary);
       return;
     }
+    boundaryArmedDir = 0;
     currentPageIndex = index;
     var targetX = currentPageIndex * pageWidth();
     window.scrollTo({ left: targetX, top: 0, behavior: smooth ? 'smooth' : 'auto' });
@@ -666,16 +704,87 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   });
 
   var wheelLock = false;
+  var scrollBoundaryOverscroll = 0;
+  var scrollBoundaryResetTimer = null;
   window.addEventListener('wheel', function(e) {
-    if (!currentCfg.paginated || document.getElementById('echo-lightbox')) return;
-    e.preventDefault();
-    if (wheelLock) return;
-    var delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (Math.abs(delta) < 12) return;
-    wheelLock = true;
-    goToPage(currentPageIndex + (delta > 0 ? 1 : -1), true);
-    setTimeout(function() { wheelLock = false; }, 320);
+    if (document.getElementById('echo-lightbox')) return;
+    if (currentCfg.paginated) {
+      e.preventDefault();
+      if (wheelLock) return;
+      var delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(delta) < 12) return;
+      wheelLock = true;
+      goToPage(currentPageIndex + (delta > 0 ? 1 : -1), true, Math.abs(delta) > 85);
+      setTimeout(function() { wheelLock = false; }, 320);
+      return;
+    }
+    var maxY = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
+    var atBottom = window.scrollY >= maxY - 6;
+    var atTop = window.scrollY <= 6;
+    if ((atBottom && e.deltaY > 14) || (atTop && e.deltaY < -14)) {
+      var forward = e.deltaY > 0;
+      scrollBoundaryOverscroll += Math.abs(e.deltaY);
+      clearTimeout(scrollBoundaryResetTimer);
+      scrollBoundaryResetTimer = setTimeout(function() { scrollBoundaryOverscroll = 0; }, 500);
+      if (!wheelLock) {
+        wheelLock = true;
+        triggerChapterBoundary(forward, scrollBoundaryOverscroll > 180);
+        if (scrollBoundaryOverscroll > 180) scrollBoundaryOverscroll = 0;
+        setTimeout(function() { wheelLock = false; }, 380);
+      }
+    }
   }, { passive: false });
+
+  var touchStartX = 0;
+  var touchStartY = 0;
+  var touchStartAtTop = false;
+  var touchStartAtBottom = false;
+  var touchSwipeHandled = false;
+
+  document.addEventListener('touchstart', function(e) {
+    if (document.getElementById('echo-lightbox') || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    touchSwipeHandled = false;
+    var maxY = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
+    touchStartAtTop = window.scrollY <= 14;
+    touchStartAtBottom = window.scrollY >= maxY - 14;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', function(e) {
+    if (!currentCfg.paginated || document.getElementById('echo-lightbox') || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    var dx = t.clientX - touchStartX;
+    var dy = t.clientY - touchStartY;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  document.addEventListener('touchend', function(e) {
+    if (document.getElementById('echo-lightbox') || e.changedTouches.length !== 1) return;
+    var sel = (window.getSelection() || '').toString().trim();
+    if (sel.length > 0) return;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - touchStartX;
+    var dy = t.clientY - touchStartY;
+
+    if (currentCfg.paginated) {
+      if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        touchSwipeHandled = true;
+        var forward = dx < 0;
+        var strongSwipe = Math.abs(dx) > 110;
+        goToPage(currentPageIndex + (forward ? 1 : -1), true, strongSwipe);
+      }
+    } else {
+      if (touchStartAtBottom && dy < -45 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+        triggerChapterBoundary(true, Math.abs(dy) > 105);
+      } else if (touchStartAtTop && dy > 45 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+        triggerChapterBoundary(false, Math.abs(dy) > 105);
+      }
+    }
+  }, { passive: true });
 
   function postSelectionNow() {
     var text = (window.getSelection() || '').toString().trim();
@@ -737,6 +846,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   });
 
   document.addEventListener('click', function(e) {
+    if (touchSwipeHandled) { touchSwipeHandled = false; return; }
     if (document.getElementById('echo-lightbox')) return;
     var sel = (window.getSelection() || '').toString().trim();
     if (sel.length > 0) return;

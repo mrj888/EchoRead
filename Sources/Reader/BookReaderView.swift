@@ -259,12 +259,16 @@ public struct BookReaderView: View {
                         tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
                         help: "书签"
                     ) { toggleBookmark() }
-                    toolbarIconButton(
-                        speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
-                        tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
-                        help: "听书朗读"
-                    ) {
-                        toggleSpeechWithResume()
+                    if isSpeechBarVisible {
+                        toolbarIconButton("textformat.size", help: "字体与排版") { activePanel = .settings }
+                    } else {
+                        toolbarIconButton(
+                            speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
+                            tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
+                            help: "听书朗读"
+                        ) {
+                            toggleSpeechWithResume()
+                        }
                     }
                 }
             } else {
