@@ -139,5 +139,10 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
   - **批注与检索**：原生右键菜单与浮动条（从这里开始朗读、4 色划线、批注评论）、点击正文高亮直接编辑/删除、跨书「全部笔记」视图、Markdown `.md` 文件导出、SQLite FTS5 + 中文分词全书检索。
   - **听书与音色**：纯离线精选自然人声（过滤机械音并自动优选本机 Apple 优质/增强自然人声，全中文命名，无需配置云端密钥）、系统媒体键/AirPods `Now Playing` 控制、精确到句的断点续听、自由翻页不打断朗读与一键「回到朗读处」。
   - **应用封装**：全新定制蓝底书页声波图标（`AppIcon.appiconset`），中文应用名「阅声」。
-- 最新云端验证：[Run 49216837764](https://github.com/mrj888/EchoRead/actions/runs/49216837764)（提交 `6f912fe`）全部通过（33 项核心检查、16 项 XCTest、macOS 构建与 UI 测试、iOS Simulator 构建、Release arm64 Mac 打包与 SHA-256 校验）。
-- 已更新 `README.md` 与 `Docs/MAC-PREVIEW.md` 完整使用说明。
+- 最新云端验证：[Run 49260497521](https://github.com/mrj888/EchoRead/actions/runs/49260497521)（提交 `3328577`）全部通过（33 项核心检查、16 项 XCTest、macOS 构建与 UI 测试、iOS Simulator 构建、Release arm64 Mac 打包与 unsigned iOS IPA 打包及 SHA-256 校验）。
+- 2026-12-14 移动端与听书专项优化：
+  - **iOS 实机打包与 EPUB 兼容性**：新增 `Scripts/package-ios.sh` 输出 unsigned `EchoRead-iOS-arm64.ipa`；放宽 `EPUBProbe` 对缺失/BOM `mimetype` 与大小写不敏感 `META-INF/container.xml` 的兼容性，并实现 `LocalizedError`。
+  - **移动端自适应界面**：iPhone 紧凑宽度下精简顶部栏、消除双进度条堆叠，改为「章进度滑块 + 四宫格底部栏」与三行听书卡片，自动收窄手机端阅读边距。
+  - **后台持续朗读**：新增 `App/Info.plist` 配置 `UIBackgroundModes = audio` 及 iOS `AVAudioSession` 中断恢复，macOS 增加 `ProcessInfo` 活动保护防止 App Nap 降频，切换应用或锁屏均持续朗读。
+  - **音色与字体升级**：移除婷婷/美佳，英文音色加注「仅读英文书」，「自动优选」改为整章语言检测（中文书含英文段落不中途切人声）；排版面板顶部升级 5 种中文字体实时预览卡片（苹方黑体 / 优雅宋体 / 清秀楷体 / 典雅仿宋 / 圆润圆体）并强制覆盖 EPUB 内联字体与字号。
+- 已同步更新 `README.md`、`Docs/MAC-PREVIEW.md` 与 `Docs/STATUS.md`。
