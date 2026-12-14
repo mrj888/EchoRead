@@ -6,7 +6,7 @@
 > **支持什么格式？（共 16 种本地格式，拖入即读）**  
 > `EPUB` · `PDF` · `MOBI` / `PRC` / `AZW` / `AZW3` · `FB2` · `CBZ` · `TXT` · `Markdown (.md)` · `HTML` · `WebArchive` · `RTF` · `DOC` / `DOCX` · `ODT`
 >
-> **最新版下载**：[GitHub Releases](https://github.com/mrj888/EchoRead/releases) ｜ **版本更新日志**：[CHANGELOG.md](CHANGELOG.md) ｜ **开源协议**：[MIT License](LICENSE)
+> **最新版下载**：[GitHub Releases](https://github.com/mrj888/EchoRead/releases) ｜ **版本更新日志**：[CHANGELOG.md](CHANGELOG.md) ｜ **开源协议**：[MIT License](LICENSE) ｜ **作者 X**：[@lizooxxx](https://x.com/lizooxxx)
 
 ---
 
