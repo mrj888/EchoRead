@@ -432,6 +432,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   var currentCfg = { paginated: false, twoPage: false, pad: 48 };
   var currentPageIndex = 0;
   var totalPageCount = 1;
+  var autoFollowSpoken = true;
+  var programmaticScrollUntil = 0;
   var boundaryArmedDir = 0;
   var boundaryArmTimer = null;
   var boundaryHintTimer = null;
@@ -649,17 +651,37 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
   window.__echoHighlightSpoken = function(sentence) {
     unwrapMarks('echo-tts');
-    if (!sentence) return;
+    if (!sentence) {
+      autoFollowSpoken = true;
+      return;
+    }
     var mark = highlightQuote(sentence, 'echo-tts', null);
     if (!mark && sentence.length > 12) {
       mark = highlightQuote(sentence.slice(0, 12), 'echo-tts', null);
     }
-    // Intentionally do NOT auto-scroll or force-flip pages while reading aloud
+    if (!mark || !autoFollowSpoken) return;
+    programmaticScrollUntil = Date.now() + 600;
+    if (currentCfg.paginated) {
+      recalcPages();
+      var rect = mark.getBoundingClientRect();
+      var absLeft = rect.left + window.scrollX;
+      var targetPage = Math.min(Math.max(Math.floor(absLeft / pageWidth()), 0), Math.max(totalPageCount - 1, 0));
+      if (targetPage !== currentPageIndex) {
+        goToPage(targetPage, true);
+      }
+    } else {
+      var r = mark.getBoundingClientRect();
+      if (r.top < 64 || r.bottom > window.innerHeight - 64) {
+        mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
   };
 
   window.__echoJumpToSpoken = function() {
+    autoFollowSpoken = true;
     var mark = document.querySelector('mark.echo-tts');
     if (!mark) return;
+    programmaticScrollUntil = Date.now() + 600;
     if (currentCfg.paginated) {
       recalcPages();
       var rect = mark.getBoundingClientRect();
@@ -672,6 +694,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   };
 
   window.__echoScrollPage = function(dir) {
+    autoFollowSpoken = false;
     if (currentCfg.paginated) {
       goToPage(currentPageIndex + (dir > 0 ? 1 : -1), true);
       return;
@@ -708,6 +731,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   var scrollBoundaryResetTimer = null;
   window.addEventListener('wheel', function(e) {
     if (document.getElementById('echo-lightbox')) return;
+    if (Math.abs(e.deltaX) > 6 || Math.abs(e.deltaY) > 6) {
+      autoFollowSpoken = false;
+    }
     if (currentCfg.paginated) {
       e.preventDefault();
       if (wheelLock) return;
@@ -772,12 +798,14 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     if (currentCfg.paginated) {
       if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        autoFollowSpoken = false;
         touchSwipeHandled = true;
         var forward = dx < 0;
         var strongSwipe = Math.abs(dx) > 110;
         goToPage(currentPageIndex + (forward ? 1 : -1), true, strongSwipe);
       }
     } else {
+      if (Math.abs(dy) > 20) autoFollowSpoken = false;
       if (touchStartAtBottom && dy < -45 && Math.abs(dy) > Math.abs(dx) * 1.2) {
         triggerChapterBoundary(true, Math.abs(dy) > 105);
       } else if (touchStartAtTop && dy > 45 && Math.abs(dy) > Math.abs(dx) * 1.2) {
@@ -868,10 +896,12 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (currentCfg.paginated) {
       var w = pageWidth();
       if (e.clientX < w * 0.18) {
+        autoFollowSpoken = false;
         goToPage(currentPageIndex - 1, true);
         return;
       }
       if (e.clientX > w * 0.82) {
+        autoFollowSpoken = false;
         goToPage(currentPageIndex + 1, true);
         return;
       }

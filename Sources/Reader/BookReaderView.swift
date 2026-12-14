@@ -1532,13 +1532,22 @@ public struct BookReaderView: View {
     }
 
     private func advanceChapterForSpeech() {
+        let wasViewingSpokenChapter = (book.bookFormat == .pdf)
+            ? (pdfPageIndex == spokenChapterIndex)
+            : (chapterIndex == spokenChapterIndex)
         if let epub, spokenChapterIndex + 1 < epub.chapters.count {
             spokenChapterIndex += 1
+            if wasViewingSpokenChapter {
+                goToChapter(spokenChapterIndex, scroll: 0)
+            }
             let nextURL = epub.root.appendingPathComponent(epub.chapters[spokenChapterIndex].resource)
             speech.nowPlayingChapterTitle = epub.chapters[spokenChapterIndex].title
             speech.start(text: EPUBProbe.plainText(fromXHTMLAt: nextURL))
         } else if let pdf, spokenChapterIndex + 1 < pdf.pageCount {
             spokenChapterIndex += 1
+            if wasViewingSpokenChapter {
+                pdfPageIndex = spokenChapterIndex
+            }
             speech.nowPlayingChapterTitle = "第 \(spokenChapterIndex + 1) 页"
             speech.start(text: pdf.page(at: spokenChapterIndex)?.string ?? "")
         }

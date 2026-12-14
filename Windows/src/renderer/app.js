@@ -49,6 +49,7 @@ const speech = {
   index: 0,
   spokenChapterIndex: 0,
   isEnglishBook: false,
+  autoFollow: true,
   generation: 0,
   sleepOption: 0,
   sleepTimerId: null,
@@ -501,7 +502,10 @@ function highlightSpokenInDOM(sentence) {
   if (!sentence) return;
   let mark = highlightQuoteInDOM(sentence, 'echo-tts', null);
   if (!mark && sentence.length > 14) {
-    highlightQuoteInDOM(sentence.slice(0, 14), 'echo-tts', null);
+    mark = highlightQuoteInDOM(sentence.slice(0, 14), 'echo-tts', null);
+  }
+  if (mark && speech.autoFollow) {
+    scrollToSpokenMark();
   }
 }
 
@@ -636,6 +640,7 @@ function startSpeech(chapterIdx, startSnippet = null, preferredIndex = null) {
   speech.spokenChapterIndex = chapterIdx;
   speech.segments = segs;
   speech.isEnglishBook = detectEnglishBook(text);
+  speech.autoFollow = true;
 
   let idx = 0;
   if (preferredIndex !== null && preferredIndex >= 0 && preferredIndex < segs.length) {
@@ -741,7 +746,14 @@ function handleSpeechChapterEnd() {
     return;
   }
   if (speech.spokenChapterIndex + 1 < currentChapters.length) {
-    startSpeech(speech.spokenChapterIndex + 1, null, 0);
+    const wasFollowing = speech.autoFollow && currentChapterIndex === speech.spokenChapterIndex;
+    const nextChap = speech.spokenChapterIndex + 1;
+    if (wasFollowing) {
+      currentChapterIndex = nextChap;
+      renderChapter(0);
+    }
+    startSpeech(nextChap, null, 0);
+    speech.autoFollow = wasFollowing;
   } else {
     stopSpeech(true);
     showToast('全书朗读完成');
@@ -769,6 +781,7 @@ function updateSpeechUI(sentence) {
 
 function jumpToSpokenLocation() {
   if (speech.state === 'idle') return;
+  speech.autoFollow = true;
   if (currentChapterIndex !== speech.spokenChapterIndex) {
     currentChapterIndex = speech.spokenChapterIndex;
     renderChapter(0);
@@ -1340,6 +1353,7 @@ function wireEvents() {
   // Wheel page turning + WeChat-Read chapter resistance
   vp.addEventListener('wheel', (e) => {
     if (!$('modal-backdrop').classList.contains('hidden')) return;
+    if (Math.abs(e.deltaX) > 6 || Math.abs(e.deltaY) > 6) speech.autoFollow = false;
     if (isPaginated()) {
       e.preventDefault();
       if (wheelLock) return;
