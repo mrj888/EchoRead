@@ -1211,6 +1211,9 @@ function wireEvents() {
   // Reader toolbar
   $('btn-back-library').onclick = closeReader;
   $('btn-toc').onclick = showTOCPanel;
+  $('reader-book-title').parentElement.style.cursor = 'pointer';
+  $('reader-book-title').parentElement.title = '点击查看全书章节目录';
+  $('reader-book-title').parentElement.onclick = showTOCPanel;
   $('btn-search').onclick = showSearchPanel;
   $('btn-annotations').onclick = showAnnotationsPanel;
   $('btn-bookmark').onclick = toggleBookmark;

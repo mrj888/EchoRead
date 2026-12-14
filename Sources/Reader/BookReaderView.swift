@@ -238,16 +238,28 @@ public struct BookReaderView: View {
             .buttonStyle(.plain)
             .foregroundStyle(settings.theme.textColor)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(book.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .foregroundStyle(settings.theme.textColor)
-                Text(currentChapterTitle)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .foregroundStyle(settings.theme.textColor.opacity(0.65))
+            Button {
+                activePanel = .toc
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(book.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(settings.theme.textColor)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                    }
+                    Text(currentChapterTitle)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.65))
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("点击查看全书章节目录")
 
             Spacer(minLength: 4)
 
@@ -1009,46 +1021,66 @@ public struct BookReaderView: View {
 
     private var tocSheet: some View {
         NavigationStack {
-            List {
-                if let epub {
-                    ForEach(Array(epub.chapters.enumerated()), id: \.offset) { idx, chapter in
-                        Button {
-                            goToChapter(idx)
-                            activePanel = nil
-                        } label: {
-                            HStack {
-                                Text(chapter.title)
-                                    .padding(.leading, CGFloat(min(chapter.depth, 3) * 14))
-                                    .font(idx == chapterIndex ? .body.weight(.semibold) : .body)
-                                    .foregroundStyle(idx == chapterIndex ? Color.echoBlue : .primary)
-                                Spacer()
-                                if idx == chapterIndex {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+            ScrollViewReader { proxy in
+                List {
+                    if let epub {
+                        ForEach(Array(epub.chapters.enumerated()), id: \.offset) { idx, chapter in
+                            Button {
+                                goToChapter(idx)
+                                activePanel = nil
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(chapter.title)
+                                        .padding(.leading, CGFloat(min(chapter.depth, 3) * 14))
+                                        .font(idx == chapterIndex ? .body.weight(.semibold) : .body)
+                                        .foregroundStyle(idx == chapterIndex ? Color.echoBlue : .primary)
+                                    Spacer()
+                                    if isSpeechBarVisible && idx == spokenChapterIndex {
+                                        Label("朗读中", systemImage: "speaker.wave.2.fill")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(Color.echoBlue)
+                                    }
+                                    if idx == chapterIndex {
+                                        Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                                    }
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .id(idx)
                         }
-                        .buttonStyle(.plain)
-                    }
-                } else if let pdf {
-                    ForEach(0..<pdf.pageCount, id: \.self) { idx in
-                        Button {
-                            pdfPageIndex = idx
-                            activePanel = nil
-                        } label: {
-                            HStack {
-                                Text("第 \(idx + 1) 页")
-                                    .foregroundStyle(idx == pdfPageIndex ? Color.echoBlue : .primary)
-                                Spacer()
-                                if idx == pdfPageIndex {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                    } else if let pdf {
+                        ForEach(0..<pdf.pageCount, id: \.self) { idx in
+                            Button {
+                                pdfPageIndex = idx
+                                activePanel = nil
+                            } label: {
+                                HStack {
+                                    Text("第 \(idx + 1) 页")
+                                        .foregroundStyle(idx == pdfPageIndex ? Color.echoBlue : .primary)
+                                    Spacer()
+                                    if isSpeechBarVisible && idx == spokenChapterIndex {
+                                        Label("朗读中", systemImage: "speaker.wave.2.fill")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(Color.echoBlue)
+                                    }
+                                    if idx == pdfPageIndex {
+                                        Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                                    }
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .id(idx)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
+                .onAppear {
+                    let target = book.bookFormat == .pdf ? pdfPageIndex : chapterIndex
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
-            .navigationTitle("目录")
+            .navigationTitle("全书目录")
             .toolbar { Button("关闭") { activePanel = nil } }
         }
         #if os(macOS)
