@@ -710,9 +710,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
       'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
       'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
-      'span.echo-note-badge { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 3px; vertical-align: super; line-height: 1; color: var(--echo-badge, ' + cfg.accent + '); cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.85; transition: transform 0.15s ease, opacity 0.15s ease; }' +
+      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 17px; height: 17px; margin-left: 4px; vertical-align: super; line-height: 1; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + '); background: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + '; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
       'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
-      'span.echo-note-badge svg { width: 13px !important; height: 13px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; }' +
+      'span.echo-note-badge svg { width: 11px !important; height: 11px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; max-width: none !important; }' +
+      '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 10px 13px; border-radius: 10px; background: ' + cfg.bg + '; color: ' + cfg.fg + '; border: 1px solid ' + cfg.accent + '44; box-shadow: 0 8px 28px rgba(0,0,0,0.16); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
@@ -749,12 +750,66 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var badge = document.createElement('span');
     badge.className = 'echo-note-badge';
     badge.dataset.quote = quote;
-    badge.title = note;
+    badge.dataset.note = note;
     badge.setAttribute('aria-label', note);
     if (strokeColor) badge.style.setProperty('--echo-badge', strokeColor);
-    badge.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.8L3.4 14v-2.3h-.9a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/></svg>';
+    var svgNS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.6');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    var path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M2.5 3.5h11a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.8L3.4 14v-2.3h-.9a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z');
+    svg.appendChild(path);
+    badge.appendChild(svg);
     return badge;
   }
+
+  function showNoteTooltip(targetEl, noteText) {
+    if (!noteText) return;
+    var tip = document.getElementById('echo-note-tooltip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'echo-note-tooltip';
+      (document.documentElement || document.body).appendChild(tip);
+    }
+    tip.textContent = noteText;
+    tip.style.opacity = '0';
+    tip.style.display = 'block';
+    var rect = targetEl.getBoundingClientRect();
+    var tipRect = tip.getBoundingClientRect();
+    var left = Math.min(Math.max(12, rect.left + rect.width / 2 - tipRect.width / 2), window.innerWidth - tipRect.width - 12);
+    var top = rect.top - tipRect.height - 10;
+    if (top < 12) top = rect.bottom + 10;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    tip.style.opacity = '1';
+  }
+
+  function hideNoteTooltip() {
+    var tip = document.getElementById('echo-note-tooltip');
+    if (tip) {
+      tip.style.opacity = '0';
+      tip.style.display = 'none';
+    }
+  }
+
+  document.addEventListener('mouseover', function(e) {
+    var t = e.target && e.target.closest ? e.target.closest('span.echo-note-badge, mark.echo-hl[data-note]') : null;
+    if (t && t.dataset && t.dataset.note) {
+      showNoteTooltip(t, t.dataset.note);
+    }
+  });
+  document.addEventListener('mouseout', function(e) {
+    var t = e.target && e.target.closest ? e.target.closest('span.echo-note-badge, mark.echo-hl[data-note]') : null;
+    if (t) {
+      var rel = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('span.echo-note-badge, mark.echo-hl[data-note]') : null;
+      if (!rel || rel.dataset.quote !== t.dataset.quote) hideNoteTooltip();
+    }
+  });
 
   function highlightQuote(quote, cls, bgColor, style, strokeColor, note) {
     if (!quote || quote.length < 2 || !document.body) return null;
@@ -808,6 +863,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
 
     // Wrap each slice in reverse order to keep offsets valid
+    var trimmedNote = (cls === 'echo-hl' && note) ? String(note).trim() : '';
     var firstMark = null;
     var lastMark = null;
     for (var k = slices.length - 1; k >= 0; k--) {
@@ -819,6 +875,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         var mark = document.createElement('mark');
         mark.className = cls;
         mark.dataset.quote = needle;
+        if (trimmedNote.length > 0) mark.dataset.note = trimmedNote;
         applyMarkStyle(mark, bgColor, style, strokeColor);
         range.surroundContents(mark);
         if (!lastMark) lastMark = mark;
@@ -826,8 +883,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       } catch (e) {}
     }
 
-    if (cls === 'echo-hl' && lastMark && note && String(note).trim().length > 0) {
-      var trimmedNote = String(note).trim();
+    if (cls === 'echo-hl' && lastMark && trimmedNote.length > 0) {
       var badge = createNoteBadge(needle, trimmedNote, strokeColor);
       if (lastMark.parentNode) {
         lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
@@ -1170,6 +1226,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (hl && hl.dataset && hl.dataset.quote) {
       e.preventDefault();
       e.stopPropagation();
+      hideNoteTooltip();
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoHighlightTap) {
         window.webkit.messageHandlers.echoHighlightTap.postMessage(hl.dataset.quote);
       }
