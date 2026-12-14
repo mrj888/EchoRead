@@ -856,12 +856,15 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   document.addEventListener('contextmenu', postSelectionNow);
 
   function openLightbox(src) {
+    if (!src) return;
     var existing = document.getElementById('echo-lightbox');
     if (existing) existing.remove();
     var overlay = document.createElement('div');
     overlay.id = 'echo-lightbox';
+    overlay.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;background:rgba(0,0,0,0.92);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;cursor:zoom-out;';
     var img = document.createElement('img');
     img.src = src;
+    img.style.cssText = 'max-width:94vw;max-height:90vh;width:auto;height:auto;object-fit:contain;border-radius:8px;box-shadow:0 12px 48px rgba(0,0,0,0.55);transition:transform 0.15s ease;margin:0;display:block;';
     var scale = 1;
     overlay.appendChild(img);
     overlay.addEventListener('wheel', function(e) {
@@ -869,8 +872,32 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       scale = Math.min(4, Math.max(0.5, scale + (e.deltaY < 0 ? 0.15 : -0.15)));
       img.style.transform = 'scale(' + scale + ')';
     }, { passive: false });
-    overlay.addEventListener('click', function() { overlay.remove(); });
-    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      overlay.remove();
+    });
+    (document.documentElement || document.body).appendChild(overlay);
+  }
+
+  function extractClickedImageSrc(target) {
+    if (!target) return null;
+    var imgEl = target.closest ? target.closest('img') : (target.tagName && target.tagName.toUpperCase() === 'IMG' ? target : null);
+    if (imgEl && (imgEl.currentSrc || imgEl.src)) {
+      return imgEl.currentSrc || imgEl.src;
+    }
+    var svgImg = target.closest ? target.closest('image') : null;
+    if (!svgImg && target.closest) {
+      var svg = target.closest('svg');
+      if (svg) svgImg = svg.querySelector('image');
+    }
+    if (svgImg) {
+      var href = (svgImg.href && svgImg.href.baseVal) || svgImg.getAttribute('href') || svgImg.getAttribute('xlink:href');
+      if (href) {
+        try { return new URL(href, document.baseURI).href; } catch (_) { return href; }
+      }
+    }
+    return null;
   }
 
   document.addEventListener('keydown', function(e) {
@@ -905,9 +932,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var sel = (window.getSelection() || '').toString().trim();
     if (sel.length > 0) return;
     var target = e.target;
-    if (target && target.tagName === 'IMG' && target.src) {
+    var clickedImgSrc = extractClickedImageSrc(target);
+    if (clickedImgSrc) {
       e.preventDefault();
-      openLightbox(target.src);
+      e.stopPropagation();
+      openLightbox(clickedImgSrc);
       return;
     }
     var hl = target && target.closest ? target.closest('mark.echo-hl') : null;
