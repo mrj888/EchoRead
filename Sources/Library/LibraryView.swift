@@ -114,7 +114,8 @@ public struct LibraryView: View {
                 bookshelfSplitView
             }
         }
-        .tint(.echoBlue)
+        .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+        .tint(settings.theme.accent)
         .sheet(isPresented: $showProbe) { ProbeView() }
         .sheet(isPresented: $showHelp) { HelpGuideView() }
         .fileImporter(
@@ -217,7 +218,7 @@ public struct LibraryView: View {
                         showNewCollection = true
                     } label: {
                         Label(L10n.t("新建分组", "New Collection"), systemImage: "folder.badge.plus")
-                            .foregroundStyle(Color.echoBlue)
+                            .foregroundStyle(settings.theme.accent)
                     }
                     .buttonStyle(.plain)
                 } header: {
@@ -243,7 +244,7 @@ public struct LibraryView: View {
                     if let release = updater.availableRelease {
                         HStack(spacing: 10) {
                             Image(systemName: "arrow.down.circle.fill")
-                                .foregroundStyle(Color.echoBlue)
+                                .foregroundStyle(settings.theme.accent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(L10n.t("发现新版本 v\(release.version)", "Update Available: v\(release.version)"))
                                     .font(.subheadline.weight(.semibold))
@@ -257,7 +258,7 @@ public struct LibraryView: View {
                                 openURL(release.downloadURL)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.echoBlue)
+                            .tint(settings.theme.accent)
                             .controlSize(.small)
 
                             Button {
@@ -271,7 +272,7 @@ public struct LibraryView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(Color.echoBlue.opacity(0.1))
+                        .background(settings.theme.accent.opacity(0.1))
                         Divider().opacity(0.25)
                     }
 
@@ -301,7 +302,7 @@ public struct LibraryView: View {
 
                                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
                                         ForEach(filteredBooks) { book in
-                                            BookCardView(book: book)
+                                            BookCardView(book: book, accent: settings.theme.accent)
                                                 .onTapGesture { activeBook = book }
                                                 .contextMenu {
                                                     Button { activeBook = book } label: { Label(L10n.t("打开阅读", "Open"), systemImage: "book.pages") }
@@ -332,9 +333,7 @@ public struct LibraryView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    #if os(macOS)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                    #endif
+                    .background(settings.theme.backgroundColor)
                 }
                 .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                     handleDrop(providers)
@@ -354,6 +353,25 @@ public struct LibraryView: View {
             .navigationTitle(navigationTitleText)
             .toolbar {
                 ToolbarItemGroup {
+                    Menu {
+                        Picker(L10n.t("界面配色", "Color Theme"), selection: $settings.theme) {
+                            ForEach(ReaderTheme.allCases) { theme in
+                                Label {
+                                    Text(theme.displayName)
+                                } icon: {
+                                    Image(systemName: "circle.fill")
+                                        .renderingMode(.original)
+                                        .foregroundStyle(theme.accent)
+                                }
+                                .tag(theme)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Label(L10n.t("界面配色", "Color Theme"), systemImage: "paintpalette")
+                    }
+                    .help(L10n.t("切换书架与阅读配色", "Change library and reader colors"))
+
                     Menu {
                         ForEach(AppLanguage.allCases) { lang in
                             Button {
@@ -492,7 +510,7 @@ public struct LibraryView: View {
                                 .frame(width: 10, height: 10)
                             Text(ownerBook?.title ?? "已删除书籍")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.echoBlue)
+                                .foregroundStyle(settings.theme.accent)
                             if !item.chapterTitle.isEmpty {
                                 Text("· \(item.chapterTitle)")
                                     .font(.caption)
@@ -519,7 +537,9 @@ public struct LibraryView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(settings.theme.backgroundColor)
                 }
+                .scrollContentBackground(.hidden)
             }
         }
     }
@@ -542,7 +562,7 @@ public struct LibraryView: View {
                 Label("导入本地书籍", systemImage: "square.and.arrow.down")
             }
             .buttonStyle(.borderedProminent)
-            .tint(.echoBlue)
+            .tint(settings.theme.accent)
             .accessibilityIdentifier("importEmptyButton")
         }
     }
@@ -551,7 +571,7 @@ public struct LibraryView: View {
         Button(action: action) {
             HStack {
                 Label(title, systemImage: icon)
-                    .foregroundStyle(active ? Color.echoBlue : .primary)
+                    .foregroundStyle(active ? settings.theme.accent : .primary)
                     .fontWeight(active ? .semibold : .regular)
                 Spacer()
                 if count > 0 {
@@ -622,6 +642,7 @@ public struct LibraryView: View {
 
 private struct BookCardView: View {
     let book: BookRecord
+    let accent: Color
 
     private var coverImage: Image? {
         guard let rel = book.coverRelativePath,
@@ -681,11 +702,11 @@ private struct BookCardView: View {
                 }
                 Text(book.progressFraction > 0 ? "\(Int((book.progressFraction * 100).rounded()))%" : L10n.t("未读", "New"))
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(book.progressFraction > 0 ? Color.echoBlue : .secondary)
+                    .foregroundStyle(book.progressFraction > 0 ? accent : .secondary)
             }
 
             ProgressView(value: book.progressFraction)
-                .tint(.echoBlue)
+                .tint(accent)
         }
         .contentShape(Rectangle())
     }

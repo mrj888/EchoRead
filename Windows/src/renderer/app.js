@@ -1,12 +1,11 @@
 /* 阅声 EchoRead Windows Renderer */
 
 const THEMES = {
-  warm:  { name: '暖白', bg: '#f7f4ec', fg: '#24211c', dark: false },
-  paper: { name: '纯白', bg: '#ffffff', fg: '#1a1a1a', dark: false },
-  eye:   { name: '护眼', bg: '#e3f1e5', fg: '#1f3324', dark: false },
-  blue:  { name: '静蓝', bg: '#e8f0f8', fg: '#1c2b3a', dark: false },
-  dark:  { name: '深灰', bg: '#1e1f22', fg: '#d7dbe0', dark: true },
-  black: { name: '纯黑', bg: '#0c0c0e', fg: '#cfd3da', dark: true }
+  fog:   { name: '雾灰', bg: '#EAE6E2', fg: '#313735', accent: '#7A8E93', side: '#D1C6BF', selected: '#BAC0BD', popup: '#CFD3D0', dark: false },
+  malt:  { name: '麦芽', bg: '#F2E9D2', fg: '#5D4433', accent: '#AA8963', side: '#E0D4BD', selected: '#E3CB99', popup: '#E9D6AD', dark: false },
+  olive: { name: '橄榄', bg: '#F0E9D8', fg: '#4C3C32', accent: '#807849', side: '#DBCCB4', selected: '#CDC5A2', popup: '#DFD7B9', dark: false },
+  slate: { name: '灰蓝', bg: '#F5F6F7', fg: '#2F2F2F', accent: '#4A6C8C', side: '#E5E5E5', selected: '#C4D3E0', popup: '#DCE5ED', dark: false },
+  dark:  { name: '松烟', bg: '#232220', fg: '#D5CFC5', accent: '#B39A82', side: '#1B1A18', selected: '#35312C', popup: '#2E2B27', dark: true }
 };
 
 const FONTS = {
@@ -277,14 +276,15 @@ function isPaginated() {
 
 function applyReaderSettings() {
   const s = db.settings;
-  const theme = THEMES[s.theme] || THEMES.warm;
+  const theme = THEMES[s.theme] || THEMES.malt;
   const font = FONTS[s.fontFamily] || FONTS.songti;
   const root = document.documentElement;
+  root.style.setProperty('--echo-blue', theme.accent);
   root.style.setProperty('--bg', theme.bg);
   root.style.setProperty('--fg', theme.fg);
-  root.style.setProperty('--surface', theme.dark ? 'rgba(38, 40, 44, 0.92)' : 'rgba(255, 255, 255, 0.92)');
-  root.style.setProperty('--border', theme.dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)');
-  root.style.setProperty('--muted', theme.dark ? 'rgba(220,224,230,0.65)' : 'rgba(36,33,28,0.62)');
+  root.style.setProperty('--surface', theme.popup);
+  root.style.setProperty('--border', theme.dark ? 'rgba(213,207,197,0.12)' : 'rgba(49,55,53,0.11)');
+  root.style.setProperty('--muted', theme.dark ? 'rgba(213,207,197,0.65)' : 'rgba(49,55,53,0.62)');
 
   const vp = $('reader-viewport');
   const art = $('reader-article');

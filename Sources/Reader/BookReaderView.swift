@@ -195,7 +195,7 @@ public struct BookReaderView: View {
             }
             #endif
         }
-        .preferredColorScheme(settings.theme.isDark ? .dark : .light)
+        .preferredColorScheme(settings.theme == .dark ? .dark : .light)
         .onAppear {
             loadBook()
             refreshAnnotations()
@@ -318,7 +318,7 @@ public struct BookReaderView: View {
                     toolbarIconButton("magnifyingglass", help: "全书搜索") { togglePanel(.search) }
                     toolbarIconButton(
                         isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
-                        tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
+                        tint: isCurrentLocationBookmarked ? settings.theme.accent : settings.theme.textColor,
                         help: "书签"
                     ) { toggleBookmark() }
                     if isSpeechBarVisible {
@@ -326,7 +326,7 @@ public struct BookReaderView: View {
                     } else {
                         toolbarIconButton(
                             speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
-                            tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
+                            tint: (speech.state == .playing || speech.state == .paused) ? settings.theme.accent : settings.theme.textColor,
                             help: "听书朗读"
                         ) {
                             toggleSpeechWithResume()
@@ -340,19 +340,19 @@ public struct BookReaderView: View {
                     toolbarIconButton("highlighter", help: "划线与笔记") { togglePanel(.annotations) }
                     toolbarIconButton(
                         isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
-                        tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
+                        tint: isCurrentLocationBookmarked ? settings.theme.accent : settings.theme.textColor,
                         help: "书签"
                     ) { toggleBookmark() }
                     toolbarIconButton(
                         speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
-                        tint: (speech.state == .playing || speech.state == .paused) ? .echoBlue : settings.theme.textColor,
+                        tint: (speech.state == .playing || speech.state == .paused) ? settings.theme.accent : settings.theme.textColor,
                         help: "听书朗读"
                     ) {
                         toggleSpeechWithResume()
                     }
                     toolbarIconButton(
                         settings.pageLayout == .double ? "book.pages.fill" : "book.pages",
-                        tint: settings.pageLayout == .double ? .echoBlue : settings.theme.textColor,
+                        tint: settings.pageLayout == .double ? settings.theme.accent : settings.theme.textColor,
                         help: settings.pageLayout == .double ? "切换为单页" : "切换为双页"
                     ) {
                         settings.pageLayout = (settings.pageLayout == .double) ? .single : .double
@@ -737,7 +737,7 @@ public struct BookReaderView: View {
                     } label: {
                         Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 42))
-                            .foregroundStyle(Color.echoBlue)
+                            .foregroundStyle(settings.theme.accent)
                             .frame(width: 48, height: 48)
                             .contentShape(Circle())
                     }
@@ -760,8 +760,8 @@ public struct BookReaderView: View {
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
-                            .background(Color.echoBlue.opacity(0.14), in: Capsule())
-                            .foregroundStyle(Color.echoBlue)
+                            .background(settings.theme.accent.opacity(0.14), in: Capsule())
+                            .foregroundStyle(settings.theme.accent)
                     }
                     .buttonStyle(.plain)
                 }
@@ -791,7 +791,7 @@ public struct BookReaderView: View {
                     } label: {
                         Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 40))
-                            .foregroundStyle(Color.echoBlue)
+                            .foregroundStyle(settings.theme.accent)
                             .frame(width: 46, height: 46)
                             .contentShape(Circle())
                     }
@@ -818,8 +818,8 @@ public struct BookReaderView: View {
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
-                            .background(Color.echoBlue.opacity(0.14), in: Capsule())
-                            .foregroundStyle(Color.echoBlue)
+                            .background(settings.theme.accent.opacity(0.14), in: Capsule())
+                            .foregroundStyle(settings.theme.accent)
                     }
                     .buttonStyle(.plain)
                     .help("定位到当前朗读所在页")
@@ -840,8 +840,12 @@ public struct BookReaderView: View {
         }
         .padding(.horizontal, isCompactLayout ? 14 : 16)
         .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        .background(settings.theme.popupColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(settings.theme.textColor.opacity(0.11), lineWidth: 0.75)
+        )
+        .shadow(color: .black.opacity(settings.theme.isDark ? 0.25 : 0.08), radius: 10, y: 3)
     }
 
     // MARK: - Bottom Progress Bar
@@ -865,7 +869,7 @@ public struct BookReaderView: View {
                                 in: 0...Double(max(epub.chapters.count - 1, 1)),
                                 step: 1
                             )
-                            .tint(.echoBlue)
+                            .tint(settings.theme.accent)
 
                             Button(L10n.t("下一章", "Next")) { goToChapter(chapterIndex + 1) }
                                 .disabled(chapterIndex >= epub.chapters.count - 1)
@@ -885,7 +889,7 @@ public struct BookReaderView: View {
                                 in: 0...Double(max(pdf.pageCount - 1, 1)),
                                 step: 1
                             )
-                            .tint(.echoBlue)
+                            .tint(settings.theme.accent)
 
                             Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
                                 .disabled(pdfPageIndex >= pdf.pageCount - 1)
@@ -937,7 +941,7 @@ public struct BookReaderView: View {
                             in: 0...Double(max(epub.chapters.count - 1, 1)),
                             step: 1
                         )
-                        .tint(.echoBlue)
+                        .tint(settings.theme.accent)
 
                         Button { webBridge.scrollPage(forward: true) } label: {
                             Image(systemName: settings.effectivePaginated ? "chevron.right.circle" : "arrow.down.circle")
@@ -971,7 +975,7 @@ public struct BookReaderView: View {
                             in: 0...Double(max(pdf.pageCount - 1, 1)),
                             step: 1
                         )
-                        .tint(.echoBlue)
+                        .tint(settings.theme.accent)
 
                         Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
                             .disabled(pdfPageIndex >= pdf.pageCount - 1)
@@ -999,7 +1003,7 @@ public struct BookReaderView: View {
                 Text(title)
                     .font(.caption2)
             }
-            .foregroundStyle(isActive ? Color.echoBlue : settings.theme.textColor.opacity(0.85))
+            .foregroundStyle(isActive ? settings.theme.accent : settings.theme.textColor.opacity(0.85))
             .frame(minWidth: 52, minHeight: 40)
             .contentShape(Rectangle())
         }
@@ -1031,7 +1035,7 @@ public struct BookReaderView: View {
                     step: 1
                 )
                 .controlSize(.mini)
-                .tint(.echoBlue)
+                .tint(settings.theme.accent)
             } else if let pdf, pdf.pageCount > 1 {
                 Slider(
                     value: Binding(
@@ -1042,10 +1046,10 @@ public struct BookReaderView: View {
                     step: 1
                 )
                 .controlSize(.mini)
-                .tint(.echoBlue)
+                .tint(settings.theme.accent)
             } else {
                 ProgressView(value: computeProgressFraction())
-                    .tint(.echoBlue)
+                    .tint(settings.theme.accent)
                     .scaleEffect(x: 1, y: 0.6, anchor: .center)
             }
 
@@ -1085,15 +1089,15 @@ public struct BookReaderView: View {
                                     Text(chapter.title)
                                         .padding(.leading, CGFloat(min(chapter.depth, 3) * 14))
                                         .font(idx == chapterIndex ? .body.weight(.semibold) : .body)
-                                        .foregroundStyle(idx == chapterIndex ? Color.echoBlue : .primary)
+                                        .foregroundStyle(idx == chapterIndex ? settings.theme.accent : .primary)
                                     Spacer()
                                     if isSpeechBarVisible && idx == spokenChapterIndex {
                                         Label("朗读中", systemImage: "speaker.wave.2.fill")
                                             .font(.caption2.weight(.medium))
-                                            .foregroundStyle(Color.echoBlue)
+                                            .foregroundStyle(settings.theme.accent)
                                     }
                                     if idx == chapterIndex {
-                                        Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                                        Image(systemName: "checkmark").foregroundStyle(settings.theme.accent)
                                     }
                                 }
                                 .contentShape(Rectangle())
@@ -1109,15 +1113,15 @@ public struct BookReaderView: View {
                             } label: {
                                 HStack {
                                     Text("第 \(idx + 1) 页")
-                                        .foregroundStyle(idx == pdfPageIndex ? Color.echoBlue : .primary)
+                                        .foregroundStyle(idx == pdfPageIndex ? settings.theme.accent : .primary)
                                     Spacer()
                                     if isSpeechBarVisible && idx == spokenChapterIndex {
                                         Label("朗读中", systemImage: "speaker.wave.2.fill")
                                             .font(.caption2.weight(.medium))
-                                            .foregroundStyle(Color.echoBlue)
+                                            .foregroundStyle(settings.theme.accent)
                                     }
                                     if idx == pdfPageIndex {
-                                        Image(systemName: "checkmark").foregroundStyle(Color.echoBlue)
+                                        Image(systemName: "checkmark").foregroundStyle(settings.theme.accent)
                                     }
                                 }
                                 .contentShape(Rectangle())
@@ -1149,7 +1153,7 @@ public struct BookReaderView: View {
                         .onSubmit { performFullTextSearch() }
                     Button("搜索") { performFullTextSearch() }
                         .buttonStyle(.borderedProminent)
-                        .tint(.echoBlue)
+                        .tint(settings.theme.accent)
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
@@ -1171,7 +1175,7 @@ public struct BookReaderView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(hit.chapterTitle)
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.echoBlue)
+                                    .foregroundStyle(settings.theme.accent)
                                 Text(hit.snippet)
                                     .font(.subheadline)
                                     .lineLimit(3)
@@ -1318,7 +1322,7 @@ public struct BookReaderView: View {
                         Button("A+") { settings.fontSize = min(36, settings.fontSize + 1) }
                             .buttonStyle(.bordered)
                     }
-                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(.echoBlue)
+                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(settings.theme.accent)
 
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 84))], spacing: 10) {
                         ForEach(ReaderFontFamily.allCases) { font in
@@ -1328,20 +1332,20 @@ public struct BookReaderView: View {
                                 VStack(spacing: 4) {
                                     Text(L10n.t("阅声", "Aa"))
                                         .font(font.previewFontName.map { .custom($0, size: 17) } ?? .body)
-                                        .foregroundStyle(settings.fontFamily == font ? Color.echoBlue : .primary)
+                                        .foregroundStyle(settings.fontFamily == font ? settings.theme.accent : .primary)
                                     Text(font.displayName)
                                         .font(.caption2)
-                                        .foregroundStyle(settings.fontFamily == font ? Color.echoBlue : .secondary)
+                                        .foregroundStyle(settings.fontFamily == font ? settings.theme.accent : .secondary)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10)
-                                        .fill(settings.fontFamily == font ? Color.echoBlue.opacity(0.12) : Color.secondary.opacity(0.08))
+                                        .fill(settings.fontFamily == font ? settings.theme.accent.opacity(0.12) : Color.secondary.opacity(0.08))
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 10)
-                                        .stroke(settings.fontFamily == font ? Color.echoBlue : .clear, lineWidth: 1.5)
+                                        .stroke(settings.fontFamily == font ? settings.theme.accent : .clear, lineWidth: 1.5)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -1350,27 +1354,48 @@ public struct BookReaderView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section(L10n.t("阅读主题", "Theme")) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
+                Section(L10n.t("书架与阅读配色", "Library & Reader Theme")) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 64))], spacing: 12) {
                         ForEach(ReaderTheme.allCases) { theme in
                             Button {
                                 settings.theme = theme
                             } label: {
-                                VStack(spacing: 6) {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(theme.backgroundColor)
-                                        .frame(height: 40)
-                                        .overlay(
-                                            Text("阅")
-                                                .font(.headline)
-                                                .foregroundStyle(theme.textColor)
+                                VStack(spacing: 7) {
+                                    Circle()
+                                        .fill(
+                                            LinearGradient(
+                                                stops: [
+                                                    .init(color: theme.backgroundColor, location: 0.0),
+                                                    .init(color: theme.backgroundColor, location: 0.49),
+                                                    .init(color: theme.accent, location: 0.50),
+                                                    .init(color: theme.accent, location: 0.78),
+                                                    .init(color: theme.textColor, location: 0.79),
+                                                    .init(color: theme.textColor, location: 1.0)
+                                                ],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            )
                                         )
+                                        .frame(width: 30, height: 30)
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 10)
-                                                .stroke(settings.theme == theme ? Color.echoBlue : .secondary.opacity(0.3), lineWidth: settings.theme == theme ? 2.5 : 1)
+                                            Circle()
+                                                .stroke(theme.textColor.opacity(0.16), lineWidth: 0.75)
                                         )
-                                    Text(theme.displayName).font(.caption)
+                                        .padding(3)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(settings.theme == theme ? settings.theme.detailColor : .clear, lineWidth: 1.5)
+                                        )
+                                    Text(theme.displayName)
+                                        .font(.caption)
+                                        .foregroundStyle(settings.theme == theme ? settings.theme.detailColor : .primary)
                                 }
+                                .padding(.vertical, 6)
+                                .frame(maxWidth: .infinity)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(settings.theme == theme ? theme.selectedColor.opacity(0.45) : .clear)
+                                )
                             }
                             .buttonStyle(.plain)
                         }
@@ -1405,21 +1430,21 @@ public struct BookReaderView: View {
                 Section(L10n.t("间距与缩进", "Spacing")) {
                     HStack {
                         Text(L10n.t("行距 \(String(format: "%.2f", settings.lineHeight))", "Line Height \(String(format: "%.2f", settings.lineHeight))"))
-                        Slider(value: $settings.lineHeight, in: 1.35...2.3, step: 0.05).tint(.echoBlue)
+                        Slider(value: $settings.lineHeight, in: 1.35...2.3, step: 0.05).tint(settings.theme.accent)
                     }
 
                     HStack {
                         Text(L10n.t("页边距 \(Int(settings.horizontalPadding))", "Margins \(Int(settings.horizontalPadding))"))
-                        Slider(value: $settings.horizontalPadding, in: 16...110, step: 4).tint(.echoBlue)
+                        Slider(value: $settings.horizontalPadding, in: 16...110, step: 4).tint(settings.theme.accent)
                     }
 
                     HStack {
                         Text(L10n.t("段间距 \(String(format: "%.2f", settings.paragraphSpacing))", "Paragraph \(String(format: "%.2f", settings.paragraphSpacing))"))
-                        Slider(value: $settings.paragraphSpacing, in: 0.25...1.8, step: 0.05).tint(.echoBlue)
+                        Slider(value: $settings.paragraphSpacing, in: 0.25...1.8, step: 0.05).tint(settings.theme.accent)
                     }
 
                     Toggle(L10n.t("段首缩进（首行空两格）", "First-Line Indent"), isOn: $settings.firstLineIndent)
-                        .tint(.echoBlue)
+                        .tint(settings.theme.accent)
                 }
 
                 Section(L10n.t("听书音色", "Speech Voice")) {

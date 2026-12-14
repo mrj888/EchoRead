@@ -146,3 +146,18 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
   - **后台持续朗读**：新增 `App/Info.plist` 配置 `UIBackgroundModes = audio` 及 iOS `AVAudioSession` 中断恢复，macOS 增加 `ProcessInfo` 活动保护防止 App Nap 降频，切换应用或锁屏均持续朗读。
   - **音色与字体升级**：移除婷婷/美佳，英文音色加注「仅读英文书」，「自动优选」改为整章语言检测（中文书含英文段落不中途切人声）；排版面板顶部升级 5 种中文字体实时预览卡片（苹方黑体 / 优雅宋体 / 清秀楷体 / 典雅仿宋 / 圆润圆体）并强制覆盖 EPUB 内联字体与字号。
 - 已同步更新 `README.md`、`Docs/MAC-PREVIEW.md` 与 `Docs/STATUS.md`。
+
+### 2026-12-14 本地配色改动（未打包）
+
+- 保留六个旧主题及 echoread.theme 偏好，增加雾蓝灰、松柏绿、燕麦棕。书架工具栏调色盘和阅读排版共用设置，书架、笔记、阅读、朗读控件和 EPUB 朗读标记使用对应配色。不改变 PDF 原页面颜色。
+- Swift 6.4.2 独立编译检查通过，逐项验证 9 个主题的 UserDefaults 写入与读回及 ReaderStyleSnapshot 颜色。单独对调色盘菜单做了类型检查，变更文件通过 swiftc -parse 和 git diff --check。
+- 仅安装 Command Line Tools。swift build 缺少 actool，切换 native 构建及 swift test --filter testThemePersistenceAndReaderColors 时缺少 SwiftDataMacros、SwiftUIMacros，未能运行 XCTest 和整机 UI 验收。未更新已安装应用。
+
+### 2026-12-14 四色调整（取代上面的九色方案）
+
+- 仅保留暖白（默认）、雾蓝灰、松柏绿、燕麦棕。原护眼和静蓝分别映射到松柏绿和雾蓝灰，纯白、深灰、纯黑回退到暖白。
+- 四色独立 Swift 编译、存储读回、旧值映射、阅读样式快照、Swift 语法检查和预览按钮逻辑检查通过。完整构建和 XCTest 仍受上述工具链限制，未替换本机应用。
+
+- 四色修订：中性灰替换燕麦棕，旧 oat 偏好映射到 gray。独立 Swift 编译、四色读回与样式快照、旧值迁移、预览选择逻辑检查通过。未打包，完整 Xcode 限制同上。
+
+- 最终配色按深灰、护眼、棕色、暖白排列，默认暖白。恢复深灰时的深色控件和旧版浅绿色护眼背景。独立 Swift 编译、偏好迁移及读写、阅读样式快照、Swift 语法和预览按钮检查通过。完整构建仍需 Xcode，未替换已安装应用。

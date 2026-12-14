@@ -29,6 +29,8 @@ public struct HighlightRenderItem: Equatable, Sendable {
 public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let backgroundHex: String
     public let textHex: String
+    public let accentHex: String
+    public let selectedHex: String
     public let fontFamilyCSS: String
     public let fontSize: Double
     public let lineHeight: Double
@@ -42,6 +44,8 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public init(settings: ReaderSettingsStore) {
         self.backgroundHex = settings.theme.backgroundHex
         self.textHex = settings.theme.textHex
+        self.accentHex = settings.theme.accentHex
+        self.selectedHex = settings.theme.selectedHex
         self.fontFamilyCSS = settings.fontFamily.cssFamily
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
@@ -97,6 +101,8 @@ public final class EPUBWebBridge: ObservableObject {
         let payload: [String: Any] = [
             "bg": style.backgroundHex,
             "fg": style.textHex,
+            "accent": style.accentHex,
+            "selected": style.selectedHex,
             "font": style.fontFamilyCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
@@ -610,6 +616,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  font-family: ' + cfg.font + ' !important;' +
       '  font-size: ' + cfg.size + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
+      '  letter-spacing: 0.025em;' +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: break-word;' +
       '}' +
@@ -624,9 +631,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'p { margin: ' + (cfg.pSpacing || 0.75) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
-      'a { color: #3984ED !important; text-decoration: none; }' +
+      'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
+      '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
-      'mark.echo-tts { background: rgba(57, 132, 237, 0.24) !important; border-bottom: 2px solid #3984ED; border-radius: 3px; color: inherit !important; }' +
+      'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
     setTimeout(recalcPages, 40);

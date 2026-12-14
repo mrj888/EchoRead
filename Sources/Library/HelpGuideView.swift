@@ -32,10 +32,10 @@ public struct HelpGuideView: View {
                     )
                     helpRow(
                         icon: "textformat.size",
-                        title: L10n.t("5 种字体与 6 套阅读主题", "5 Fonts & 6 Themes"),
+                        title: L10n.t("5 种字体与 4 套配色", "5 Fonts & 4 Themes"),
                         detail: L10n.t(
-                            "点「Aa」可切换苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体，自由调节字号、行距、页边距与段首缩进。",
-                            "Open 'Aa' to pick from 5 fonts, 6 themes, font size, line height, margins, and paragraph indent."
+                            "书架调色盘和「Aa」都能切换配色，选择会自动保存。点「Aa」可切换苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体，自由调节字号、行距、页边距与段首缩进。",
+                            "Choose a theme from the library palette or 'Aa'. Your choice is saved. Open 'Aa' to adjust fonts, font size, line height, margins, and paragraph indent."
                         )
                     )
                     helpRow(

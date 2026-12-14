@@ -1,51 +1,118 @@
 import SwiftUI
 
 public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
-    case warm
-    case white
-    case green
-    case slate
-    case dark
-    case black
+    case fog    // 雾灰
+    case malt   // 麦芽
+    case olive  // 橄榄
+    case slate  // 灰蓝
+    case dark   // 松烟（夜读）
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .warm: return L10n.t("暖白", "Warm")
-        case .white: return L10n.t("纯白", "Paper")
-        case .green: return L10n.t("护眼", "Sage")
-        case .slate: return L10n.t("静蓝", "Slate")
-        case .dark: return L10n.t("深灰", "Dark")
-        case .black: return L10n.t("纯黑", "Black")
+        case .fog:   return L10n.t("雾灰", "Fog")
+        case .malt:  return L10n.t("麦芽", "Malt")
+        case .olive: return L10n.t("橄榄", "Olive")
+        case .slate: return L10n.t("灰蓝", "Slate")
+        case .dark:  return L10n.t("松烟", "Charcoal")
         }
     }
 
+    /// --paper: main reading canvas
     public var backgroundHex: String {
         switch self {
-        case .warm: return "#F6F1E7"
-        case .white: return "#FFFFFF"
-        case .green: return "#D6E8D5"
-        case .slate: return "#E8F0F8"
-        case .dark: return "#242528"
-        case .black: return "#0E0E10"
+        case .fog:   return "#EAE6E2"
+        case .malt:  return "#F2E9D2"
+        case .olive: return "#F0E9D8"
+        case .slate: return "#F5F6F7"
+        case .dark:  return "#232220"
         }
     }
 
+    /// --ink: primary text ink
     public var textHex: String {
         switch self {
-        case .warm: return "#2C2620"
-        case .white: return "#1E1F22"
-        case .green: return "#1E3022"
-        case .slate: return "#1D2A38"
-        case .dark: return "#D9DCE1"
-        case .black: return "#B8BCC4"
+        case .fog:   return "#313735"
+        case .malt:  return "#5D4433"
+        case .olive: return "#4C3C32"
+        case .slate: return "#2F2F2F"
+        case .dark:  return "#D5CFC5"
         }
     }
 
+    /// --accent: Morandi accent for progress bar and links
+    public var accentHex: String {
+        switch self {
+        case .fog:   return "#7A8E93"
+        case .malt:  return "#AA8963"
+        case .olive: return "#807849"
+        case .slate: return "#4A6C8C"
+        case .dark:  return "#B39A82"
+        }
+    }
+
+    /// --side: sidebar & docked chrome surface
+    public var sideHex: String {
+        switch self {
+        case .fog:   return "#D1C6BF"
+        case .malt:  return "#E0D4BD"
+        case .olive: return "#DBCCB4"
+        case .slate: return "#E5E5E5"
+        case .dark:  return "#1B1A18"
+        }
+    }
+
+    /// --selected: active state & spoken sentence highlight
+    public var selectedHex: String {
+        switch self {
+        case .fog:   return "#BAC0BD"
+        case .malt:  return "#E3CB99"
+        case .olive: return "#CDC5A2"
+        case .slate: return "#C4D3E0"
+        case .dark:  return "#35312C"
+        }
+    }
+
+    /// --popup: floating panels & cards
+    public var popupHex: String {
+        switch self {
+        case .fog:   return "#CFD3D0"
+        case .malt:  return "#E9D6AD"
+        case .olive: return "#DFD7B9"
+        case .slate: return "#DCE5ED"
+        case .dark:  return "#2E2B27"
+        }
+    }
+
+    /// --detail: high-contrast play button & active indicator
+    public var detailHex: String {
+        switch self {
+        case .malt: return "#934E2C"
+        case .dark: return "#B39A82"
+        default:    return textHex
+        }
+    }
+
+    public var accent: Color { Color(hex: accentHex) }
     public var backgroundColor: Color { Color(hex: backgroundHex) }
     public var textColor: Color { Color(hex: textHex) }
-    public var isDark: Bool { self == .dark || self == .black }
+    public var sideColor: Color { Color(hex: sideHex) }
+    public var selectedColor: Color { Color(hex: selectedHex) }
+    public var popupColor: Color { Color(hex: popupHex) }
+    public var detailColor: Color { Color(hex: detailHex) }
+    public var isDark: Bool { self == .dark }
+
+    static func restored(from value: String?) -> ReaderTheme {
+        switch value {
+        case "black", "gray", "dark": return .dark
+        case "green", "pine", "olive": return .olive
+        case "brown", "oat", "warm", "malt": return .malt
+        case "white", "mist", "fog": return .fog
+        case "slate": return .slate
+        default: return .malt
+        }
+    }
 }
 
 public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
@@ -203,7 +270,7 @@ public final class ReaderSettingsStore: ObservableObject {
 
     private init() {
         let d = UserDefaults.standard
-        self.theme = ReaderTheme(rawValue: d.string(forKey: "echoread.theme") ?? "") ?? .warm
+        self.theme = ReaderTheme.restored(from: d.string(forKey: "echoread.theme"))
         let size = d.double(forKey: "echoread.fontSize")
         self.fontSize = size >= 12 && size <= 36 ? size : 19
         let lh = d.double(forKey: "echoread.lineHeight")

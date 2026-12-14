@@ -11,7 +11,7 @@ public struct AppReleaseInfo: Equatable, Sendable {
 @MainActor
 public final class UpdateChecker: ObservableObject {
     public static let shared = UpdateChecker()
-    public static let currentVersion = "1.2.2"
+    public static let currentVersion = "1.3.0"
 
     @Published public var availableRelease: AppReleaseInfo? = nil
     @Published public var isChecking: Bool = false
