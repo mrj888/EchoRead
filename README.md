@@ -10,6 +10,27 @@
 
 ---
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="Docs/Screenshots/mac-library.png" alt="Mac 书架" height="360" /><br/>
+      <sub><b>macOS 书架</b> · 本地书库与阅读进度</sub>
+    </td>
+    <td align="center" width="38%">
+      <img src="Docs/Screenshots/mac-reader-tts.png" alt="Mac 双页阅读与离线听书" height="360" /><br/>
+      <sub><b>macOS 双页排版 + 离线自然人声听书</b></sub>
+    </td>
+    <td align="center" width="29%">
+      <img src="Docs/Screenshots/ios-reader-tts.png" alt="iPhone 沉浸阅读与听书" height="360" /><br/>
+      <sub><b>iPhone 沉浸阅读 + 听书面板</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心功能
 
 ### 1. 书架管理与 16 种格式导入
