@@ -37,6 +37,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let textHex: String
     public let accentHex: String
     public let selectedHex: String
+    public let popupHex: String
     public let fontFamilyCSS: String
     public let fontSize: Double
     public let lineHeight: Double
@@ -52,6 +53,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.textHex = settings.theme.textHex
         self.accentHex = settings.theme.accentHex
         self.selectedHex = settings.theme.selectedHex
+        self.popupHex = settings.theme.popupHex
         self.fontFamilyCSS = settings.fontFamily.cssFamily
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
@@ -109,6 +111,7 @@ public final class EPUBWebBridge: ObservableObject {
             "fg": style.textHex,
             "accent": style.accentHex,
             "selected": style.selectedHex,
+            "popup": style.popupHex,
             "font": style.fontFamilyCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
@@ -695,7 +698,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  word-break: normal;' +
       '}' +
       layoutCSS +
-      'p, div, span, li, blockquote, td, th {' +
+      'p, div:not(#echo-note-tooltip):not(#echo-lightbox):not(#echo-boundary-hint), span:not(.echo-note-badge), li, blockquote, td, th {' +
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
       '  font-family: inherit !important;' +
@@ -710,10 +713,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
       'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
       'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
-      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 17px; height: 17px; margin-left: 4px; vertical-align: super; line-height: 1; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + '); background: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + '; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
+      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: super; line-height: 1 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
       'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
       'span.echo-note-badge svg { width: 11px !important; height: 11px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; max-width: none !important; }' +
-      '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 10px 13px; border-radius: 10px; background: ' + cfg.bg + '; color: ' + cfg.fg + '; border: 1px solid ' + cfg.accent + '44; box-shadow: 0 8px 28px rgba(0,0,0,0.16); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; }' +
+      '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 10px 13px; border-radius: 10px; background-color: ' + (cfg.popup || cfg.bg) + ' !important; color: ' + cfg.fg + ' !important; border: 1px solid ' + cfg.accent + '44; box-shadow: 0 8px 28px rgba(0,0,0,0.18); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; font-size: 13px !important; line-height: 1.55 !important; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
