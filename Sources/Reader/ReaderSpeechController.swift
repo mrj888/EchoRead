@@ -291,7 +291,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         ]
         if totalSentences > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = Double(totalSentences)
-            info[MPMediaItemPropertyElapsedPlaybackTime] = Double(currentIndex)
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(currentIndex)
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         #if os(macOS)
