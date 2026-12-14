@@ -34,7 +34,7 @@ public enum EPUBNavigationSource: String, Equatable, Sendable {
     }
 }
 
-public enum EPUBError: Error, Equatable, CustomStringConvertible {
+public enum EPUBError: Error, LocalizedError, Equatable, CustomStringConvertible {
     case unsafePath
     case invalidContainer
     case invalidPackage
@@ -42,6 +42,8 @@ public enum EPUBError: Error, Equatable, CustomStringConvertible {
     case unsupported
     case destinationExists
     case encrypted
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -97,9 +99,19 @@ public enum EPUBProbe {
     private static func readPublication(at root: URL) throws -> EPUBPublication {
         try rejectUnsupportedEncryption(at: root)
         let mimeURL = root.appendingPathComponent("mimetype")
-        let mime = try String(contentsOf: mimeURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard mime == "application/epub+zip" else { throw EPUBError.invalidContainer }
-        let container = try xml(ContainerParser(), url: root.appendingPathComponent("META-INF/container.xml"))
+        if FileManager.default.fileExists(atPath: mimeURL.path) {
+            let mime = (try? String(contentsOf: mimeURL, encoding: .utf8))?
+                .replacingOccurrences(of: "\u{FEFF}", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() ?? ""
+            guard mime.isEmpty || mime.hasPrefix("application/epub+zip") else {
+                throw EPUBError.invalidContainer
+            }
+        }
+        guard let containerURL = findContainerXML(in: root) else {
+            throw EPUBError.invalidContainer
+        }
+        let container = try xml(ContainerParser(), url: containerURL)
         guard let fullPath = container.rootfile else { throw EPUBError.invalidContainer }
         let opfRelative = try joinRelative(fullPath, base: "")
         let opfBase = parentPath(opfRelative)
@@ -122,6 +134,20 @@ public enum EPUBProbe {
             chapters: chapters,
             coverResource: coverResource
         )
+    }
+
+    private static func findContainerXML(in root: URL) -> URL? {
+        let standard = root.appendingPathComponent("META-INF/container.xml")
+        if FileManager.default.fileExists(atPath: standard.path) { return standard }
+        if let items = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            for dir in items where dir.lastPathComponent.lowercased() == "meta-inf" {
+                if let sub = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil),
+                   let match = sub.first(where: { $0.lastPathComponent.lowercased() == "container.xml" }) {
+                    return match
+                }
+            }
+        }
+        return nil
     }
 
     private static func findCoverResource(_ package: PackageParser, opfBase: String, root: URL) -> String? {
@@ -243,9 +269,11 @@ public enum EPUBProbe {
     private static func isSpineDocument(mediaType: String, href: String) -> Bool {
         let type = mediaType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
         if type == "application/xhtml+xml" || type == "text/html" { return true }
-        guard type.isEmpty else { return false }
         let ext = (href as NSString).pathExtension.lowercased()
-        return ext == "xhtml" || ext == "html" || ext == "htm"
+        if (type.isEmpty || type == "application/octet-stream" || type == "text/xml") && (ext == "xhtml" || ext == "html" || ext == "htm") {
+            return true
+        }
+        return false
     }
 
     /// Join a package URI onto a directory inside the unzipped publication. Fragments stay out of the file path.
