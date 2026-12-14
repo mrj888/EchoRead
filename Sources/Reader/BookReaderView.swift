@@ -215,10 +215,14 @@ public struct BookReaderView: View {
                     case .settings: settingsSheet
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .foregroundStyle(settings.theme.textColor)
+                .tint(settings.theme.detailColor)
                 .frame(width: 440, height: 520)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(settings.theme.popupColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(settings.theme.textColor.opacity(0.1), lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
+                .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
             #endif
@@ -279,12 +283,18 @@ public struct BookReaderView: View {
                 case .settings: settingsSheet
                 }
             }
+            .scrollContentBackground(.hidden)
+            .foregroundStyle(settings.theme.textColor)
+            .tint(settings.theme.detailColor)
+            .presentationBackground(settings.theme.popupColor)
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         #endif
         .sheet(isPresented: $showNoteEditor) {
             noteEditorSheet
+                .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+                .presentationBackground(settings.theme.popupColor)
         }
     }
 
@@ -749,7 +759,9 @@ public struct BookReaderView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .foregroundStyle(settings.theme.textColor)
+                .background(settings.theme.popupColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(settings.theme.textColor.opacity(0.12), lineWidth: 1))
                 .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             } else {
                 HStack(spacing: 12) {
@@ -832,7 +844,9 @@ public struct BookReaderView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(.regularMaterial, in: Capsule())
+                .foregroundStyle(settings.theme.textColor)
+                .background(settings.theme.popupColor, in: Capsule())
+                .overlay(Capsule().stroke(settings.theme.textColor.opacity(0.12), lineWidth: 1))
                 .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             }
         }
@@ -1968,15 +1982,20 @@ public struct BookReaderView: View {
                     }
                 }
 
-                Text("批注与评论").font(.caption).foregroundStyle(.secondary)
+                Text("批注与评论").font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
                 TextEditor(text: $draftNoteText)
+                    .scrollContentBackground(.hidden)
+                    .foregroundStyle(settings.theme.textColor)
                     .frame(minHeight: 120)
-                    .padding(6)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.3)))
+                    .padding(8)
+                    .background(settings.theme.backgroundColor.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(settings.theme.textColor.opacity(0.16)))
 
                 Spacer()
             }
             .padding()
+            .foregroundStyle(settings.theme.textColor)
+            .background(settings.theme.popupColor)
             .navigationTitle(editingHighlight == nil ? "添加划线与批注" : "编辑批注与评论")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

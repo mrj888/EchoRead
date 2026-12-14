@@ -113,6 +113,10 @@ public struct HelpGuideView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(settings.theme.popupColor)
+            .foregroundStyle(settings.theme.textColor)
+            .tint(settings.theme.detailColor)
             .navigationTitle(L10n.t("阅声使用帮助", "EchoRead Help"))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -120,6 +124,8 @@ public struct HelpGuideView: View {
                 }
             }
         }
+        .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+        .presentationBackground(settings.theme.popupColor)
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 560)
         #endif
@@ -129,7 +135,7 @@ public struct HelpGuideView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundStyle(Color.echoBlue)
+                .foregroundStyle(settings.theme.detailColor)
                 .frame(width: 26)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
@@ -137,7 +143,7 @@ public struct HelpGuideView: View {
                     .font(.subheadline.weight(.semibold))
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.72))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
