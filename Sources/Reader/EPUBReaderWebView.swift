@@ -572,19 +572,24 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       var pad = isPhoneWidth
         ? Math.min(Math.max(cfg.pad || 20, 14), 24)
         : (effectiveTwoPage
-          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.75), 24), 48)
+          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.8), 28), 52)
           : Math.min(Math.max(cfg.pad || 48, 28), 110));
-      var gap = pad * 2;
+      var gap = effectiveTwoPage ? Math.max(pad * 1.6, 48) : pad * 2;
       var colW = effectiveTwoPage
-        ? Math.max(220, (vw - pad * 4) / 2)
+        ? Math.max(220, (vw - pad * 2 - gap) / 2)
         : Math.max(220, vw - pad * 2);
-      var rule = effectiveTwoPage ? 'column-rule: 1px solid rgba(128,128,128,0.18) !important;' : 'column-rule: none !important;';
+      var topPad = isPhoneWidth ? 18 : 30;
+      var linePx = Math.max(16, (cfg.size || 19) * (cfg.lh || 1.78));
+      var usableH = Math.max(linePx * 3, window.innerHeight - topPad - (isPhoneWidth ? 20 : 28));
+      var snappedH = Math.floor(usableH / linePx) * linePx + 1;
+      var botPad = Math.max(12, window.innerHeight - topPad - snappedH);
+      var rule = effectiveTwoPage ? 'column-rule: 1px solid rgba(128,128,128,0.16) !important;' : 'column-rule: none !important;';
       layoutCSS =
         'html { height: 100vh !important; overflow-y: hidden !important; overflow-x: hidden !important; }' +
         'body {' +
         '  height: 100vh !important;' +
         '  margin: 0 !important;' +
-        '  padding: ' + (isPhoneWidth ? '18px ' : '26px ') + pad + 'px ' + (isPhoneWidth ? '22px ' : '34px ') + pad + 'px !important;' +
+        '  padding: ' + topPad + 'px ' + pad + 'px ' + botPad + 'px ' + pad + 'px !important;' +
         '  max-width: none !important;' +
         '  column-width: ' + colW + 'px !important;' +
         '  column-gap: ' + gap + 'px !important;' +
@@ -600,8 +605,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         'body {' +
         '  height: auto !important;' +
         '  margin: 0 auto !important;' +
-        '  padding: ' + (isPhoneWidth ? '18px ' : '28px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
-        '  max-width: 780px !important;' +
+        '  padding: ' + (isPhoneWidth ? '18px ' : '32px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
+        '  max-width: 720px !important;' +
         '  column-count: 1 !important;' +
         '  column-width: auto !important;' +
         '  column-rule: none !important;' +
@@ -617,8 +622,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  font-size: ' + cfg.size + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
       '  letter-spacing: 0.025em;' +
+      '  line-break: strict;' +
       '  -webkit-font-smoothing: antialiased;' +
-      '  word-break: break-word;' +
+      '  word-break: normal;' +
       '}' +
       layoutCSS +
       'p, div, span, li, blockquote, td, th {' +
@@ -628,7 +634,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  font-size: inherit !important;' +
       '  line-height: inherit !important;' +
       '}' +
-      'p { margin: ' + (cfg.pSpacing || 0.75) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; }' +
+      'p { margin: ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
