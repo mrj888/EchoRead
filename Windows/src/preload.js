@@ -11,7 +11,9 @@ contextBridge.exposeInMainWorld('echoAPI', {
   exportBackup: () => ipcRenderer.invoke('library:export-backup'),
   restoreBackup: () => ipcRenderer.invoke('library:restore-backup'),
   setPowerBlocker: (active) => ipcRenderer.invoke('speech:set-power-blocker', active),
-  showContextMenu: (text) => ipcRenderer.send('reader:show-context-menu', text),
+  saveImage: (dataUrl) => ipcRenderer.invoke('app:save-image', dataUrl),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  showContextMenu: (payload) => ipcRenderer.send('reader:show-context-menu', payload),
   onContextAction: (cb) => {
     ipcRenderer.removeAllListeners('reader:context-action');
     ipcRenderer.on('reader:context-action', (_, payload) => cb(payload));

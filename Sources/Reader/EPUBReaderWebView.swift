@@ -13,6 +13,7 @@ public enum ReaderContextAction: Sendable {
     case pageInfo(current: Int, total: Int)
     case chapterBoundary(forward: Bool)
     case toggleSpeech
+    case saveImage(String)
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -138,6 +139,7 @@ public final class EPUBWebBridge: ObservableObject {
 #if os(macOS)
 private final class EchoReaderWKWebView: WKWebView {
     var selectionProvider: (() -> String)?
+    var contextImageProvider: (() -> String?)?
     var onContextAction: ((ReaderContextAction) -> Void)?
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
@@ -148,24 +150,36 @@ private final class EchoReaderWKWebView: WKWebView {
             return id.contains("Reload") || id.contains("Back") || id.contains("Forward")
         }
 
+        var insertIndex = 0
+        if let imgSrc = contextImageProvider?(), !imgSrc.isEmpty {
+            let saveItem = NSMenuItem(
+                title: L10n.t("保存图片…", "Save Image…"),
+                action: #selector(handleSaveImage(_:)),
+                keyEquivalent: ""
+            )
+            saveItem.target = self
+            saveItem.representedObject = imgSrc
+            menu.insertItem(saveItem, at: insertIndex); insertIndex += 1
+            menu.insertItem(NSMenuItem.separator(), at: insertIndex); insertIndex += 1
+        }
+
         let selected = selectionProvider?().trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !selected.isEmpty else { return }
 
-        var insertIndex = 0
-        let readItem = NSMenuItem(title: "从这里开始朗读", action: #selector(handleReadFromHere(_:)), keyEquivalent: "")
+        let readItem = NSMenuItem(title: L10n.t("从这里开始朗读", "Read From Here"), action: #selector(handleReadFromHere(_:)), keyEquivalent: "")
         readItem.target = self
         readItem.representedObject = selected
         menu.insertItem(readItem, at: insertIndex); insertIndex += 1
 
-        let quickHighlight = NSMenuItem(title: "划线（明黄）", action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        let quickHighlight = NSMenuItem(title: L10n.t("划线（明黄）", "Highlight (Yellow)"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
         quickHighlight.target = self
         quickHighlight.representedObject = (selected, HighlightColor.yellow)
         menu.insertItem(quickHighlight, at: insertIndex); insertIndex += 1
 
-        let colorParent = NSMenuItem(title: "更多划线颜色", action: nil, keyEquivalent: "")
-        let colorSubmenu = NSMenu(title: "更多划线颜色")
+        let colorParent = NSMenuItem(title: L10n.t("更多划线颜色", "More Highlight Colors"), action: nil, keyEquivalent: "")
+        let colorSubmenu = NSMenu(title: L10n.t("更多划线颜色", "More Highlight Colors"))
         for color in HighlightColor.allCases {
-            let item = NSMenuItem(title: "\(color.displayName)划线", action: #selector(handleHighlight(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: L10n.t("\(color.displayName)划线", "Highlight \(color.displayName)"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = (selected, color)
             colorSubmenu.addItem(item)
@@ -173,12 +187,17 @@ private final class EchoReaderWKWebView: WKWebView {
         colorParent.submenu = colorSubmenu
         menu.insertItem(colorParent, at: insertIndex); insertIndex += 1
 
-        let annotateItem = NSMenuItem(title: "批注 / 写评论…", action: #selector(handleAnnotate(_:)), keyEquivalent: "")
+        let annotateItem = NSMenuItem(title: L10n.t("批注 / 写评论…", "Add Note…"), action: #selector(handleAnnotate(_:)), keyEquivalent: "")
         annotateItem.target = self
         annotateItem.representedObject = selected
         menu.insertItem(annotateItem, at: insertIndex); insertIndex += 1
 
         menu.insertItem(NSMenuItem.separator(), at: insertIndex)
+    }
+
+    @objc private func handleSaveImage(_ sender: NSMenuItem) {
+        guard let src = sender.representedObject as? String else { return }
+        onContextAction?(.saveImage(src))
     }
 
     @objc private func handleReadFromHere(_ sender: NSMenuItem) {
@@ -281,6 +300,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     private let onScrollRatioChanged: (Double) -> Void
     private let onContextAction: (ReaderContextAction) -> Void
     private var latestSelection: String = ""
+    private var latestContextImage: String? = nil
     private var loadedURL: URL?
     private var rootURL: URL?
     private var lastStyle: ReaderStyleSnapshot?
@@ -314,12 +334,15 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         userContent.add(self, contentWorld: .defaultClient, name: "echoPageInfo")
         userContent.add(self, contentWorld: .defaultClient, name: "echoBoundary")
         userContent.add(self, contentWorld: .defaultClient, name: "echoToggleSpeech")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoContextImage")
+        userContent.add(self, contentWorld: .defaultClient, name: "echoSaveImage")
 
         #if os(macOS)
         let webView = EchoReaderWKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         webView.selectionProvider = { [weak self] in self?.latestSelection ?? "" }
+        webView.contextImageProvider = { [weak self] in self?.latestContextImage }
         webView.onContextAction = { [weak self] action in self?.onContextAction(action) }
         #else
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -417,6 +440,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
             onContextAction(.chapterBoundary(forward: forward))
         } else if message.name == "echoToggleSpeech" {
             onContextAction(.toggleSpeech)
+        } else if message.name == "echoContextImage" {
+            let src = (message.body as? String) ?? ""
+            latestContextImage = src.isEmpty ? nil : src
+        } else if message.name == "echoSaveImage", let src = message.body as? String, !src.isEmpty {
+            onContextAction(.saveImage(src))
         }
     }
 
@@ -853,7 +881,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     selTimer = setTimeout(postSelectionNow, 80);
   });
   document.addEventListener('mouseup', postSelectionNow);
-  document.addEventListener('contextmenu', postSelectionNow);
+  document.addEventListener('contextmenu', function(e) {
+    postSelectionNow();
+    var imgSrc = extractClickedImageSrc(e.target) || '';
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoContextImage) {
+      window.webkit.messageHandlers.echoContextImage.postMessage(imgSrc);
+    }
+  });
 
   function openLightbox(src) {
     if (!src) return;
@@ -864,9 +898,22 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     overlay.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;background:rgba(0,0,0,0.92);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;cursor:zoom-out;';
     var img = document.createElement('img');
     img.src = src;
-    img.style.cssText = 'max-width:94vw;max-height:90vh;width:auto;height:auto;object-fit:contain;border-radius:8px;box-shadow:0 12px 48px rgba(0,0,0,0.55);transition:transform 0.15s ease;margin:0;display:block;';
+    img.style.cssText = 'max-width:94vw;max-height:86vh;width:auto;height:auto;object-fit:contain;border-radius:8px;box-shadow:0 12px 48px rgba(0,0,0,0.55);transition:transform 0.15s ease;margin:0;display:block;';
     var scale = 1;
     overlay.appendChild(img);
+
+    var saveBtn = document.createElement('button');
+    saveBtn.textContent = '⬇ 保存图片 / Save';
+    saveBtn.style.cssText = 'position:fixed;bottom:28px;right:28px;padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);background:rgba(30,30,34,0.85);color:#fff;font-size:13px;font-weight:600;font-family:-apple-system,sans-serif;cursor:pointer;z-index:2147483647;backdrop-filter:blur(8px);';
+    saveBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoSaveImage) {
+        window.webkit.messageHandlers.echoSaveImage.postMessage(src);
+      }
+    });
+    overlay.appendChild(saveBtn);
+
     overlay.addEventListener('wheel', function(e) {
       e.preventDefault();
       scale = Math.min(4, Math.max(0.5, scale + (e.deltaY < 0 ? 0.15 : -0.15)));

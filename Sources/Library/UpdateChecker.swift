@@ -1,0 +1,87 @@
+import Foundation
+import SwiftUI
+
+public struct AppReleaseInfo: Equatable, Sendable {
+    public let version: String
+    public let title: String
+    public let notes: String
+    public let downloadURL: URL
+}
+
+@MainActor
+public final class UpdateChecker: ObservableObject {
+    public static let shared = UpdateChecker()
+    public static let currentVersion = "1.2.0"
+
+    @Published public var availableRelease: AppReleaseInfo? = nil
+    @Published public var isChecking: Bool = false
+    @Published public var lastCheckMessage: String? = nil
+
+    private var hasCheckedOnLaunch = false
+
+    private init() {}
+
+    public func checkOnLaunchIfNeeded() {
+        guard !hasCheckedOnLaunch else { return }
+        hasCheckedOnLaunch = true
+        Task { await checkForUpdates(manual: false) }
+    }
+
+    public func checkForUpdates(manual: Bool) async {
+        guard !isChecking else { return }
+        isChecking = true
+        if manual { lastCheckMessage = nil }
+        defer { isChecking = false }
+
+        guard let url = URL(string: "https://api.github.com/repos/mrj888/EchoRead/releases/latest") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 6
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("EchoRead/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                if manual {
+                    lastCheckMessage = L10n.t("暂时无法连接更新服务器（离线状态下可正常阅读）", "Unable to reach update server (offline reading unaffected)")
+                }
+                return
+            }
+            struct GHRelease: Decodable {
+                let tag_name: String
+                let name: String?
+                let body: String?
+                let html_url: String
+            }
+            let decoded = try JSONDecoder().decode(GHRelease.self, from: data)
+            let remoteVer = decoded.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+            if Self.isNewer(remote: remoteVer, current: Self.currentVersion),
+               let dlURL = URL(string: decoded.html_url) {
+                availableRelease = AppReleaseInfo(
+                    version: remoteVer,
+                    title: decoded.name ?? "v\(remoteVer)",
+                    notes: decoded.body ?? "",
+                    downloadURL: dlURL
+                )
+            } else if manual {
+                lastCheckMessage = L10n.t("当前已是最新版本 v\(Self.currentVersion)", "You're on the latest version v\(Self.currentVersion)")
+            }
+        } catch {
+            if manual {
+                lastCheckMessage = L10n.t("当前离线或网络受限，稍后再试", "Offline or network unavailable")
+            }
+        }
+    }
+
+    public static func isNewer(remote: String, current: String) -> Bool {
+        let r = remote.split(separator: ".").compactMap { Int($0) }
+        let c = current.split(separator: ".").compactMap { Int($0) }
+        let count = max(r.count, c.count)
+        for i in 0..<count {
+            let rv = i < r.count ? r[i] : 0
+            let cv = i < c.count ? c[i] : 0
+            if rv != cv { return rv > cv }
+        }
+        return false
+    }
+}

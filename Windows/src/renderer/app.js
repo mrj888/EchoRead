@@ -1275,13 +1275,20 @@ function wireEvents() {
   document.addEventListener('mouseup', () => setTimeout(updateSelectionBar, 20));
   $('reader-article').addEventListener('contextmenu', (e) => {
     const sel = (window.getSelection() || '').toString().trim();
-    if (sel) {
+    const imgEl = e.target && e.target.closest ? e.target.closest('img') : null;
+    const imageSrc = imgEl ? imgEl.src : '';
+    if (sel || imageSrc) {
       e.preventDefault();
       selectedQuote = sel;
-      window.echoAPI.showContextMenu(sel);
+      window.echoAPI.showContextMenu({ text: sel, imageSrc });
     }
   });
-  window.echoAPI.onContextAction((action) => {
+  window.echoAPI.onContextAction(async (action) => {
+    if (action.type === 'saveImage' && action.imageSrc) {
+      const res = await window.echoAPI.saveImage(action.imageSrc);
+      if (res && res.saved) showToast('已保存图片 / Image saved');
+      return;
+    }
     if (action.type === 'readFromHere') {
       window.getSelection()?.removeAllRanges();
       $('selection-bar').classList.add('hidden');

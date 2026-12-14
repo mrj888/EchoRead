@@ -281,7 +281,7 @@ public struct BookReaderView: View {
                         .frame(width: 30, height: 30)
                         .contentShape(Rectangle())
                 } else {
-                    Label("书架", systemImage: "chevron.left")
+                    Label(L10n.t("书架", "Library"), systemImage: "chevron.left")
                         .font(.subheadline.weight(.medium))
                 }
             }
@@ -442,6 +442,8 @@ public struct BookReaderView: View {
                         }
                     case .toggleSpeech:
                         toggleSpeechWithResume()
+                    case .saveImage(let src):
+                        saveBookImage(from: src)
                     }
                 }
             )
@@ -1307,9 +1309,9 @@ public struct BookReaderView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("字体与字号") {
+                Section(L10n.t("字体与字号", "Font & Size")) {
                     HStack {
-                        Text("字号 \(Int(settings.fontSize)) pt")
+                        Text(L10n.t("字号 \(Int(settings.fontSize)) pt", "Size \(Int(settings.fontSize)) pt"))
                         Spacer()
                         Button("A-") { settings.fontSize = max(12, settings.fontSize - 1) }
                             .buttonStyle(.bordered)
@@ -1324,7 +1326,7 @@ public struct BookReaderView: View {
                                 settings.fontFamily = font
                             } label: {
                                 VStack(spacing: 4) {
-                                    Text("阅声")
+                                    Text(L10n.t("阅声", "Aa"))
                                         .font(font.previewFontName.map { .custom($0, size: 17) } ?? .body)
                                         .foregroundStyle(settings.fontFamily == font ? Color.echoBlue : .primary)
                                     Text(font.displayName)
@@ -1348,7 +1350,7 @@ public struct BookReaderView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("阅读主题") {
+                Section(L10n.t("阅读主题", "Theme")) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                         ForEach(ReaderTheme.allCases) { theme in
                             Button {
@@ -1376,9 +1378,9 @@ public struct BookReaderView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("页面布局与翻页") {
+                Section(L10n.t("页面布局与翻页", "Layout & Paging")) {
                     if !isCompactLayout {
-                        Picker("布局模式", selection: $settings.pageLayout) {
+                        Picker(L10n.t("布局模式", "Layout"), selection: $settings.pageLayout) {
                             ForEach(ReaderPageLayout.allCases) { layout in
                                 Text(layout.displayName).tag(layout)
                             }
@@ -1387,57 +1389,72 @@ public struct BookReaderView: View {
                     }
 
                     if settings.pageLayout == .single || isCompactLayout {
-                        Picker("翻页方式", selection: $settings.turnMode) {
+                        Picker(L10n.t("翻页方式", "Turn Mode"), selection: $settings.turnMode) {
                             ForEach(ReaderTurnMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
                         }
                         .pickerStyle(.segmented)
                     } else {
-                        Text("双页模式自动使用左右真实翻页（支持点击左右边缘、←/→ 键或滚轮翻页）。")
+                        Text(L10n.t("双页模式自动使用左右真实翻页（支持点击左右边缘、←/→ 键或滚轮翻页）。", "Two-page mode uses horizontal page turning."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Section("间距与缩进") {
+                Section(L10n.t("间距与缩进", "Spacing")) {
                     HStack {
-                        Text("行距 \(String(format: "%.2f", settings.lineHeight))")
+                        Text(L10n.t("行距 \(String(format: "%.2f", settings.lineHeight))", "Line Height \(String(format: "%.2f", settings.lineHeight))"))
                         Slider(value: $settings.lineHeight, in: 1.35...2.3, step: 0.05).tint(.echoBlue)
                     }
 
                     HStack {
-                        Text("页边距 \(Int(settings.horizontalPadding))")
+                        Text(L10n.t("页边距 \(Int(settings.horizontalPadding))", "Margins \(Int(settings.horizontalPadding))"))
                         Slider(value: $settings.horizontalPadding, in: 16...110, step: 4).tint(.echoBlue)
                     }
 
                     HStack {
-                        Text("段间距 \(String(format: "%.2f", settings.paragraphSpacing))")
+                        Text(L10n.t("段间距 \(String(format: "%.2f", settings.paragraphSpacing))", "Paragraph \(String(format: "%.2f", settings.paragraphSpacing))"))
                         Slider(value: $settings.paragraphSpacing, in: 0.25...1.8, step: 0.05).tint(.echoBlue)
                     }
 
-                    Toggle("段首缩进（首行空两格）", isOn: $settings.firstLineIndent)
+                    Toggle(L10n.t("段首缩进（首行空两格）", "First-Line Indent"), isOn: $settings.firstLineIndent)
                         .tint(.echoBlue)
                 }
 
-                Section("听书音色") {
-                    Picker("朗读人声", selection: $speech.selectedVoiceIdentifier) {
-                        Text("自动优选（中文书不切英文，英文书自动切英文）").tag("")
+                Section(L10n.t("听书音色", "Speech Voice")) {
+                    Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
+                        Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)")).tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in
                             Text(voice.displayName).tag(voice.id)
                         }
                     }
-                    Text("说明：「自动优选」按整章语言匹配人声，中文书中出现英文段落不会中途切换人声；检测到整本英文书时自动使用英文人声。标注「仅读英文书」的音色仅适用于英文书籍。")
+                    Text(L10n.t(
+                        "说明：「自动优选」按整章语言匹配人声，中文书中出现英文段落不会中途切换人声；检测到整本英文书时自动使用英文人声。标注「仅读英文书」的音色仅适用于英文书籍。",
+                        "Auto matches the book's language per chapter without switching mid-sentence on mixed text."
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("提示：如需更多免费自然人声（如 悦、丽莲、翰），可在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载苹果高品质语音，重启阅声即可使用。")
+                    Text(L10n.t(
+                        "提示：如需更多免费自然人声（如 悦、丽莲、翰），可在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载苹果高品质语音，重启阅声即可使用。",
+                        "Tip: Download free Apple Premium voices in System Settings → Accessibility → Spoken Content → Voices."
+                    ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                Section(L10n.t("界面语言 / Language", "Language / 界面语言")) {
+                    Picker(L10n.t("语言", "Language"), selection: $settings.appLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
             }
             .formStyle(.grouped)
-            .navigationTitle("排版与主题")
-            .toolbar { Button("完成") { activePanel = nil } }
+            .navigationTitle(L10n.t("排版与主题", "Appearance"))
+            .toolbar { Button(L10n.t("完成", "Done")) { activePanel = nil } }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)
@@ -1783,6 +1800,71 @@ public struct BookReaderView: View {
         NSPasteboard.general.setString(string, forType: .string)
         #else
         UIPasteboard.general.string = string
+        #endif
+    }
+
+    private func saveBookImage(from src: String) {
+        var imageData: Data?
+        var suggestedName = "echoread-image.png"
+
+        if src.hasPrefix("data:"), let comma = src.firstIndex(of: ",") {
+            let header = String(src[..<comma]).lowercased()
+            let base64Str = String(src[src.index(after: comma)...])
+            imageData = Data(base64Encoded: base64Str, options: .ignoreUnknownCharacters)
+            if header.contains("jpeg") || header.contains("jpg") { suggestedName = "echoread-image.jpg" }
+            else if header.contains("webp") { suggestedName = "echoread-image.webp" }
+            else if header.contains("gif") { suggestedName = "echoread-image.gif" }
+        } else if let fileURL = URL(string: src), fileURL.isFileURL {
+            let resolved = fileURL.resolvingSymlinksInPath().standardizedFileURL
+            if let root = epub?.root.resolvingSymlinksInPath().standardizedFileURL,
+               resolved.path.hasPrefix(root.path) {
+                imageData = try? Data(contentsOf: resolved)
+                if !resolved.lastPathComponent.isEmpty {
+                    suggestedName = resolved.lastPathComponent
+                }
+            }
+        }
+
+        guard let data = imageData, !data.isEmpty else {
+            showToast(L10n.t("无法读取该图片数据", "Unable to read image data"))
+            return
+        }
+
+        #if os(macOS)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedName
+        panel.canCreateDirectories = true
+        panel.title = L10n.t("保存图片", "Save Image")
+        if panel.runModal() == .OK, let dest = panel.url {
+            do {
+                try data.write(to: dest, options: .atomic)
+                showToast(L10n.t("已保存图片", "Image saved"))
+            } catch {
+                showToast(L10n.t("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"))
+            }
+        }
+        #else
+        var items: [Any] = []
+        if let uiImage = UIImage(data: data) {
+            items.append(uiImage)
+        } else {
+            let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent(suggestedName)
+            try? data.write(to: tmpURL, options: .atomic)
+            items.append(tmpURL)
+        }
+        let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let rootVC = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController {
+            var topVC = rootVC
+            while let presented = topVC.presentedViewController {
+                topVC = presented
+            }
+            if let pop = activity.popoverPresentationController {
+                pop.sourceView = topVC.view
+                pop.sourceRect = CGRect(x: topVC.view.bounds.midX, y: topVC.view.bounds.midY, width: 1, height: 1)
+            }
+            topVC.present(activity, animated: true)
+        }
         #endif
     }
 

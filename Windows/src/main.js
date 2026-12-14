@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, powerSaveBlocker, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -295,39 +295,76 @@ ipcMain.handle('speech:set-power-blocker', (_, active) => {
   return true;
 });
 
-ipcMain.on('reader:show-context-menu', (event, selectedText) => {
-  if (!selectedText || !selectedText.trim()) return;
-  const menu = Menu.buildFromTemplate([
-    {
-      label: '▶ 从这里开始朗读',
-      click: () => event.sender.send('reader:context-action', { type: 'readFromHere', quote: selectedText })
-    },
-    { type: 'separator' },
-    {
-      label: '明黄划线',
-      click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'yellow' })
-    },
-    {
-      label: '阅读蓝划线',
-      click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'blue' })
-    },
-    {
-      label: '青绿划线',
-      click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'green' })
-    },
-    {
-      label: '浅粉划线',
-      click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'pink' })
-    },
-    { type: 'separator' },
-    {
-      label: '✎ 批注 / 写评论',
-      click: () => event.sender.send('reader:context-action', { type: 'annotate', quote: selectedText })
-    },
-    {
-      label: '复制选中文字',
-      click: () => event.sender.send('reader:context-action', { type: 'copy', quote: selectedText })
-    }
-  ]);
+ipcMain.handle('app:save-image', async (_, dataUrl) => {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return { saved: false };
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1) return { saved: false };
+  const header = dataUrl.slice(0, comma).toLowerCase();
+  const ext = header.includes('jpeg') || header.includes('jpg') ? 'jpg' : (header.includes('webp') ? 'webp' : 'png');
+  const buf = Buffer.from(dataUrl.slice(comma + 1), 'base64');
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: '保存图片 / Save Image',
+    defaultPath: `echoread-image.${ext}`,
+    filters: [{ name: 'Image', extensions: [ext, 'png', 'jpg'] }]
+  });
+  if (res.canceled || !res.filePath) return { saved: false };
+  fs.writeFileSync(res.filePath, buf);
+  return { saved: true };
+});
+
+ipcMain.handle('app:open-external', (_, url) => {
+  if (typeof url === 'string' && /^https:\/\/github\.com\//.test(url)) {
+    shell.openExternal(url);
+  }
+  return true;
+});
+
+ipcMain.on('reader:show-context-menu', (event, payload) => {
+  const selectedText = typeof payload === 'string' ? payload : (payload?.text || '');
+  const imageSrc = typeof payload === 'object' ? (payload?.imageSrc || '') : '';
+  const template = [];
+  if (imageSrc) {
+    template.push({
+      label: '⬇ 保存图片… / Save Image…',
+      click: () => event.sender.send('reader:context-action', { type: 'saveImage', imageSrc })
+    });
+    if (selectedText.trim()) template.push({ type: 'separator' });
+  }
+  if (selectedText && selectedText.trim()) {
+    template.push(
+      {
+        label: '▶ 从这里开始朗读 / Read From Here',
+        click: () => event.sender.send('reader:context-action', { type: 'readFromHere', quote: selectedText })
+      },
+      { type: 'separator' },
+      {
+        label: '明黄划线 / Yellow',
+        click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'yellow' })
+      },
+      {
+        label: '阅读蓝划线 / Blue',
+        click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'blue' })
+      },
+      {
+        label: '青绿划线 / Green',
+        click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'green' })
+      },
+      {
+        label: '浅粉划线 / Pink',
+        click: () => event.sender.send('reader:context-action', { type: 'highlight', quote: selectedText, color: 'pink' })
+      },
+      { type: 'separator' },
+      {
+        label: '✎ 批注 / Add Note…',
+        click: () => event.sender.send('reader:context-action', { type: 'annotate', quote: selectedText })
+      },
+      {
+        label: '复制 / Copy',
+        click: () => event.sender.send('reader:context-action', { type: 'copy', quote: selectedText })
+      }
+    );
+  }
+  if (!template.length) return;
+  const menu = Menu.buildFromTemplate(template);
   menu.popup({ window: BrowserWindow.fromWebContents(event.sender) });
 });

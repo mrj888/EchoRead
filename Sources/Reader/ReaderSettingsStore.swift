@@ -12,12 +12,12 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .warm: return "暖白"
-        case .white: return "纯白"
-        case .green: return "护眼"
-        case .slate: return "静蓝"
-        case .dark: return "深灰"
-        case .black: return "纯黑"
+        case .warm: return L10n.t("暖白", "Warm")
+        case .white: return L10n.t("纯白", "Paper")
+        case .green: return L10n.t("护眼", "Sage")
+        case .slate: return L10n.t("静蓝", "Slate")
+        case .dark: return L10n.t("深灰", "Dark")
+        case .black: return L10n.t("纯黑", "Black")
         }
     }
 
@@ -59,11 +59,11 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .pingfang: return "苹方黑体"
-        case .songti: return "优雅宋体"
-        case .kaiti: return "清秀楷体"
-        case .fangsong: return "典雅仿宋"
-        case .yuanti: return "圆润圆体"
+        case .pingfang: return L10n.t("苹方黑体", "Sans")
+        case .songti: return L10n.t("优雅宋体", "Serif")
+        case .kaiti: return L10n.t("清秀楷体", "Kaiti")
+        case .fangsong: return L10n.t("典雅仿宋", "FangSong")
+        case .yuanti: return L10n.t("圆润圆体", "Rounded")
         }
     }
 
@@ -96,8 +96,8 @@ public enum ReaderPageLayout: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .single: return "单页"
-        case .double: return "双页"
+        case .single: return L10n.t("单页", "Single")
+        case .double: return L10n.t("双页", "Two-Page")
         }
     }
 }
@@ -110,8 +110,8 @@ public enum ReaderTurnMode: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .scroll: return "上下滚动"
-        case .paginated: return "左右翻页"
+        case .scroll: return L10n.t("上下滚动", "Scroll")
+        case .paginated: return L10n.t("左右翻页", "Paginated")
         }
     }
 }
@@ -126,10 +126,10 @@ public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .yellow: return "明黄"
-        case .blue: return "阅读蓝"
-        case .green: return "青绿"
-        case .pink: return "浅粉"
+        case .yellow: return L10n.t("明黄", "Yellow")
+        case .blue: return L10n.t("阅读蓝", "Blue")
+        case .green: return L10n.t("青绿", "Green")
+        case .pink: return L10n.t("浅粉", "Pink")
         }
     }
 
@@ -183,6 +183,9 @@ public final class ReaderSettingsStore: ObservableObject {
     @Published public var turnMode: ReaderTurnMode {
         didSet { UserDefaults.standard.set(turnMode.rawValue, forKey: "echoread.turnMode") }
     }
+    @Published public var appLanguage: AppLanguage {
+        didSet { UserDefaults.standard.set(appLanguage.rawValue, forKey: "echoread.language") }
+    }
 
     public var effectivePaginated: Bool {
         pageLayout == .double || turnMode == .paginated
@@ -203,6 +206,7 @@ public final class ReaderSettingsStore: ObservableObject {
         self.firstLineIndent = d.bool(forKey: "echoread.firstLineIndent")
         self.pageLayout = ReaderPageLayout(rawValue: d.string(forKey: "echoread.pageLayout") ?? "") ?? .single
         self.turnMode = ReaderTurnMode(rawValue: d.string(forKey: "echoread.turnMode") ?? "") ?? .scroll
+        self.appLanguage = AppLanguage(rawValue: d.string(forKey: "echoread.language") ?? "") ?? .system
     }
 }
 
