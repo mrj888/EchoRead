@@ -212,14 +212,16 @@ public struct LibraryView: View {
                     Text("我的分组")
                 }
 
-                Section {
-                    Button { showProbe = true } label: {
-                        Label("开发诊断", systemImage: "wrench.and.screwdriver")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                if ProcessInfo.processInfo.arguments.contains("-EchoReadShowProbe") {
+                    Section {
+                        Button { showProbe = true } label: {
+                            Label("开发诊断", systemImage: "wrench.and.screwdriver")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("openProbeSidebar")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("openProbeSidebar")
                 }
             }
             .navigationTitle("阅声")

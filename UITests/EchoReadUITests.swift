@@ -2,7 +2,9 @@ import XCTest
 final class EchoReadUITests: XCTestCase {
     func testOpenTechnicalProbe() {
         continueAfterFailure = false
-        let app = XCUIApplication(); app.launch()
+        let app = XCUIApplication()
+        app.launchArguments = ["-EchoReadShowProbe"]
+        app.launch()
         let detail = app.buttons["openProbe"]
         let sidebar = app.buttons["openProbeSidebar"]
         let deadline = Date().addingTimeInterval(10)
