@@ -38,6 +38,8 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let accentHex: String
     public let selectedHex: String
     public let popupHex: String
+    public let bubbleBgHex: String
+    public let bubbleFgHex: String
     public let fontFamilyCSS: String
     public let fontSize: Double
     public let lineHeight: Double
@@ -54,6 +56,13 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.accentHex = settings.theme.accentHex
         self.selectedHex = settings.theme.selectedHex
         self.popupHex = settings.theme.popupHex
+        if settings.theme == .dark {
+            self.bubbleBgHex = settings.theme.sideHex
+            self.bubbleFgHex = settings.theme.textHex
+        } else {
+            self.bubbleBgHex = settings.theme.textHex
+            self.bubbleFgHex = settings.theme.backgroundHex
+        }
         self.fontFamilyCSS = settings.fontFamily.cssFamily
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
@@ -112,6 +121,8 @@ public final class EPUBWebBridge: ObservableObject {
             "accent": style.accentHex,
             "selected": style.selectedHex,
             "popup": style.popupHex,
+            "bubbleBg": style.bubbleBgHex,
+            "bubbleFg": style.bubbleFgHex,
             "font": style.fontFamilyCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
@@ -716,7 +727,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: super; line-height: 1 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
       'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
       'span.echo-note-badge svg { width: 11px !important; height: 11px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; max-width: none !important; }' +
-      '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 10px 13px; border-radius: 10px; background-color: ' + (cfg.popup || cfg.bg) + ' !important; color: ' + cfg.fg + ' !important; border: 1px solid ' + cfg.accent + '44; box-shadow: 0 8px 28px rgba(0,0,0,0.18); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; font-size: 13px !important; line-height: 1.55 !important; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; }' +
+      '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 11px 15px 12px; border-radius: 18px; background-color: ' + (cfg.bubbleBg || cfg.fg) + ' !important; color: ' + (cfg.bubbleFg || cfg.bg) + ' !important; border: none; box-shadow: 0 8px 22px rgba(0,0,0,0.22); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; font-size: 13px !important; line-height: 1.55 !important; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; overflow: visible; }' +
+      '#echo-note-tooltip::after { content: ""; position: absolute; left: var(--echo-tip-tail, 22px); width: 12px; height: 12px; background-color: ' + (cfg.bubbleBg || cfg.fg) + ' !important; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }' +
+      '#echo-note-tooltip.echo-tip-above::after { bottom: -5px; }' +
+      '#echo-note-tooltip.echo-tip-below::after { top: -5px; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
@@ -785,8 +799,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var rect = targetEl.getBoundingClientRect();
     var tipRect = tip.getBoundingClientRect();
     var left = Math.min(Math.max(12, rect.left + rect.width / 2 - tipRect.width / 2), window.innerWidth - tipRect.width - 12);
-    var top = rect.top - tipRect.height - 10;
-    if (top < 12) top = rect.bottom + 10;
+    var top = rect.top - tipRect.height - 12;
+    var place = 'above';
+    if (top < 12) {
+      top = rect.bottom + 12;
+      place = 'below';
+    }
+    tip.classList.remove('echo-tip-above', 'echo-tip-below');
+    tip.classList.add(place === 'above' ? 'echo-tip-above' : 'echo-tip-below');
+    var tail = rect.left + rect.width / 2 - left;
+    tail = Math.max(16, Math.min(tipRect.width - 16, tail));
+    tip.style.setProperty('--echo-tip-tail', tail + 'px');
     tip.style.left = left + 'px';
     tip.style.top = top + 'px';
     tip.style.opacity = '1';
