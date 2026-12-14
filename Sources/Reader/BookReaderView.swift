@@ -544,7 +544,13 @@ public struct BookReaderView: View {
                 }
             }
             Divider()
-            ForEach(ReaderSpeechController.curatedVoices()) { voice in
+            let voices = ReaderSpeechController.curatedVoices()
+            if !voices.contains(where: { $0.language.hasPrefix("zh") }) {
+                Text("未检测到已下载的高品质中文人声")
+                Text("请到系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」免费下载 悦 / 丽莲 / 翰")
+                Divider()
+            }
+            ForEach(voices) { voice in
                 Button {
                     speech.selectedVoiceIdentifier = voice.id
                 } label: {
@@ -1215,26 +1221,45 @@ public struct BookReaderView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("页面布局与翻页") {
-                    Picker("布局模式", selection: $settings.pageLayout) {
-                        ForEach(ReaderPageLayout.allCases) { layout in
-                            Text(layout.displayName).tag(layout)
-                        }
+                Section("字体与字号") {
+                    HStack {
+                        Text("字号 \(Int(settings.fontSize)) pt")
+                        Spacer()
+                        Button("A-") { settings.fontSize = max(12, settings.fontSize - 1) }
+                            .buttonStyle(.bordered)
+                        Button("A+") { settings.fontSize = min(36, settings.fontSize + 1) }
+                            .buttonStyle(.bordered)
                     }
-                    .pickerStyle(.segmented)
+                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(.echoBlue)
 
-                    if settings.pageLayout == .single {
-                        Picker("翻页方式", selection: $settings.turnMode) {
-                            ForEach(ReaderTurnMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84))], spacing: 10) {
+                        ForEach(ReaderFontFamily.allCases) { font in
+                            Button {
+                                settings.fontFamily = font
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text("阅声")
+                                        .font(font.previewFontName.map { .custom($0, size: 17) } ?? .body)
+                                        .foregroundStyle(settings.fontFamily == font ? Color.echoBlue : .primary)
+                                    Text(font.displayName)
+                                        .font(.caption2)
+                                        .foregroundStyle(settings.fontFamily == font ? Color.echoBlue : .secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(settings.fontFamily == font ? Color.echoBlue.opacity(0.12) : Color.secondary.opacity(0.08))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(settings.fontFamily == font ? Color.echoBlue : .clear, lineWidth: 1.5)
+                                )
                             }
+                            .buttonStyle(.plain)
                         }
-                        .pickerStyle(.segmented)
-                    } else {
-                        Text("双页模式自动使用左右真实翻页（支持点击左右边缘、←/→ 键或滚轮翻页）。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
+                    .padding(.vertical, 4)
                 }
 
                 Section("阅读主题") {
@@ -1265,17 +1290,31 @@ public struct BookReaderView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("字号与行距") {
-                    HStack {
-                        Text("字号 \(Int(settings.fontSize)) pt")
-                        Spacer()
-                        Button("A-") { settings.fontSize = max(12, settings.fontSize - 1) }
-                            .buttonStyle(.bordered)
-                        Button("A+") { settings.fontSize = min(36, settings.fontSize + 1) }
-                            .buttonStyle(.bordered)
+                Section("页面布局与翻页") {
+                    if !isCompactLayout {
+                        Picker("布局模式", selection: $settings.pageLayout) {
+                            ForEach(ReaderPageLayout.allCases) { layout in
+                                Text(layout.displayName).tag(layout)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(.echoBlue)
 
+                    if settings.pageLayout == .single || isCompactLayout {
+                        Picker("翻页方式", selection: $settings.turnMode) {
+                            ForEach(ReaderTurnMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    } else {
+                        Text("双页模式自动使用左右真实翻页（支持点击左右边缘、←/→ 键或滚轮翻页）。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("间距与缩进") {
                     HStack {
                         Text("行距 \(String(format: "%.2f", settings.lineHeight))")
                         Slider(value: $settings.lineHeight, in: 1.35...2.3, step: 0.05).tint(.echoBlue)
@@ -1293,15 +1332,6 @@ public struct BookReaderView: View {
 
                     Toggle("段首缩进（首行空两格）", isOn: $settings.firstLineIndent)
                         .tint(.echoBlue)
-                }
-
-                Section("字体") {
-                    Picker("正文字体", selection: $settings.fontFamily) {
-                        ForEach(ReaderFontFamily.allCases) { font in
-                            Text(font.displayName).tag(font)
-                        }
-                    }
-                    .pickerStyle(.segmented)
                 }
 
                 Section("听书音色") {

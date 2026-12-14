@@ -49,28 +49,41 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
-    case system
-    case songti
     case pingfang
-    case georgia
+    case songti
+    case kaiti
+    case fangsong
+    case yuanti
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .system: return "系统默认"
-        case .songti: return "宋体"
-        case .pingfang: return "苹方"
-        case .georgia: return "Georgia"
+        case .pingfang: return "苹方黑体"
+        case .songti: return "优雅宋体"
+        case .kaiti: return "清秀楷体"
+        case .fangsong: return "典雅仿宋"
+        case .yuanti: return "圆润圆体"
         }
     }
 
     public var cssFamily: String {
         switch self {
-        case .system: return "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif"
+        case .pingfang: return "'PingFang SC', 'Hiragino Sans GB', -apple-system, BlinkMacSystemFont, sans-serif"
         case .songti: return "'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif"
-        case .pingfang: return "'PingFang SC', 'Hiragino Sans GB', -apple-system, sans-serif"
-        case .georgia: return "Georgia, 'Songti SC', 'Times New Roman', serif"
+        case .kaiti: return "'Kaiti SC', 'STKaiti', 'BiauKai', 'Songti SC', serif"
+        case .fangsong: return "'STFangsong', 'FangSong', 'Songti SC', Georgia, serif"
+        case .yuanti: return "'Yuanti SC', 'STYuanti-SC-Regular', 'PingFang SC', sans-serif"
+        }
+    }
+
+    public var previewFontName: String? {
+        switch self {
+        case .pingfang: return "PingFangSC-Regular"
+        case .songti: return "Songti SC"
+        case .kaiti: return "Kaiti SC"
+        case .fangsong: return "STFangsong"
+        case .yuanti: return "Yuanti SC"
         }
     }
 }

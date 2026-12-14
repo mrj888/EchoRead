@@ -547,10 +547,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
       '  font-family: inherit !important;' +
+      '  font-size: inherit !important;' +
       '  line-height: inherit !important;' +
       '}' +
       'p { margin: ' + (cfg.pSpacing || 0.75) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; }' +
-      'h1, h2, h3, h4 { color: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
+      'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: #3984ED !important; text-decoration: none; }' +
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
