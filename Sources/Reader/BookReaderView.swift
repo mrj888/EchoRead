@@ -673,28 +673,46 @@ public struct BookReaderView: View {
         HStack(spacing: 12) {
             Text(currentChapterTitle)
                 .font(.caption2)
-                .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                .foregroundStyle(settings.theme.textColor.opacity(0.6))
                 .lineLimit(1)
-                .frame(maxWidth: 260, alignment: .leading)
+                .frame(maxWidth: 240, alignment: .leading)
 
-            ProgressView(value: computeProgressFraction())
+            if let epub, epub.chapters.count > 1 {
+                Slider(
+                    value: Binding(
+                        get: { Double(chapterIndex) },
+                        set: { goToChapter(Int($0.rounded())) }
+                    ),
+                    in: 0...Double(epub.chapters.count - 1),
+                    step: 1
+                )
+                .controlSize(.mini)
                 .tint(.echoBlue)
-                .scaleEffect(x: 1, y: 0.6, anchor: .center)
+            } else if let pdf, pdf.pageCount > 1 {
+                Slider(
+                    value: Binding(
+                        get: { Double(pdfPageIndex) },
+                        set: { pdfPageIndex = Int($0.rounded()) }
+                    ),
+                    in: 0...Double(pdf.pageCount - 1),
+                    step: 1
+                )
+                .controlSize(.mini)
+                .tint(.echoBlue)
+            } else {
+                ProgressView(value: computeProgressFraction())
+                    .tint(.echoBlue)
+                    .scaleEffect(x: 1, y: 0.6, anchor: .center)
+            }
 
             Text(footerStatusText)
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                .foregroundStyle(settings.theme.textColor.opacity(0.65))
                 .fixedSize()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
         .background(settings.theme.backgroundColor)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if !showChrome {
-                withAnimation(.easeInOut(duration: 0.2)) { showChrome = true }
-            }
-        }
     }
 
     private var footerStatusText: String {
