@@ -1023,9 +1023,24 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   });
 
+  var hadSelectionBeforePointer = false;
+  document.addEventListener('mousedown', function() {
+    var sel = (window.getSelection() || '').toString().trim();
+    hadSelectionBeforePointer = sel.length > 0;
+  }, true);
+  document.addEventListener('touchstart', function() {
+    var sel = (window.getSelection() || '').toString().trim();
+    hadSelectionBeforePointer = sel.length > 0;
+  }, { capture: true, passive: true });
+
   document.addEventListener('click', function(e) {
     if (touchSwipeHandled) { touchSwipeHandled = false; return; }
     if (document.getElementById('echo-lightbox')) return;
+    if (hadSelectionBeforePointer) {
+      hadSelectionBeforePointer = false;
+      postSelectionNow();
+      return;
+    }
     var sel = (window.getSelection() || '').toString().trim();
     if (sel.length > 0) return;
     var target = e.target;
