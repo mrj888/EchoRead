@@ -705,6 +705,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
+      'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
+      'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
@@ -722,47 +724,86 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
   }
 
+  function applyMarkStyle(mark, bgColor, style, strokeColor) {
+    if (style === 'underline') {
+      mark.classList.add('echo-hl-underline');
+      mark.style.setProperty('--echo-stroke', strokeColor || '#3B7DD8');
+    } else if (style === 'wavy') {
+      mark.classList.add('echo-hl-wavy');
+      mark.style.setProperty('--echo-stroke', strokeColor || '#D45D79');
+    } else if (bgColor) {
+      mark.style.backgroundColor = bgColor;
+    }
+  }
+
   function highlightQuote(quote, cls, bgColor, style, strokeColor) {
     if (!quote || quote.length < 2 || !document.body) return null;
     var needle = quote.trim();
     if (!needle) return null;
+
+    // Build flattened character map across all text nodes (skipping script/style)
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var entries = [];
+    var normChars = [];
+    var normMap = []; // index -> { node, offset }
     var node;
     while ((node = walker.nextNode())) {
-      if (!node.nodeValue || node.nodeValue.trim().length === 0) continue;
-      if (node.parentElement && (node.parentElement.tagName === 'SCRIPT' || node.parentElement.tagName === 'STYLE')) continue;
-      var idx = node.nodeValue.indexOf(needle);
-      if (idx !== -1) {
-        var range = document.createRange();
-        range.setStart(node, idx);
-        range.setEnd(node, idx + needle.length);
-        var mark = document.createElement('mark');
-        mark.className = cls;
-        mark.dataset.quote = needle;
-        if (style === 'underline') {
-          mark.style.backgroundColor = 'transparent';
-          mark.style.textDecoration = 'underline solid ' + (strokeColor || '#3B7DD8');
-          mark.style.webkitTextDecoration = 'underline solid ' + (strokeColor || '#3B7DD8');
-          mark.style.textDecorationThickness = '2px';
-          mark.style.textUnderlineOffset = '4px';
-        } else if (style === 'wavy') {
-          mark.style.backgroundColor = 'transparent';
-          mark.style.textDecoration = 'underline wavy ' + (strokeColor || '#D45D79');
-          mark.style.webkitTextDecoration = 'underline wavy ' + (strokeColor || '#D45D79');
-          mark.style.textDecorationThickness = '1.8px';
-          mark.style.textUnderlineOffset = '4px';
-        } else if (bgColor) {
-          mark.style.backgroundColor = bgColor;
-        }
-        try {
-          range.surroundContents(mark);
-          return mark;
-        } catch (e) {
-          return null;
+      var val = node.nodeValue;
+      if (!val || val.length === 0) continue;
+      var parentTag = node.parentElement ? node.parentElement.tagName : '';
+      if (parentTag === 'SCRIPT' || parentTag === 'STYLE') continue;
+      entries.push(node);
+      for (var i = 0; i < val.length; i++) {
+        var ch = val[i];
+        if (!/\s/.test(ch)) {
+          normChars.push(ch);
+          normMap.push({ node: node, offset: i });
         }
       }
     }
-    return null;
+
+    var normNeedle = needle.replace(/\s+/g, '');
+    if (!normNeedle) return null;
+    var haystack = normChars.join('');
+    var matchIdx = haystack.indexOf(normNeedle);
+    if (matchIdx === -1) return null;
+
+    var startEntry = normMap[matchIdx];
+    var endEntry = normMap[matchIdx + normNeedle.length - 1];
+    if (!startEntry || !endEntry) return null;
+
+    // Collect slices per text node between startEntry and endEntry
+    var slices = [];
+    var started = false;
+    for (var j = 0; j < entries.length; j++) {
+      var n = entries[j];
+      if (n === startEntry.node) started = true;
+      if (!started) continue;
+      var sOff = (n === startEntry.node) ? startEntry.offset : 0;
+      var eOff = (n === endEntry.node) ? (endEntry.offset + 1) : n.nodeValue.length;
+      if (eOff > sOff && n.nodeValue.slice(sOff, eOff).trim().length > 0) {
+        slices.push({ node: n, start: sOff, end: eOff });
+      }
+      if (n === endEntry.node) break;
+    }
+
+    // Wrap each slice in reverse order to keep offsets valid
+    var firstMark = null;
+    for (var k = slices.length - 1; k >= 0; k--) {
+      var sl = slices[k];
+      try {
+        var range = document.createRange();
+        range.setStart(sl.node, sl.start);
+        range.setEnd(sl.node, sl.end);
+        var mark = document.createElement('mark');
+        mark.className = cls;
+        mark.dataset.quote = needle;
+        applyMarkStyle(mark, bgColor, style, strokeColor);
+        range.surroundContents(mark);
+        firstMark = mark;
+      } catch (e) {}
+    }
+    return firstMark;
   }
 
   window.__echoApplyHighlights = function(items) {

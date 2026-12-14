@@ -661,38 +661,14 @@ public struct BookReaderView: View {
 
     // MARK: - Selection Floating Action Bar
 
-    private var highlightStyleStrip: some View {
-        HStack(spacing: 4) {
-            ForEach(HighlightStyle.allCases) { style in
-                let isSelected = settings.highlightStyle == style
-                Button {
-                    settings.highlightStyle = style
-                } label: {
-                    Text(style.displayName)
-                        .font(.caption2.weight(isSelected ? .semibold : .regular))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            isSelected ? settings.theme.detailColor : Color.secondary.opacity(0.12),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(isSelected ? settings.theme.backgroundColor : .primary)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
     private var selectionActionBar: some View {
         Group {
             if isCompactLayout {
                 VStack(spacing: 10) {
-                    highlightStyleStrip
-
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         ForEach(HighlightColor.allCases) { color in
                             Button {
-                                addHighlight(quote: selectedText, note: "", color: color, style: settings.highlightStyle)
+                                addHighlight(quote: selectedText, note: "", color: color, style: .marker)
                                 selectedText = ""
                                 webBridge.clearSelection()
                             } label: {
@@ -703,6 +679,28 @@ public struct BookReaderView: View {
                             }
                             .buttonStyle(.plain)
                         }
+
+                        Divider().frame(height: 18)
+
+                        Button {
+                            addHighlight(quote: selectedText, note: "", color: .blue, style: .underline)
+                            selectedText = ""
+                            webBridge.clearSelection()
+                        } label: {
+                            Label(L10n.t("直线", "Line"), systemImage: "underline")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            addHighlight(quote: selectedText, note: "", color: .pink, style: .wavy)
+                            selectedText = ""
+                            webBridge.clearSelection()
+                        } label: {
+                            Label(L10n.t("波浪", "Wavy"), systemImage: "water.waves")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     Divider().opacity(0.25)
@@ -712,7 +710,7 @@ public struct BookReaderView: View {
                             editingHighlight = nil
                             draftNoteText = ""
                             draftHighlightColor = .yellow
-                            draftHighlightStyle = settings.highlightStyle
+                            draftHighlightStyle = .marker
                             showNoteEditor = true
                         } label: {
                             Label("批注", systemImage: "square.and.pencil")
@@ -750,14 +748,10 @@ public struct BookReaderView: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
             } else {
-                HStack(spacing: 10) {
-                    highlightStyleStrip
-
-                    Divider().frame(height: 18)
-
+                HStack(spacing: 12) {
                     ForEach(HighlightColor.allCases) { color in
                         Button {
-                            addHighlight(quote: selectedText, note: "", color: color, style: settings.highlightStyle)
+                            addHighlight(quote: selectedText, note: "", color: color, style: .marker)
                             selectedText = ""
                             webBridge.clearSelection()
                         } label: {
@@ -767,8 +761,32 @@ public struct BookReaderView: View {
                                 .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
-                        .help("\(color.displayName) · \(settings.highlightStyle.displayName)")
+                        .help(L10n.t("\(color.displayName)涂色", "\(color.displayName) Highlight"))
                     }
+
+                    Divider().frame(height: 18)
+
+                    Button {
+                        addHighlight(quote: selectedText, note: "", color: .blue, style: .underline)
+                        selectedText = ""
+                        webBridge.clearSelection()
+                    } label: {
+                        Label(L10n.t("直线", "Line"), systemImage: "underline")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.t("在文字底部画直线", "Underline"))
+
+                    Button {
+                        addHighlight(quote: selectedText, note: "", color: .pink, style: .wavy)
+                        selectedText = ""
+                        webBridge.clearSelection()
+                    } label: {
+                        Label(L10n.t("波浪", "Wavy"), systemImage: "water.waves")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.t("在文字底部画波浪线", "Wavy Underline"))
 
                     Divider().frame(height: 18)
 
@@ -776,7 +794,7 @@ public struct BookReaderView: View {
                         editingHighlight = nil
                         draftNoteText = ""
                         draftHighlightColor = .yellow
-                        draftHighlightStyle = settings.highlightStyle
+                        draftHighlightStyle = .marker
                         showNoteEditor = true
                     } label: {
                         Label("批注/评论", systemImage: "square.and.pencil")
