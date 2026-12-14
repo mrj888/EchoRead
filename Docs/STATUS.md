@@ -137,7 +137,7 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
   - **书架与多格式导入**：支持 16 种本地格式（EPUB、PDF、MOBI/PRC/AZW/AZW3 免 DRM、FB2、CBZ、TXT 自动编码与切章、Markdown、HTML、WebArchive、RTF、DOC/DOCX、ODT），SHA-256 去重、封面/元数据提取、自定义分组、搜索排序、阅读时长统计与一键本地 ZIP 备份/恢复。
   - **阅读与排版**：单页/双页像素对齐左右真实翻页与上下滚动、6 套主题、字号/行距/页边距/段间距/段首缩进与多字体、插图灯箱缩放、常驻可拖动全书进度条、快捷键（`Space` 听书暂停/继续、`←/→` 翻页、`⌘F` 搜索、`⌘B` 书签）。
   - **批注与检索**：原生右键菜单与浮动条（从这里开始朗读、4 色划线、批注评论）、点击正文高亮直接编辑/删除、跨书「全部笔记」视图、Markdown `.md` 文件导出、SQLite FTS5 + 中文分词全书检索。
-  - **听书与音色**：过滤机械音并自动优选本机 Apple 优质/增强自然人声（全中文命名）、支持微软 Azure 与火山引擎豆包云端 AI 音色（含下一句后台预取）、系统媒体键/AirPods `Now Playing` 控制、精确到句的断点续听、自由翻页不打断朗读与一键「回到朗读处」。
+  - **听书与音色**：纯离线精选自然人声（过滤机械音并自动优选本机 Apple 优质/增强自然人声，全中文命名，无需配置云端密钥）、系统媒体键/AirPods `Now Playing` 控制、精确到句的断点续听、自由翻页不打断朗读与一键「回到朗读处」。
   - **应用封装**：全新定制蓝底书页声波图标（`AppIcon.appiconset`），中文应用名「阅声」。
 - 最新云端验证：[Run 49216837764](https://github.com/mrj888/EchoRead/actions/runs/49216837764)（提交 `6f912fe`）全部通过（33 项核心检查、16 项 XCTest、macOS 构建与 UI 测试、iOS Simulator 构建、Release arm64 Mac 打包与 SHA-256 校验）。
 - 已更新 `README.md` 与 `Docs/MAC-PREVIEW.md` 完整使用说明。

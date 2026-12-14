@@ -16,7 +16,6 @@ private enum ReaderPanel: String, Identifiable {
     case search
     case annotations
     case settings
-    case cloudKeys
     var id: String { rawValue }
 }
 
@@ -197,7 +196,6 @@ public struct BookReaderView: View {
             case .search: searchSheet
             case .annotations: annotationsSheet
             case .settings: settingsSheet
-            case .cloudKeys: cloudKeysSheet
             }
         }
         .sheet(isPresented: $showNoteEditor) {
@@ -428,10 +426,6 @@ public struct BookReaderView: View {
                         .font(.caption)
                         .lineLimit(2)
                     Spacer()
-                    Button("配置密钥") { activePanel = .cloudKeys }
-                        .font(.caption.weight(.semibold))
-                        .buttonStyle(.borderedProminent)
-                        .tint(.echoBlue)
                 }
             } else if !speech.currentSentence.isEmpty {
                 Button {
@@ -519,45 +513,24 @@ public struct BookReaderView: View {
                 }
 
                 Menu {
-                    Section("云端真人 AI 音色") {
-                        ForEach(CloudVoiceDescriptor.all) { voice in
-                            let ready = speech.cloudCredentials.isReady(for: voice)
-                            Button {
-                                speech.selectedVoiceIdentifier = voice.id
-                                if !ready { activePanel = .cloudKeys }
-                            } label: {
-                                HStack {
-                                    Text(ready ? voice.displayName : "\(voice.displayName) · 需密钥")
-                                    if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
-                                }
-                            }
-                        }
-                    }
-                    Section("本机精选离线人声") {
-                        Button {
-                            speech.selectedVoiceIdentifier = ""
-                        } label: {
-                            HStack {
-                                Text("自动优选（自然人声）")
-                                if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
-                            }
-                        }
-                        ForEach(ReaderSpeechController.curatedVoices()) { voice in
-                            Button {
-                                speech.selectedVoiceIdentifier = voice.id
-                            } label: {
-                                HStack {
-                                    Text(voice.displayName)
-                                    if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
-                                }
-                            }
+                    Button {
+                        speech.selectedVoiceIdentifier = ""
+                    } label: {
+                        HStack {
+                            Text("自动优选（自然人声）")
+                            if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
                         }
                     }
                     Divider()
-                    Button {
-                        activePanel = .cloudKeys
-                    } label: {
-                        Label("配置云端语音密钥…", systemImage: "key.fill")
+                    ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                        Button {
+                            speech.selectedVoiceIdentifier = voice.id
+                        } label: {
+                            HStack {
+                                Text(voice.displayName)
+                                if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
+                            }
+                        }
                     }
                 } label: {
                     Label("音色", systemImage: "waveform")
@@ -1027,30 +1000,12 @@ public struct BookReaderView: View {
                     }
                     .pickerStyle(.segmented)
                 }
-
-                Section("云端真人 AI 听书") {
-                    Button {
-                        activePanel = .cloudKeys
-                    } label: {
-                        Label("配置微软 Azure / 豆包（火山引擎）语音密钥", systemImage: "key.fill")
-                    }
-                }
             }
             .formStyle(.grouped)
             .navigationTitle("排版与主题")
             .toolbar { Button("完成") { activePanel = nil } }
         }
         .frame(minWidth: 420, minHeight: 460)
-    }
-
-    private var cloudKeysSheet: some View {
-        CloudTTSKeysSheet(initial: speech.cloudCredentials) { updated in
-            speech.updateCloudCredentials(updated)
-            activePanel = nil
-            showToast("云端语音密钥已保存")
-        } onCancel: {
-            activePanel = nil
-        }
     }
 
     private var noteEditorSheet: some View {
@@ -1391,62 +1346,6 @@ public struct BookReaderView: View {
                 if toastMessage == message { toastMessage = nil }
             }
         }
-    }
-}
-
-// MARK: - Cloud TTS Credentials Sheet
-
-private struct CloudTTSKeysSheet: View {
-    @State private var creds: CloudTTSCredentials
-    let onSave: (CloudTTSCredentials) -> Void
-    let onCancel: () -> Void
-
-    init(initial: CloudTTSCredentials, onSave: @escaping (CloudTTSCredentials) -> Void, onCancel: @escaping () -> Void) {
-        _creds = State(initialValue: initial)
-        self.onSave = onSave
-        self.onCancel = onCancel
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("Azure 语音 Key", text: $creds.azureKey)
-                    TextField("Azure 区域（如 eastasia / eastus）", text: $creds.azureRegion)
-                } header: {
-                    Text("微软 Azure 神经网络语音（晓晓、云希）")
-                } footer: {
-                    Text("密钥仅保存在本机，仅在朗读时直连微软官方语音接口。")
-                }
-
-                Section {
-                    SecureField("火山引擎 API Key（推荐，支持 3.0 与 2.0）", text: $creds.volcApiKey)
-                    TextField("或 App ID（2.0 备用）", text: $creds.volcAppId)
-                    SecureField("Access Token（2.0 备用）", text: $creds.volcAccessKey)
-                } header: {
-                    Text("火山引擎 · 豆包语音（温柔淑女、磁性解说）")
-                } footer: {
-                    Text("剪映同款有声书音色。填写 API Key 即可使用；也可改填 App ID 与 Access Token。")
-                }
-
-                Section {
-                    Button("清空全部云端密钥", role: .destructive) {
-                        creds = CloudTTSCredentials()
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle("云端语音密钥")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消", action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { onSave(creds) }
-                }
-            }
-        }
-        .frame(minWidth: 460, minHeight: 440)
     }
 }
 

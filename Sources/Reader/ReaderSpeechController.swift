@@ -25,7 +25,7 @@ public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
 }
 
 @MainActor
-public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     public struct CuratedVoice: Identifiable, Hashable, Sendable {
         public let id: String
         public let displayName: String
@@ -38,20 +38,17 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public private(set) var currentIndex: Int = 0
     @Published public private(set) var totalSentences: Int = 0
     @Published public private(set) var errorMessage: String? = nil
-    @Published public var cloudCredentials: CloudTTSCredentials = CloudTTSCredentials.load()
     @Published public var speedMultiplier: Float = 1.0 {
         didSet {
             UserDefaults.standard.set(speedMultiplier, forKey: "echoread.speech.speed")
-            clearPrefetch()
             if state == .playing { restartCurrentSentence() }
         }
     }
     @Published public var selectedVoiceIdentifier: String = "" {
         didSet {
             UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "echoread.speech.voice")
-            clearPrefetch()
             errorMessage = nil
-            if state == .playing || state == .preparing { restartCurrentSentence() }
+            if state == .playing { restartCurrentSentence() }
         }
     }
     @Published public var sleepOption: SleepTimerOption = .off {
@@ -66,12 +63,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     private let synthesizer = AVSpeechSynthesizer()
     private var remoteCommandsInstalled = false
-    private var audioPlayer: AVAudioPlayer?
-    private var cloudTask: Task<Void, Never>?
-    private var prefetchTask: Task<Void, Never>?
-    private var prefetchedIndex: Int?
-    private var prefetchedData: Data?
-
     private var segments: [SpeechSegment] = []
     private var generation: Int = 0
     private var activeUtterance: AVSpeechUtterance?
@@ -84,20 +75,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
             self.speedMultiplier = savedSpeed
         }
-        self.selectedVoiceIdentifier = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
-    }
-
-    public func updateCloudCredentials(_ creds: CloudTTSCredentials) {
-        creds.save()
-        cloudCredentials = CloudTTSCredentials.load()
-        errorMessage = nil
-        clearPrefetch()
+        let savedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
+        self.selectedVoiceIdentifier = savedVoice.hasPrefix("cloud:") ? "" : savedVoice
     }
 
     public var activeVoiceLabel: String {
-        if let cloud = CloudVoiceDescriptor.find(selectedVoiceIdentifier) {
-            return cloud.displayName
-        }
         if let curated = Self.curatedVoices().first(where: { $0.id == selectedVoiceIdentifier }) {
             return curated.displayName
         }
@@ -162,7 +144,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         else { region = "英文" }
 
         let tag: String
-        if isNeural || isPremium { tag = "自然人声" }
+        if isNeural || isPremium { tag = "自然" }
         else if isEnhanced { tag = "增强" }
         else { tag = "标准" }
 
@@ -211,7 +193,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     public func togglePlayPause(fallbackText: () -> String) {
         switch state {
-        case .playing, .preparing:
+        case .playing:
             pause()
         case .paused:
             resume()
@@ -221,19 +203,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     public func pause() {
-        if let player = audioPlayer, player.isPlaying {
-            player.pause()
-            state = .paused
-            updateNowPlaying(isPlaying: false)
-            return
-        }
-        if state == .preparing {
-            cloudTask?.cancel()
-            cloudTask = nil
-            state = .paused
-            updateNowPlaying(isPlaying: false)
-            return
-        }
         if state == .playing, synthesizer.pauseSpeaking(at: .immediate) {
             state = .paused
             updateNowPlaying(isPlaying: false)
@@ -242,16 +211,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     public func resume() {
         guard state == .paused else { return }
-        if let player = audioPlayer {
-            player.play()
-            state = .playing
-            updateNowPlaying(isPlaying: true)
-            return
-        }
-        if CloudVoiceDescriptor.find(selectedVoiceIdentifier) != nil {
-            speakCurrent()
-            return
-        }
         if synthesizer.continueSpeaking() {
             state = .playing
             updateNowPlaying(isPlaying: true)
@@ -277,11 +236,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     public func stop(resetSleepTimer: Bool = true) {
         generation += 1
         activeUtterance = nil
-        cloudTask?.cancel()
-        cloudTask = nil
-        clearPrefetch()
-        audioPlayer?.stop()
-        audioPlayer = nil
         synthesizer.stopSpeaking(at: .immediate)
         state = .idle
         currentSentence = ""
@@ -312,7 +266,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if self.state == .playing || self.state == .preparing { self.pause() }
+                if self.state == .playing { self.pause() }
                 else if self.state == .paused { self.resume() }
             }
             return .success
@@ -337,7 +291,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         ]
         if totalSentences > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = Double(totalSentences)
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(currentIndex)
+            info[MPMediaItemPropertyElapsedPlaybackTime] = Double(currentIndex)
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         #if os(macOS)
@@ -352,13 +306,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         #endif
     }
 
-    private func clearPrefetch() {
-        prefetchTask?.cancel()
-        prefetchTask = nil
-        prefetchedIndex = nil
-        prefetchedData = nil
-    }
-
     private func restartCurrentSentence() {
         guard !segments.isEmpty, currentIndex < segments.count else { return }
         speakCurrent()
@@ -370,12 +317,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             return
         }
         generation += 1
-        let token = generation
         activeUtterance = nil
-        cloudTask?.cancel()
-        cloudTask = nil
-        audioPlayer?.stop()
-        audioPlayer = nil
         synthesizer.stopSpeaking(at: .immediate)
         errorMessage = nil
 
@@ -383,11 +325,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         currentSentence = sentence
         onSentenceChanged?(currentIndex)
         updateNowPlaying(isPlaying: true)
-
-        if let cloudVoice = CloudVoiceDescriptor.find(selectedVoiceIdentifier) {
-            speakCloud(voice: cloudVoice, sentence: sentence, index: currentIndex, token: token)
-            return
-        }
 
         let utterance = AVSpeechUtterance(string: sentence)
         utterance.voice = resolveVoice(for: sentence)
@@ -397,71 +334,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         activeUtterance = utterance
         state = .playing
         synthesizer.speak(utterance)
-    }
-
-    private func speakCloud(voice: CloudVoiceDescriptor, sentence: String, index: Int, token: Int) {
-        let creds = cloudCredentials
-        let speed = speedMultiplier
-        state = .preparing
-
-        if prefetchedIndex == index, let cached = prefetchedData {
-            prefetchedIndex = nil
-            prefetchedData = nil
-            playCloudAudio(data: cached, voice: voice, nextIndex: index + 1, token: token)
-            return
-        }
-
-        cloudTask = Task { [weak self] in
-            do {
-                let data = try await CloudTTSClient.synthesize(voice: voice, text: sentence, speed: speed, credentials: creds)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard let self, self.generation == token else { return }
-                    self.playCloudAudio(data: data, voice: voice, nextIndex: index + 1, token: token)
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                await MainActor.run {
-                    guard let self, self.generation == token else { return }
-                    self.state = .failed
-                    self.errorMessage = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    private func playCloudAudio(data: Data, voice: CloudVoiceDescriptor, nextIndex: Int, token: Int) {
-        guard generation == token else { return }
-        do {
-            let player = try AVAudioPlayer(data: data)
-            player.delegate = self
-            player.prepareToPlay()
-            audioPlayer = player
-            state = .playing
-            player.play()
-            prefetchNextSentence(voice: voice, index: nextIndex, token: token)
-        } catch {
-            state = .failed
-            errorMessage = "云端音频解码失败：\(error.localizedDescription)"
-        }
-    }
-
-    private func prefetchNextSentence(voice: CloudVoiceDescriptor, index: Int, token: Int) {
-        clearPrefetch()
-        guard index < segments.count else { return }
-        let nextText = segments[index].text
-        let creds = cloudCredentials
-        let speed = speedMultiplier
-        prefetchTask = Task { [weak self] in
-            guard let data = try? await CloudTTSClient.synthesize(voice: voice, text: nextText, speed: speed, credentials: creds),
-                  !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self, self.generation == token else { return }
-                self.prefetchedIndex = index
-                self.prefetchedData = data
-            }
-        }
     }
 
     private func resolveVoice(for sentence: String) -> AVSpeechSynthesisVoice? {
@@ -487,7 +359,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     private func handleEndOfChapter() {
         activeUtterance = nil
-        audioPlayer = nil
         if sleepOption == .endOfChapter {
             sleepOption = .off
             stop()
@@ -520,19 +391,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         Task { @MainActor in
             guard self.activeUtterance === utterance else { return }
             self.activeUtterance = nil
-            if self.currentIndex + 1 < self.segments.count {
-                self.currentIndex += 1
-                self.speakCurrent()
-            } else {
-                self.handleEndOfChapter()
-            }
-        }
-    }
-
-    nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            guard self.audioPlayer === player else { return }
-            self.audioPlayer = nil
             if self.currentIndex + 1 < self.segments.count {
                 self.currentIndex += 1
                 self.speakCurrent()
