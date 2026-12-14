@@ -166,6 +166,33 @@ public struct BookReaderView: View {
                     readingFooterBar
                 }
             }
+
+            #if os(macOS)
+            if let panel = activePanel {
+                Color.black.opacity(0.18)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            activePanel = nil
+                        }
+                    }
+
+                Group {
+                    switch panel {
+                    case .toc: tocSheet
+                    case .search: searchSheet
+                    case .annotations: annotationsSheet
+                    case .settings: settingsSheet
+                    }
+                }
+                .frame(width: 440, height: 520)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+            #endif
         }
         .preferredColorScheme(settings.theme.isDark ? .dark : .light)
         .onAppear {
@@ -203,16 +230,28 @@ public struct BookReaderView: View {
             case .failure(let err): showToast("导出失败：\(err.localizedDescription)")
             }
         }
+        #if os(iOS)
         .sheet(item: $activePanel) { panel in
-            switch panel {
-            case .toc: tocSheet
-            case .search: searchSheet
-            case .annotations: annotationsSheet
-            case .settings: settingsSheet
+            Group {
+                switch panel {
+                case .toc: tocSheet
+                case .search: searchSheet
+                case .annotations: annotationsSheet
+                case .settings: settingsSheet
+                }
             }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
+        #endif
         .sheet(isPresented: $showNoteEditor) {
             noteEditorSheet
+        }
+    }
+
+    private func togglePanel(_ panel: ReaderPanel) {
+        withAnimation(.easeInOut(duration: 0.16)) {
+            activePanel = (activePanel == panel ? nil : panel)
         }
     }
 
@@ -239,7 +278,7 @@ public struct BookReaderView: View {
             .foregroundStyle(settings.theme.textColor)
 
             Button {
-                activePanel = .toc
+                togglePanel(.toc)
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -265,14 +304,14 @@ public struct BookReaderView: View {
 
             if isCompactLayout {
                 HStack(spacing: 10) {
-                    toolbarIconButton("magnifyingglass", help: "全书搜索") { activePanel = .search }
+                    toolbarIconButton("magnifyingglass", help: "全书搜索") { togglePanel(.search) }
                     toolbarIconButton(
                         isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
                         tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
                         help: "书签"
                     ) { toggleBookmark() }
                     if isSpeechBarVisible {
-                        toolbarIconButton("textformat.size", help: "字体与排版") { activePanel = .settings }
+                        toolbarIconButton("textformat.size", help: "字体与排版") { togglePanel(.settings) }
                     } else {
                         toolbarIconButton(
                             speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
@@ -285,9 +324,9 @@ public struct BookReaderView: View {
                 }
             } else {
                 HStack(spacing: 14) {
-                    toolbarIconButton("list.bullet", help: "目录") { activePanel = .toc }
-                    toolbarIconButton("magnifyingglass", help: "全书搜索") { activePanel = .search }
-                    toolbarIconButton("highlighter", help: "划线与笔记") { activePanel = .annotations }
+                    toolbarIconButton("list.bullet", help: "目录") { togglePanel(.toc) }
+                    toolbarIconButton("magnifyingglass", help: "全书搜索") { togglePanel(.search) }
+                    toolbarIconButton("highlighter", help: "划线与笔记") { togglePanel(.annotations) }
                     toolbarIconButton(
                         isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
                         tint: isCurrentLocationBookmarked ? .echoBlue : settings.theme.textColor,
@@ -308,7 +347,7 @@ public struct BookReaderView: View {
                         settings.pageLayout = (settings.pageLayout == .double) ? .single : .double
                         showToast(settings.pageLayout == .double ? "已切换为双页排版" : "已切换为单页排版")
                     }
-                    toolbarIconButton("textformat.size", help: "排版与主题") { activePanel = .settings }
+                    toolbarIconButton("textformat.size", help: "排版与主题") { togglePanel(.settings) }
                 }
             }
         }
