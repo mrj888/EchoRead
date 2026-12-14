@@ -32,6 +32,14 @@ import EchoReadKit
         }
         #if os(macOS)
         .defaultSize(width: 1120, height: 760)
+        .commands {
+            CommandGroup(replacing: .help) {
+                Button(L10n.t("阅声使用说明", "EchoRead Help")) {
+                    NotificationCenter.default.post(name: .echoReadOpenHelp, object: nil)
+                }
+                .keyboardShortcut("?", modifiers: [.command])
+            }
+        }
         #endif
     }
 }

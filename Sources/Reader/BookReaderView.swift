@@ -2045,13 +2045,30 @@ public struct BookReaderView: View {
             if header.contains("jpeg") || header.contains("jpg") { suggestedName = "echoread-image.jpg" }
             else if header.contains("webp") { suggestedName = "echoread-image.webp" }
             else if header.contains("gif") { suggestedName = "echoread-image.gif" }
-        } else if let fileURL = URL(string: src), fileURL.isFileURL {
-            let resolved = fileURL.resolvingSymlinksInPath().standardizedFileURL
-            if let root = epub?.root.resolvingSymlinksInPath().standardizedFileURL,
-               resolved.path.hasPrefix(root.path) {
-                imageData = try? Data(contentsOf: resolved)
-                if !resolved.lastPathComponent.isEmpty {
-                    suggestedName = resolved.lastPathComponent
+        } else {
+            var candidateURL: URL? = URL(string: src)
+            if candidateURL == nil, let encoded = src.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) {
+                candidateURL = URL(string: encoded)
+            }
+            if let url = candidateURL, !url.isFileURL, let epub, epub.chapters.indices.contains(chapterIndex) {
+                let chapterURL = epub.root.appendingPathComponent(epub.chapters[chapterIndex].resource)
+                candidateURL = URL(string: src, relativeTo: chapterURL)?.absoluteURL
+            }
+            if let fileURL = candidateURL, fileURL.isFileURL {
+                let resolved = fileURL.resolvingSymlinksInPath().standardizedFileURL
+                let resolvedNorm = resolved.path.precomposedStringWithCanonicalMapping
+                var allowed = false
+                if let root = epub?.root.resolvingSymlinksInPath().standardizedFileURL {
+                    let rootNorm = root.path.precomposedStringWithCanonicalMapping
+                    if resolvedNorm.hasPrefix(rootNorm) {
+                        allowed = true
+                    }
+                }
+                if allowed, FileManager.default.fileExists(atPath: resolved.path) {
+                    imageData = try? Data(contentsOf: resolved)
+                    if !resolved.lastPathComponent.isEmpty {
+                        suggestedName = resolved.lastPathComponent
+                    }
                 }
             }
         }
@@ -2062,16 +2079,24 @@ public struct BookReaderView: View {
         }
 
         #if os(macOS)
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggestedName
-        panel.canCreateDirectories = true
-        panel.title = L10n.t("保存图片", "Save Image")
-        if panel.runModal() == .OK, let dest = panel.url {
-            do {
-                try data.write(to: dest, options: .atomic)
-                showToast(L10n.t("已保存图片", "Image saved"))
-            } catch {
-                showToast(L10n.t("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"))
+        DispatchQueue.main.async {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = suggestedName
+            panel.canCreateDirectories = true
+            panel.title = L10n.t("保存图片", "Save Image")
+            let finishSave: (NSApplication.ModalResponse) -> Void = { response in
+                guard response == .OK, let dest = panel.url else { return }
+                do {
+                    try data.write(to: dest, options: .atomic)
+                    showToast(L10n.t("已保存图片", "Image saved"))
+                } catch {
+                    showToast(L10n.t("保存失败：\(error.localizedDescription)", "Save failed: \(error.localizedDescription)"))
+                }
+            }
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                panel.beginSheetModal(for: window, completionHandler: finishSave)
+            } else {
+                panel.begin(completionHandler: finishSave)
             }
         }
         #else

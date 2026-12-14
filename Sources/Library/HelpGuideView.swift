@@ -32,18 +32,18 @@ public struct HelpGuideView: View {
                     )
                     helpRow(
                         icon: "textformat.size",
-                        title: L10n.t("5 种字体与 4 套配色", "5 Fonts & 4 Themes"),
+                        title: L10n.t("5 种字体与 5 套莫兰迪配色", "5 Fonts & 5 Morandi Themes"),
                         detail: L10n.t(
-                            "书架调色盘和「Aa」都能切换配色，选择会自动保存。点「Aa」可切换苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体，自由调节字号、行距、页边距与段首缩进。",
-                            "Choose a theme from the library palette or 'Aa'. Your choice is saved. Open 'Aa' to adjust fonts, font size, line height, margins, and paragraph indent."
+                            "书架调色盘和「Aa」都能切换配色（雾灰、麦芽、橄榄、灰蓝、松烟），选择会自动保存。点「Aa」可切换苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体，自由调节字号、行距、页边距与段首缩进。",
+                            "Choose from 5 Morandi themes (Fog, Malt, Olive, Slate, Ink) via the library palette or 'Aa'. Open 'Aa' to adjust fonts, font size, line height, margins, and paragraph indent."
                         )
                     )
                     helpRow(
                         icon: "photo",
-                        title: L10n.t("插图放大与保存", "Image Lightbox & Save"),
+                        title: L10n.t("插图放大与保存", "Image Zoom & Save"),
                         detail: L10n.t(
-                            "点击书内插图/封面可全屏放大（滚轮缩放）；Mac 右键图片或点击灯箱右下角「保存图片」可直接保存原图，iPhone 可直接存入相册。",
-                            "Tap any image to zoom fullscreen. Right-click (macOS) or tap 'Save' in the lightbox to save images."
+                            "点击书内插图/封面可全屏放大（滚轮缩放）；Mac 右键图片或点击大图预览右下角「保存图片」可直接保存原图，iPhone 可直接存入相册。",
+                            "Tap any image to zoom fullscreen. Right-click (macOS) or tap 'Save' in the fullscreen preview to save images."
                         )
                     )
                 }
@@ -93,7 +93,7 @@ public struct HelpGuideView: View {
                     shortcutRow("⌘ + ← / →", L10n.t("上一章 / 下一章", "Previous / Next Chapter"))
                     shortcutRow("⌘ + F", L10n.t("全书搜索", "Search in Book"))
                     shortcutRow("⌘ + B", L10n.t("添加 / 取消书签", "Toggle Bookmark"))
-                    shortcutRow("ESC", L10n.t("关闭图片灯箱或弹窗", "Close Lightbox or Popup"))
+                    shortcutRow("ESC", L10n.t("关闭全屏大图或弹窗", "Close Fullscreen Image or Popup"))
                 }
                 #endif
 
@@ -157,4 +157,8 @@ public struct HelpGuideView: View {
                 .foregroundStyle(.secondary)
         }
     }
+}
+
+public extension Notification.Name {
+    static let echoReadOpenHelp = Notification.Name("EchoRead.OpenHelp")
 }

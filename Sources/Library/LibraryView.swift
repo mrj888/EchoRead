@@ -118,6 +118,9 @@ public struct LibraryView: View {
         .tint(settings.theme.accent)
         .sheet(isPresented: $showProbe) { ProbeView() }
         .sheet(isPresented: $showHelp) { HelpGuideView() }
+        .onReceive(NotificationCenter.default.publisher(for: .echoReadOpenHelp)) { _ in
+            showHelp = true
+        }
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: Self.supportedImportTypes,

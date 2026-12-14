@@ -150,11 +150,27 @@ private final class EchoReaderWKWebView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        // Remove browser-like reload/navigation items
+        // Remove browser-like reload/navigation/open-in-new-window/download items that don't apply in a local reader
         menu.items.removeAll { item in
             let id = item.identifier?.rawValue ?? ""
-            return id.contains("Reload") || id.contains("Back") || id.contains("Forward")
+            let title = item.title
+            return id.contains("Reload")
+                || id.contains("Back")
+                || id.contains("Forward")
+                || id.contains("NewWindow")
+                || id.contains("Download")
+                || id.contains("OpenImage")
+                || id.contains("OpenLink")
+                || id.contains("OpenMedia")
+                || id.contains("InspectElement")
+                || title.contains("在新窗口中打开")
+                || title.contains("下载图像")
+                || title.contains("Open Image in New Window")
+                || title.contains("Download Image")
         }
+        // Clean up leading/trailing/duplicate separators
+        while let first = menu.items.first, first.isSeparatorItem { menu.removeItem(first) }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
 
         var insertIndex = 0
         if let imgSrc = contextImageProvider?(), !imgSrc.isEmpty {
@@ -166,6 +182,16 @@ private final class EchoReaderWKWebView: WKWebView {
             saveItem.target = self
             saveItem.representedObject = imgSrc
             menu.insertItem(saveItem, at: insertIndex); insertIndex += 1
+
+            let zoomItem = NSMenuItem(
+                title: L10n.t("放大查看图片", "View Image Fullscreen"),
+                action: #selector(handleZoomImage(_:)),
+                keyEquivalent: ""
+            )
+            zoomItem.target = self
+            zoomItem.representedObject = imgSrc
+            menu.insertItem(zoomItem, at: insertIndex); insertIndex += 1
+
             menu.insertItem(NSMenuItem.separator(), at: insertIndex); insertIndex += 1
         }
 
@@ -203,7 +229,16 @@ private final class EchoReaderWKWebView: WKWebView {
 
     @objc private func handleSaveImage(_ sender: NSMenuItem) {
         guard let src = sender.representedObject as? String else { return }
-        onContextAction?(.saveImage(src))
+        DispatchQueue.main.async { [weak self] in
+            self?.onContextAction?(.saveImage(src))
+        }
+    }
+
+    @objc private func handleZoomImage(_ sender: NSMenuItem) {
+        guard let src = sender.representedObject as? String,
+              let data = try? JSONSerialization.data(withJSONObject: [src]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        evaluateJavaScript("window.__echoOpenLightbox && window.__echoOpenLightbox(\(json)[0]);", in: nil, in: .defaultClient) { _ in }
     }
 
     @objc private func handleReadFromHere(_ sender: NSMenuItem) {
@@ -940,6 +975,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
     (document.documentElement || document.body).appendChild(overlay);
   }
+  window.__echoOpenLightbox = openLightbox;
 
   function extractClickedImageSrc(target) {
     if (!target) return null;
