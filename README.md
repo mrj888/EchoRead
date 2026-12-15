@@ -95,6 +95,13 @@
 1. 从 [GitHub Releases](https://github.com/mrj888/EchoRead/releases) 下载 `EchoRead-Mac-Universal.dmg` 并双击打开，将 `EchoRead.app`（显示名称「阅声」）拖入右侧「应用程序」文件夹即可。
 2. **首次打开提示**：由于目前使用 ad-hoc 本地签名（尚未进行 Apple Developer ID 公证），首次双击如遇系统拦截，请按住 **Control 键点击图标 → 打开**，或前往 **系统设置 → 隐私与安全性** 底部点击「仍要打开」。
 
+### iOS / iPadOS 安装与更新（iPhone / iPad，iOS 17+）
+1. 从 [GitHub Releases](https://github.com/mrj888/EchoRead/releases) 下载未签名安装包 `EchoRead-iOS-arm64.ipa`（原生同时支持 iPhone 与 iPad）。
+2. **推荐免费自签工具**：
+   - **电脑安装（最简单）**：使用免费的 [Sideloadly](https://sideloadly.io/)，数据线连接手机/iPad，拖入 `.ipa`，填入个人 Apple ID 即可签名安装；
+   - **手机端安装 / 自动续签**：使用免费的 [AltStore](https://altstore.io/) / [SideStore](https://sidestore.io/) 或 TrollStore 导入 `.ipa` 安装。
+3. **版本更新（保留全部书籍与笔记）**：**切勿先卸载旧版**，直接用同一个 Apple ID / 签名工具安装新版 `.ipa` 覆盖旧版，本地书库、阅读进度、划线与笔记都会完整保留（也可在更新前通过书架右上角「备份」导出 `.zip` 双重保险）。
+
 ### Windows 安装（Windows 10 / 11 x64）
 1. 从 GitHub Actions 的 `EchoRead Windows build` 产物下载 `EchoRead-Windows-x64`：
    - **免安装绿色版**：`EchoRead-Windows-x64-Portable.exe`（双击直接运行，无需安装）
