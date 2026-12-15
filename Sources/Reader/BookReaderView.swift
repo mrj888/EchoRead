@@ -292,6 +292,7 @@ public struct BookReaderView: View {
                 case .toc: tocSheet
                 case .search: searchSheet
                 case .annotations: annotationsSheet
+                case .bookmarks: bookmarksSheet
                 case .settings: settingsSheet
                 }
             }
