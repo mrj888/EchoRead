@@ -724,8 +724,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
       'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
-      'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
-      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: super; line-height: 1 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
+      'mark.echo-hl-wavy { background-color: transparent !important; background-repeat: repeat-x !important; background-position: 0 100% !important; background-size: 12px 6px !important; border-radius: 0 !important; padding: 0 0 4px 0 !important; text-decoration: none !important; }' +
+      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: middle; position: relative; top: -3px; line-height: 0 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
       'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
       'span.echo-note-badge svg { width: 11px !important; height: 11px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; max-width: none !important; }' +
       '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 11px 15px 12px; border-radius: 18px; background-color: ' + (cfg.bubbleBg || cfg.fg) + ' !important; color: ' + (cfg.bubbleFg || cfg.bg) + ' !important; border: none; box-shadow: 0 8px 22px rgba(0,0,0,0.22); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; font-size: 13px !important; line-height: 1.55 !important; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; overflow: visible; }' +
@@ -757,8 +757,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       mark.classList.add('echo-hl-underline');
       mark.style.setProperty('--echo-stroke', strokeColor || '#3B7DD8');
     } else if (style === 'wavy') {
+      var waveColor = strokeColor || '#D45D79';
+      var waveSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="6" viewBox="0 0 12 6"><path d="M0 3.5 Q 3 0.6 6 3.5 T 12 3.5" fill="none" stroke="' + waveColor + '" stroke-width="1.8" stroke-linecap="round"/></svg>';
       mark.classList.add('echo-hl-wavy');
-      mark.style.setProperty('--echo-stroke', strokeColor || '#D45D79');
+      mark.style.setProperty('--echo-stroke', waveColor);
+      mark.style.setProperty('background-image', 'url("data:image/svg+xml,' + encodeURIComponent(waveSvg) + '")', 'important');
     } else if (bgColor) {
       mark.style.backgroundColor = bgColor;
     }
@@ -1015,7 +1018,14 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }, 260);
   };
 
+  var lastResizeW = window.innerWidth;
+  var lastResizeH = window.innerHeight;
   window.addEventListener('resize', function() {
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    if (Math.abs(w - lastResizeW) < 2 && Math.abs(h - lastResizeH) < 2) return;
+    lastResizeW = w;
+    lastResizeH = h;
     if (currentCfg.paginated) {
       var prevRatio = totalPageCount <= 1 ? 0 : currentPageIndex / (totalPageCount - 1);
       window.__echoApplyStyle(currentCfg);

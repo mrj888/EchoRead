@@ -76,6 +76,12 @@ public struct BookReaderView: View {
 
     @State private var highlights: [HighlightRecord] = []
     @State private var bookmarks: [BookmarkRecord] = []
+    @State private var isSelectingHighlights = false
+    @State private var selectedHighlightIDs: Set<UUID> = []
+    @State private var pendingDeleteHighlight: HighlightRecord?
+    @State private var showBatchDeleteConfirm = false
+    @State private var pendingDeleteBookmark: BookmarkRecord?
+    @State private var showEditorDeleteConfirm = false
 
     // Search state
     @State private var searchQuery = ""
@@ -154,6 +160,9 @@ public struct BookReaderView: View {
 
                     ZStack(alignment: .bottom) {
                         readerCanvas
+                            #if os(iOS)
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                            #endif
 
                         VStack(spacing: 10) {
                             if let toast = toastMessage {
@@ -295,6 +304,10 @@ public struct BookReaderView: View {
             noteEditorSheet
                 .preferredColorScheme(settings.theme == .dark ? .dark : .light)
                 .presentationBackground(settings.theme.popupColor)
+                #if os(iOS)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                #endif
         }
     }
 
@@ -1654,59 +1667,147 @@ public struct BookReaderView: View {
     private var annotationsSheet: some View {
         NavigationStack {
             List {
-                Section("划线与想法（\(highlights.count)）") {
+                Section {
                     if highlights.isEmpty {
-                        Text("在正文中选中文字即可划线或写想法。").foregroundStyle(.secondary)
+                        Text(L10n.t("在正文中选中文字即可划线或写想法。", "Select text in the book to highlight or add a note."))
+                            .foregroundStyle(.secondary)
                     } else {
-                        ForEach(highlights) { item in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Circle()
-                                        .fill(HighlightColor.decode(item.color).color.swiftUIColor)
-                                        .frame(width: 10, height: 10)
-                                    Text(item.chapterTitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Button("编辑") {
-                                        editingHighlight = item
-                                        draftNoteText = item.note
-                                        let decoded = HighlightColor.decode(item.color)
-                                        draftHighlightColor = decoded.color
-                                        draftHighlightStyle = decoded.style
-                                        activePanel = nil
-                                        showNoteEditor = true
-                                    }
-                                    .font(.caption)
-                                    Button("删除", role: .destructive) {
-                                        modelContext.delete(item)
-                                        try? modelContext.save()
-                                        refreshAnnotations()
-                                    }
-                                    .font(.caption)
+                        if isSelectingHighlights {
+                            HStack(spacing: 12) {
+                                Button(L10n.t("全选", "Select All")) {
+                                    selectedHighlightIDs = Set(highlights.map(\.id))
                                 }
-                                Text(item.quote)
-                                    .font(.subheadline)
-                                    .onTapGesture {
+                                .buttonStyle(.borderless)
+                                .font(.caption.weight(.medium))
+
+                                Button(L10n.t("反选", "Invert")) {
+                                    let allIDs = Set(highlights.map(\.id))
+                                    selectedHighlightIDs = allIDs.subtracting(selectedHighlightIDs)
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.caption.weight(.medium))
+
+                                Spacer()
+
+                                Button(
+                                    L10n.t("删除(\(selectedHighlightIDs.count))", "Delete(\(selectedHighlightIDs.count))"),
+                                    role: .destructive
+                                ) {
+                                    showBatchDeleteConfirm = true
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.caption.weight(.semibold))
+                                .disabled(selectedHighlightIDs.isEmpty)
+                            }
+                            .padding(.vertical, 2)
+                        }
+
+                        ForEach(highlights) { item in
+                            let isSelected = selectedHighlightIDs.contains(item.id)
+                            HStack(alignment: .top, spacing: 10) {
+                                if isSelectingHighlights {
+                                    Button {
+                                        if isSelected {
+                                            selectedHighlightIDs.remove(item.id)
+                                        } else {
+                                            selectedHighlightIDs.insert(item.id)
+                                        }
+                                    } label: {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor.opacity(0.35))
+                                            .padding(.top, 2)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 10) {
+                                        Circle()
+                                            .fill(HighlightColor.decode(item.color).color.swiftUIColor)
+                                            .frame(width: 10, height: 10)
+                                        Text(item.chapterTitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        if !isSelectingHighlights {
+                                            Button(L10n.t("编辑", "Edit")) {
+                                                editingHighlight = item
+                                                draftNoteText = item.note
+                                                let decoded = HighlightColor.decode(item.color)
+                                                draftHighlightColor = decoded.color
+                                                draftHighlightStyle = decoded.style
+                                                activePanel = nil
+                                                #if os(iOS)
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                                    showNoteEditor = true
+                                                }
+                                                #else
+                                                showNoteEditor = true
+                                                #endif
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .font(.caption)
+
+                                            Button(L10n.t("删除", "Delete"), role: .destructive) {
+                                                pendingDeleteHighlight = item
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .font(.caption)
+                                        }
+                                    }
+                                    Text(item.quote)
+                                        .font(.subheadline)
+                                    if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        Text(L10n.t("想法：\(item.note)", "Note: \(item.note)"))
+                                            .font(.caption)
+                                            .padding(8)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if isSelectingHighlights {
+                                        if isSelected {
+                                            selectedHighlightIDs.remove(item.id)
+                                        } else {
+                                            selectedHighlightIDs.insert(item.id)
+                                        }
+                                    } else {
                                         goToChapter(item.chapterIndex)
                                         activePanel = nil
                                     }
-                                if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    Text("想法：\(item.note)")
-                                        .font(.caption)
-                                        .padding(8)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                                 }
                             }
                             .padding(.vertical, 4)
                         }
                     }
+                } header: {
+                    HStack {
+                        Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
+                        Spacer()
+                        if !highlights.isEmpty {
+                            Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    isSelectingHighlights.toggle()
+                                    if !isSelectingHighlights {
+                                        selectedHighlightIDs.removeAll()
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption.weight(.medium))
+                            .textCase(nil)
+                        }
+                    }
                 }
 
-                Section("书签（\(bookmarks.count)）") {
+                Section(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))")) {
                     if bookmarks.isEmpty {
-                        Text("点击顶部书签图标可收藏当前位置。").foregroundStyle(.secondary)
+                        Text(L10n.t("点击顶部书签图标可收藏当前位置。", "Tap the bookmark icon at the top to save this location."))
+                            .foregroundStyle(.secondary)
                     } else {
                         ForEach(bookmarks) { bm in
                             HStack {
@@ -1717,7 +1818,7 @@ public struct BookReaderView: View {
                                     }
                                 }
                                 Spacer()
-                                Button("跳转") {
+                                Button(L10n.t("跳转", "Go")) {
                                     if book.bookFormat == .pdf {
                                         pdfPageIndex = bm.pdfPage
                                     } else {
@@ -1725,15 +1826,14 @@ public struct BookReaderView: View {
                                     }
                                     activePanel = nil
                                 }
+                                .buttonStyle(.borderless)
                                 .font(.caption)
                                 Button(role: .destructive) {
-                                    modelContext.delete(bm)
-                                    try? modelContext.save()
-                                    refreshAnnotations()
+                                    pendingDeleteBookmark = bm
                                 } label: {
                                     Image(systemName: "trash")
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.borderless)
                                 .foregroundStyle(.red)
                             }
                         }
@@ -1743,25 +1843,96 @@ public struct BookReaderView: View {
             .navigationTitle(L10n.t("笔记与书签", "Notes & Bookmarks"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Menu("导出笔记") {
-                        Button("保存为 .md 文件…") {
+                    Menu(L10n.t("导出笔记", "Export")) {
+                        Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             exportMarkdownDoc = MarkdownExportDocument(text: md)
                             activePanel = nil
                             showMarkdownExporter = true
                         }
-                        Button("复制 Markdown 到剪贴板") {
+                        Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             copyToClipboard(md)
                             activePanel = nil
-                            showToast("已将全书笔记 Markdown 复制到剪贴板")
+                            showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
                         }
                     }
                     .disabled(highlights.isEmpty && bookmarks.isEmpty)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭") { activePanel = nil }
+                    Button(L10n.t("关闭", "Close")) { activePanel = nil }
                 }
+            }
+            .confirmationDialog(
+                L10n.t("确定删除这条笔记吗？", "Delete this note?"),
+                isPresented: Binding(
+                    get: { pendingDeleteHighlight != nil },
+                    set: { if !$0 { pendingDeleteHighlight = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(L10n.t("删除", "Delete"), role: .destructive) {
+                    if let target = pendingDeleteHighlight {
+                        modelContext.delete(target)
+                        try? modelContext.save()
+                        selectedHighlightIDs.remove(target.id)
+                        refreshAnnotations()
+                        showToast(L10n.t("已删除笔记", "Note deleted"))
+                    }
+                    pendingDeleteHighlight = nil
+                }
+                Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                    pendingDeleteHighlight = nil
+                }
+            }
+            .confirmationDialog(
+                L10n.t("确定删除选中的 \(selectedHighlightIDs.count) 条笔记吗？", "Delete \(selectedHighlightIDs.count) selected notes?"),
+                isPresented: $showBatchDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button(
+                    L10n.t("删除 \(selectedHighlightIDs.count) 条笔记", "Delete \(selectedHighlightIDs.count) Notes"),
+                    role: .destructive
+                ) {
+                    let targets = highlights.filter { selectedHighlightIDs.contains($0.id) }
+                    let deletedCount = targets.count
+                    for item in targets {
+                        modelContext.delete(item)
+                    }
+                    try? modelContext.save()
+                    selectedHighlightIDs.removeAll()
+                    isSelectingHighlights = false
+                    refreshAnnotations()
+                    if deletedCount > 0 {
+                        showToast(L10n.t("已删除 \(deletedCount) 条笔记", "Deleted \(deletedCount) notes"))
+                    }
+                }
+                Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            }
+            .confirmationDialog(
+                L10n.t("确定删除这条书签吗？", "Delete this bookmark?"),
+                isPresented: Binding(
+                    get: { pendingDeleteBookmark != nil },
+                    set: { if !$0 { pendingDeleteBookmark = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(L10n.t("删除", "Delete"), role: .destructive) {
+                    if let target = pendingDeleteBookmark {
+                        modelContext.delete(target)
+                        try? modelContext.save()
+                        refreshAnnotations()
+                        showToast(L10n.t("已删除书签", "Bookmark deleted"))
+                    }
+                    pendingDeleteBookmark = nil
+                }
+                Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                    pendingDeleteBookmark = nil
+                }
+            }
+            .onDisappear {
+                isSelectingHighlights = false
+                selectedHighlightIDs.removeAll()
             }
         }
         #if os(macOS)
@@ -2000,26 +2171,23 @@ public struct BookReaderView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     HStack {
-                        Button("取消") { showNoteEditor = false }
-                        if let existing = editingHighlight {
-                            Button("删除划线", role: .destructive) {
-                                modelContext.delete(existing)
-                                try? modelContext.save()
-                                refreshAnnotations()
-                                showNoteEditor = false
-                                showToast("已删除划线")
+                        Button(L10n.t("取消", "Cancel")) { showNoteEditor = false }
+                        if editingHighlight != nil {
+                            Button(L10n.t("删除划线", "Delete"), role: .destructive) {
+                                showEditorDeleteConfirm = true
                             }
                         }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
+                    Button(L10n.t("保存", "Save")) {
                         settings.highlightStyle = draftHighlightStyle
                         if let existing = editingHighlight {
                             existing.note = draftNoteText
                             existing.color = HighlightColor.encode(color: draftHighlightColor, style: draftHighlightStyle)
                             try? modelContext.save()
                             refreshAnnotations()
+                            showToast(L10n.t("已保存笔记修改", "Note saved"))
                         } else {
                             addHighlight(quote: selectedText, note: draftNoteText, color: draftHighlightColor, style: draftHighlightStyle)
                             selectedText = ""
@@ -2028,6 +2196,23 @@ public struct BookReaderView: View {
                         showNoteEditor = false
                     }
                 }
+            }
+            .confirmationDialog(
+                L10n.t("确定删除这条划线与笔记吗？", "Delete this highlight and note?"),
+                isPresented: $showEditorDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button(L10n.t("删除", "Delete"), role: .destructive) {
+                    if let existing = editingHighlight {
+                        modelContext.delete(existing)
+                        try? modelContext.save()
+                        refreshAnnotations()
+                        editingHighlight = nil
+                        showNoteEditor = false
+                        showToast(L10n.t("已删除划线", "Highlight deleted"))
+                    }
+                }
+                Button(L10n.t("取消", "Cancel"), role: .cancel) {}
             }
         }
         #if os(macOS)
