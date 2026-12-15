@@ -1785,23 +1785,7 @@ public struct BookReaderView: View {
                         }
                     }
                 } header: {
-                    HStack {
-                        Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
-                        Spacer()
-                        if !highlights.isEmpty {
-                            Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
-                                withAnimation(.easeInOut(duration: 0.15)) {
-                                    isSelectingHighlights.toggle()
-                                    if !isSelectingHighlights {
-                                        selectedHighlightIDs.removeAll()
-                                    }
-                                }
-                            }
-                            .buttonStyle(.borderless)
-                            .font(.caption.weight(.medium))
-                            .textCase(nil)
-                        }
-                    }
+                    Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
                 }
 
                 Section(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))")) {
@@ -1860,7 +1844,19 @@ public struct BookReaderView: View {
                     .disabled(highlights.isEmpty && bookmarks.isEmpty)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("关闭", "Close")) { activePanel = nil }
+                    HStack(spacing: 12) {
+                        if !highlights.isEmpty {
+                            Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    isSelectingHighlights.toggle()
+                                    if !isSelectingHighlights {
+                                        selectedHighlightIDs.removeAll()
+                                    }
+                                }
+                            }
+                        }
+                        Button(L10n.t("关闭", "Close")) { activePanel = nil }
+                    }
                 }
             }
             .confirmationDialog(
@@ -2387,13 +2383,27 @@ public struct BookReaderView: View {
     private func addHighlight(quote: String, note: String, color: HighlightColor, style: HighlightStyle = .marker) {
         let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let normNew = trimmed.filter { !$0.isWhitespace }
+        let encodedColor = HighlightColor.encode(color: color, style: style)
+        if let existing = highlights.first(where: {
+            $0.chapterIndex == chapterIndex && $0.quote.filter { !$0.isWhitespace } == normNew
+        }) {
+            existing.color = encodedColor
+            if !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                existing.note = note
+            }
+            try? modelContext.save()
+            refreshAnnotations()
+            showToast(note.isEmpty ? "已更新划线样式" : "已保存划线与想法")
+            return
+        }
         let record = HighlightRecord(
             bookID: book.id,
             chapterIndex: chapterIndex,
             chapterTitle: currentChapterTitle,
             quote: trimmed,
             note: note,
-            color: HighlightColor.encode(color: color, style: style)
+            color: encodedColor
         )
         modelContext.insert(record)
         try? modelContext.save()

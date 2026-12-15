@@ -846,7 +846,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var needle = quote.trim();
     if (!needle) return null;
 
-    // Build flattened character map across all text nodes (skipping script/style)
+    // Build flattened character map across all text nodes (skipping script/style and already-highlighted marks)
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
     var entries = [];
     var normChars = [];
@@ -855,8 +855,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     while ((node = walker.nextNode())) {
       var val = node.nodeValue;
       if (!val || val.length === 0) continue;
-      var parentTag = node.parentElement ? node.parentElement.tagName : '';
+      var parentEl = node.parentElement;
+      var parentTag = parentEl ? parentEl.tagName : '';
       if (parentTag === 'SCRIPT' || parentTag === 'STYLE') continue;
+      if (cls === 'echo-hl' && parentEl && parentEl.closest && parentEl.closest('mark.echo-hl, span.echo-note-badge')) continue;
       entries.push(node);
       for (var i = 0; i < val.length; i++) {
         var ch = val[i];
@@ -870,56 +872,81 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var normNeedle = needle.replace(/\s+/g, '');
     if (!normNeedle) return null;
     var haystack = normChars.join('');
-    var matchIdx = haystack.indexOf(normNeedle);
-    if (matchIdx === -1) return null;
 
-    var startEntry = normMap[matchIdx];
-    var endEntry = normMap[matchIdx + normNeedle.length - 1];
-    if (!startEntry || !endEntry) return null;
+    // Collect all match positions so headings and repeated short phrases always highlight
+    var matchPositions = [];
+    var searchFrom = 0;
+    while (searchFrom <= haystack.length - normNeedle.length) {
+      var idx = haystack.indexOf(normNeedle, searchFrom);
+      if (idx === -1) break;
+      matchPositions.push(idx);
+      searchFrom = idx + normNeedle.length;
+      if (cls !== 'echo-hl' || matchPositions.length >= 12) break;
+    }
+    if (matchPositions.length === 0) return null;
 
-    // Collect slices per text node between startEntry and endEntry
-    var slices = [];
-    var started = false;
-    for (var j = 0; j < entries.length; j++) {
-      var n = entries[j];
-      if (n === startEntry.node) started = true;
-      if (!started) continue;
-      var sOff = (n === startEntry.node) ? startEntry.offset : 0;
-      var eOff = (n === endEntry.node) ? (endEntry.offset + 1) : n.nodeValue.length;
-      if (eOff > sOff && n.nodeValue.slice(sOff, eOff).trim().length > 0) {
-        slices.push({ node: n, start: sOff, end: eOff });
-      }
-      if (n === endEntry.node) break;
+    // If too many matches for a very short word, prefer matches inside headings (h1-h6) or first match
+    var selectedPositions = matchPositions;
+    if (cls === 'echo-hl' && matchPositions.length > 6) {
+      var headingMatches = matchPositions.filter(function(pos) {
+        var el = normMap[pos] && normMap[pos].node && normMap[pos].node.parentElement;
+        return el && el.closest && !!el.closest('h1,h2,h3,h4,h5,h6');
+      });
+      selectedPositions = headingMatches.length > 0 ? headingMatches : [matchPositions[0]];
     }
 
-    // Wrap each slice in reverse order to keep offsets valid
     var trimmedNote = (cls === 'echo-hl' && note) ? String(note).trim() : '';
-    var firstMark = null;
-    var lastMark = null;
-    for (var k = slices.length - 1; k >= 0; k--) {
-      var sl = slices[k];
-      try {
-        var range = document.createRange();
-        range.setStart(sl.node, sl.start);
-        range.setEnd(sl.node, sl.end);
-        var mark = document.createElement('mark');
-        mark.className = cls;
-        mark.dataset.quote = needle;
-        if (trimmedNote.length > 0) mark.dataset.note = trimmedNote;
-        applyMarkStyle(mark, bgColor, style, strokeColor);
-        range.surroundContents(mark);
-        if (!lastMark) lastMark = mark;
-        firstMark = mark;
-      } catch (e) {}
-    }
+    var overallFirstMark = null;
 
-    if (cls === 'echo-hl' && lastMark && trimmedNote.length > 0) {
-      var badge = createNoteBadge(needle, trimmedNote, strokeColor);
-      if (lastMark.parentNode) {
-        lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
+    // Process matches in reverse document order so earlier text node offsets stay valid
+    for (var m = selectedPositions.length - 1; m >= 0; m--) {
+      var matchIdx = selectedPositions[m];
+      var startEntry = normMap[matchIdx];
+      var endEntry = normMap[matchIdx + normNeedle.length - 1];
+      if (!startEntry || !endEntry) continue;
+
+      var slices = [];
+      var started = false;
+      for (var j = 0; j < entries.length; j++) {
+        var n = entries[j];
+        if (n === startEntry.node) started = true;
+        if (!started) continue;
+        var sOff = (n === startEntry.node) ? startEntry.offset : 0;
+        var eOff = (n === endEntry.node) ? (endEntry.offset + 1) : n.nodeValue.length;
+        if (eOff > sOff && n.nodeValue.slice(sOff, eOff).trim().length > 0) {
+          slices.push({ node: n, start: sOff, end: eOff });
+        }
+        if (n === endEntry.node) break;
       }
+
+      var firstMark = null;
+      var lastMark = null;
+      for (var k = slices.length - 1; k >= 0; k--) {
+        var sl = slices[k];
+        try {
+          var range = document.createRange();
+          range.setStart(sl.node, sl.start);
+          range.setEnd(sl.node, sl.end);
+          var mark = document.createElement('mark');
+          mark.className = cls;
+          mark.dataset.quote = needle;
+          if (trimmedNote.length > 0) mark.dataset.note = trimmedNote;
+          applyMarkStyle(mark, bgColor, style, strokeColor);
+          range.surroundContents(mark);
+          if (!lastMark) lastMark = mark;
+          firstMark = mark;
+        } catch (e) {}
+      }
+
+      if (cls === 'echo-hl' && lastMark && trimmedNote.length > 0) {
+        var badge = createNoteBadge(needle, trimmedNote, strokeColor);
+        if (lastMark.parentNode) {
+          lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
+        }
+      }
+      if (firstMark) overallFirstMark = firstMark;
     }
-    return firstMark;
+    return overallFirstMark;
   }
 
   window.__echoApplyHighlights = function(items) {
