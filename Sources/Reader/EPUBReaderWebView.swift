@@ -1299,12 +1299,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (target && target.closest && target.closest('a, button, input, textarea')) return;
     if (currentCfg.paginated) {
       var w = pageWidth();
-      if (e.clientX < w * 0.18) {
+      var edgeZone = w >= 760 ? Math.min(w * 0.08, 68) : Math.min(w * 0.14, 56);
+      if (e.clientX < edgeZone) {
         autoFollowSpoken = false;
         goToPage(currentPageIndex - 1, true);
         return;
       }
-      if (e.clientX > w * 0.82) {
+      if (e.clientX > w - edgeZone) {
         autoFollowSpoken = false;
         goToPage(currentPageIndex + 1, true);
         return;

@@ -1666,12 +1666,102 @@ public struct BookReaderView: View {
 
     private var annotationsSheet: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+                #if os(macOS)
+                HStack(spacing: 10) {
+                    Text(L10n.t("笔记与书签", "Notes & Bookmarks"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    Spacer()
+                    Menu(L10n.t("导出笔记", "Export")) {
+                        Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            exportMarkdownDoc = MarkdownExportDocument(text: md)
+                            activePanel = nil
+                            showMarkdownExporter = true
+                        }
+                        Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            copyToClipboard(md)
+                            activePanel = nil
+                            showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .font(.caption)
+                    .disabled(highlights.isEmpty && bookmarks.isEmpty)
+
+                    if !highlights.isEmpty {
+                        Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                isSelectingHighlights.toggle()
+                                if !isSelectingHighlights {
+                                    selectedHighlightIDs.removeAll()
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    Button(L10n.t("关闭", "Close")) { activePanel = nil }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(settings.theme.popupColor)
+
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.1))
+                    .frame(height: 1)
+
+                if isSelectingHighlights && !highlights.isEmpty {
+                    HStack(spacing: 12) {
+                        Button(L10n.t("全选", "Select All")) {
+                            selectedHighlightIDs = Set(highlights.map(\.id))
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption.weight(.medium))
+
+                        Button(L10n.t("反选", "Invert")) {
+                            let allIDs = Set(highlights.map(\.id))
+                            selectedHighlightIDs = allIDs.subtracting(selectedHighlightIDs)
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption.weight(.medium))
+
+                        Spacer()
+
+                        Button(
+                            L10n.t("删除(\(selectedHighlightIDs.count))", "Delete(\(selectedHighlightIDs.count))"),
+                            role: .destructive
+                        ) {
+                            showBatchDeleteConfirm = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.small)
+                        .disabled(selectedHighlightIDs.isEmpty)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(settings.theme.selectedColor.opacity(0.35))
+
+                    Rectangle()
+                        .fill(settings.theme.textColor.opacity(0.08))
+                        .frame(height: 1)
+                }
+                #endif
+
             List {
                 Section {
                     if highlights.isEmpty {
                         Text(L10n.t("在正文中选中文字即可划线或写想法。", "Select text in the book to highlight or add a note."))
                             .foregroundStyle(.secondary)
                     } else {
+                        #if !os(macOS)
                         if isSelectingHighlights {
                             HStack(spacing: 12) {
                                 Button(L10n.t("全选", "Select All")) {
@@ -1701,6 +1791,7 @@ public struct BookReaderView: View {
                             }
                             .padding(.vertical, 2)
                         }
+                        #endif
 
                         ForEach(highlights) { item in
                             let isSelected = selectedHighlightIDs.contains(item.id)
@@ -1929,6 +2020,7 @@ public struct BookReaderView: View {
             .onDisappear {
                 isSelectingHighlights = false
                 selectedHighlightIDs.removeAll()
+            }
             }
         }
         #if os(macOS)
