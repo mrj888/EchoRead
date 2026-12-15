@@ -654,12 +654,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       var pad = isPhoneWidth
         ? Math.min(Math.max(cfg.pad || 20, 14), 24)
         : (effectiveTwoPage
-          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.8), 28), 52)
+          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.8), 28), Math.max(28, Math.min(52, Math.floor((vw - 400) / 4))))
           : Math.min(Math.max(cfg.pad || 48, 28), 110));
-      var gap = effectiveTwoPage ? Math.max(pad * 1.6, 48) : pad * 2;
+      // Keep spread pitch exact: 2 * colW + 2 * gap === vw (so gap MUST equal pad * 2)
+      var gap = pad * 2;
       var colW = effectiveTwoPage
-        ? Math.max(220, (vw - pad * 2 - gap) / 2)
-        : Math.max(220, vw - pad * 2);
+        ? (vw - pad * 2 - gap) / 2
+        : (vw - pad * 2);
       var topPad = isPhoneWidth ? 18 : 30;
       var linePx = Math.max(16, (cfg.size || 19) * (cfg.lh || 1.78));
       var usableH = Math.max(linePx * 3, window.innerHeight - topPad - (isPhoneWidth ? 20 : 28));
