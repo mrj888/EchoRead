@@ -24,7 +24,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .fog:   return "#EAE6E2"
         case .malt:  return "#F2E9D2"
-        case .olive: return "#F0E9D8"
+        case .olive: return "#E6ECE2"
         case .slate: return "#F5F6F7"
         case .dark:  return "#232220"
         }
@@ -35,7 +35,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .fog:   return "#313735"
         case .malt:  return "#5D4433"
-        case .olive: return "#4C3C32"
+        case .olive: return "#2E382C"
         case .slate: return "#2F2F2F"
         case .dark:  return "#D5CFC5"
         }
@@ -46,7 +46,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .fog:   return "#7A8E93"
         case .malt:  return "#AA8963"
-        case .olive: return "#807849"
+        case .olive: return "#6B7E5C"
         case .slate: return "#4A6C8C"
         case .dark:  return "#B39A82"
         }
@@ -57,7 +57,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .fog:   return "#D1C6BF"
         case .malt:  return "#E0D4BD"
-        case .olive: return "#DBCCB4"
+        case .olive: return "#D3DDD0"
         case .slate: return "#E5E5E5"
         case .dark:  return "#1B1A18"
         }
@@ -68,7 +68,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .fog:   return "#BAC0BD"
         case .malt:  return "#E3CB99"
-        case .olive: return "#CDC5A2"
+        case .olive: return "#C3D0BD"
         case .slate: return "#C4D3E0"
         case .dark:  return "#35312C"
         }
@@ -79,7 +79,7 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .fog:   return "#CFD3D0"
         case .malt:  return "#E9D6AD"
-        case .olive: return "#DFD7B9"
+        case .olive: return "#DCE5D7"
         case .slate: return "#DCE5ED"
         case .dark:  return "#2E2B27"
         }
@@ -88,9 +88,10 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
     /// --detail: high-contrast play button & active indicator
     public var detailHex: String {
         switch self {
-        case .malt: return "#934E2C"
-        case .dark: return "#B39A82"
-        default:    return textHex
+        case .malt:  return "#934E2C"
+        case .olive: return "#4D6140"
+        case .dark:  return "#B39A82"
+        default:     return textHex
         }
     }
 

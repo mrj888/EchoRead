@@ -3,7 +3,7 @@
 const THEMES = {
   fog:   { name: '雾灰', bg: '#EAE6E2', fg: '#313735', accent: '#7A8E93', side: '#D1C6BF', selected: '#BAC0BD', popup: '#CFD3D0', dark: false },
   malt:  { name: '麦芽', bg: '#F2E9D2', fg: '#5D4433', accent: '#AA8963', side: '#E0D4BD', selected: '#E3CB99', popup: '#E9D6AD', dark: false },
-  olive: { name: '橄榄', bg: '#F0E9D8', fg: '#4C3C32', accent: '#807849', side: '#DBCCB4', selected: '#CDC5A2', popup: '#DFD7B9', dark: false },
+  olive: { name: '橄榄', bg: '#E6ECE2', fg: '#2E382C', accent: '#6B7E5C', side: '#D3DDD0', selected: '#C3D0BD', popup: '#DCE5D7', dark: false },
   slate: { name: '灰蓝', bg: '#F5F6F7', fg: '#2F2F2F', accent: '#4A6C8C', side: '#E5E5E5', selected: '#C4D3E0', popup: '#DCE5ED', dark: false },
   dark:  { name: '松烟', bg: '#232220', fg: '#D5CFC5', accent: '#B39A82', side: '#1B1A18', selected: '#35312C', popup: '#2E2B27', dark: true }
 };
