@@ -543,6 +543,27 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         onChapterFinished?()
     }
 
+    public func setCustomSleepTimer(minutes: Int) {
+        let clamped = max(1, min(minutes, 480))
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepOption = .off
+        sleepRemainingSeconds = clamped * 60
+        sleepTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let rem = self.sleepRemainingSeconds else { return }
+                if rem <= 1 {
+                    self.sleepTimer?.invalidate()
+                    self.sleepTimer = nil
+                    self.sleepRemainingSeconds = nil
+                    self.stop()
+                } else {
+                    self.sleepRemainingSeconds = rem - 1
+                }
+            }
+        }
+    }
+
     private func configureSleepTimer() {
         sleepTimer?.invalidate()
         sleepTimer = nil

@@ -6,7 +6,7 @@ import AppKit
 
 public enum ReaderContextAction: Sendable {
     case readFromHere(String)
-    case highlight(String, HighlightColor)
+    case highlight(String, HighlightColor, HighlightStyle)
     case annotate(String)
     case tapHighlight(String)
     case toggleChrome
@@ -19,10 +19,16 @@ public enum ReaderContextAction: Sendable {
 public struct HighlightRenderItem: Equatable, Sendable {
     public let quote: String
     public let colorRGBA: String
+    public let style: String
+    public let strokeColor: String
+    public let note: String
 
-    public init(quote: String, colorRGBA: String) {
+    public init(quote: String, colorRGBA: String, style: String = "marker", strokeColor: String = "#C99214", note: String = "") {
         self.quote = quote
         self.colorRGBA = colorRGBA
+        self.style = style
+        self.strokeColor = strokeColor
+        self.note = note
     }
 }
 
@@ -31,6 +37,9 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let textHex: String
     public let accentHex: String
     public let selectedHex: String
+    public let popupHex: String
+    public let bubbleBgHex: String
+    public let bubbleFgHex: String
     public let fontFamilyCSS: String
     public let fontSize: Double
     public let lineHeight: Double
@@ -46,6 +55,14 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.textHex = settings.theme.textHex
         self.accentHex = settings.theme.accentHex
         self.selectedHex = settings.theme.selectedHex
+        self.popupHex = settings.theme.popupHex
+        if settings.theme == .dark {
+            self.bubbleBgHex = settings.theme.sideHex
+            self.bubbleFgHex = settings.theme.textHex
+        } else {
+            self.bubbleBgHex = settings.theme.textHex
+            self.bubbleFgHex = settings.theme.backgroundHex
+        }
         self.fontFamilyCSS = settings.fontFamily.cssFamily
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
@@ -103,6 +120,9 @@ public final class EPUBWebBridge: ObservableObject {
             "fg": style.textHex,
             "accent": style.accentHex,
             "selected": style.selectedHex,
+            "popup": style.popupHex,
+            "bubbleBg": style.bubbleBgHex,
+            "bubbleFg": style.bubbleFgHex,
             "font": style.fontFamilyCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
@@ -119,7 +139,13 @@ public final class EPUBWebBridge: ObservableObject {
 
     fileprivate func applyHighlights(_ items: [HighlightRenderItem]) {
         currentHighlights = items
-        let payload = items.map { ["quote": $0.quote, "color": $0.colorRGBA] }
+        let payload = items.map { [
+            "quote": $0.quote,
+            "color": $0.colorRGBA,
+            "style": $0.style,
+            "stroke": $0.strokeColor,
+            "note": $0.note
+        ] }
         if let json = jsonString(payload) {
             eval("window.__echoApplyHighlights && window.__echoApplyHighlights(\(json));")
         }
@@ -150,11 +176,27 @@ private final class EchoReaderWKWebView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        // Remove browser-like reload/navigation items
+        // Remove browser-like reload/navigation/open-in-new-window/download items that don't apply in a local reader
         menu.items.removeAll { item in
             let id = item.identifier?.rawValue ?? ""
-            return id.contains("Reload") || id.contains("Back") || id.contains("Forward")
+            let title = item.title
+            return id.contains("Reload")
+                || id.contains("Back")
+                || id.contains("Forward")
+                || id.contains("NewWindow")
+                || id.contains("Download")
+                || id.contains("OpenImage")
+                || id.contains("OpenLink")
+                || id.contains("OpenMedia")
+                || id.contains("InspectElement")
+                || title.contains("在新窗口中打开")
+                || title.contains("下载图像")
+                || title.contains("Open Image in New Window")
+                || title.contains("Download Image")
         }
+        // Clean up leading/trailing/duplicate separators
+        while let first = menu.items.first, first.isSeparatorItem { menu.removeItem(first) }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
 
         var insertIndex = 0
         if let imgSrc = contextImageProvider?(), !imgSrc.isEmpty {
@@ -166,6 +208,16 @@ private final class EchoReaderWKWebView: WKWebView {
             saveItem.target = self
             saveItem.representedObject = imgSrc
             menu.insertItem(saveItem, at: insertIndex); insertIndex += 1
+
+            let zoomItem = NSMenuItem(
+                title: L10n.t("放大查看图片", "View Image Fullscreen"),
+                action: #selector(handleZoomImage(_:)),
+                keyEquivalent: ""
+            )
+            zoomItem.target = self
+            zoomItem.representedObject = imgSrc
+            menu.insertItem(zoomItem, at: insertIndex); insertIndex += 1
+
             menu.insertItem(NSMenuItem.separator(), at: insertIndex); insertIndex += 1
         }
 
@@ -177,18 +229,33 @@ private final class EchoReaderWKWebView: WKWebView {
         readItem.representedObject = selected
         menu.insertItem(readItem, at: insertIndex); insertIndex += 1
 
-        let quickHighlight = NSMenuItem(title: L10n.t("划线（明黄）", "Highlight (Yellow)"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
-        quickHighlight.target = self
-        quickHighlight.representedObject = (selected, HighlightColor.yellow)
-        menu.insertItem(quickHighlight, at: insertIndex); insertIndex += 1
+        let lineHighlight = NSMenuItem(title: L10n.t("直线划线", "Underline"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        lineHighlight.target = self
+        lineHighlight.representedObject = (selected, HighlightColor.blue, HighlightStyle.underline)
+        menu.insertItem(lineHighlight, at: insertIndex); insertIndex += 1
 
-        let colorParent = NSMenuItem(title: L10n.t("更多划线颜色", "More Highlight Colors"), action: nil, keyEquivalent: "")
-        let colorSubmenu = NSMenu(title: L10n.t("更多划线颜色", "More Highlight Colors"))
-        for color in HighlightColor.allCases {
-            let item = NSMenuItem(title: L10n.t("\(color.displayName)划线", "Highlight \(color.displayName)"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = (selected, color)
-            colorSubmenu.addItem(item)
+        let wavyHighlight = NSMenuItem(title: L10n.t("波浪线划线", "Wavy Underline"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        wavyHighlight.target = self
+        wavyHighlight.representedObject = (selected, HighlightColor.pink, HighlightStyle.wavy)
+        menu.insertItem(wavyHighlight, at: insertIndex); insertIndex += 1
+
+        let markerHighlight = NSMenuItem(title: L10n.t("荧光涂色", "Marker Highlight"), action: #selector(handleHighlight(_:)), keyEquivalent: "")
+        markerHighlight.target = self
+        markerHighlight.representedObject = (selected, HighlightColor.yellow, HighlightStyle.marker)
+        menu.insertItem(markerHighlight, at: insertIndex); insertIndex += 1
+
+        let colorParent = NSMenuItem(title: L10n.t("更多划线颜色与样式", "More Colors & Styles"), action: nil, keyEquivalent: "")
+        let colorSubmenu = NSMenu(title: L10n.t("更多划线颜色与样式", "More Colors & Styles"))
+        for style in HighlightStyle.allCases {
+            for color in HighlightColor.allCases {
+                let item = NSMenuItem(title: "\(color.displayName) · \(style.displayName)", action: #selector(handleHighlight(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = (selected, color, style)
+                colorSubmenu.addItem(item)
+            }
+            if style != HighlightStyle.allCases.last {
+                colorSubmenu.addItem(NSMenuItem.separator())
+            }
         }
         colorParent.submenu = colorSubmenu
         menu.insertItem(colorParent, at: insertIndex); insertIndex += 1
@@ -203,7 +270,16 @@ private final class EchoReaderWKWebView: WKWebView {
 
     @objc private func handleSaveImage(_ sender: NSMenuItem) {
         guard let src = sender.representedObject as? String else { return }
-        onContextAction?(.saveImage(src))
+        DispatchQueue.main.async { [weak self] in
+            self?.onContextAction?(.saveImage(src))
+        }
+    }
+
+    @objc private func handleZoomImage(_ sender: NSMenuItem) {
+        guard let src = sender.representedObject as? String,
+              let data = try? JSONSerialization.data(withJSONObject: [src]),
+              let json = String(data: data, encoding: .utf8) else { return }
+        evaluateJavaScript("window.__echoOpenLightbox && window.__echoOpenLightbox(\(json)[0]);", in: nil, in: .defaultClient) { _ in }
     }
 
     @objc private func handleReadFromHere(_ sender: NSMenuItem) {
@@ -212,8 +288,8 @@ private final class EchoReaderWKWebView: WKWebView {
     }
 
     @objc private func handleHighlight(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? (String, HighlightColor) else { return }
-        onContextAction?(.highlight(pair.0, pair.1))
+        guard let triple = sender.representedObject as? (String, HighlightColor, HighlightStyle) else { return }
+        onContextAction?(.highlight(triple.0, triple.1, triple.2))
     }
 
     @objc private func handleAnnotate(_ sender: NSMenuItem) {
@@ -248,6 +324,9 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.onSelectionChanged = onSelectionChanged
+        context.coordinator.onScrollRatioChanged = onScrollRatioChanged
+        context.coordinator.onContextAction = onContextAction
         context.coordinator.update(
             view: view,
             url: url,
@@ -286,6 +365,9 @@ public struct EPUBReaderWebView: UIViewRepresentable {
     }
 
     public func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.onSelectionChanged = onSelectionChanged
+        context.coordinator.onScrollRatioChanged = onScrollRatioChanged
+        context.coordinator.onContextAction = onContextAction
         context.coordinator.update(
             view: view,
             url: url,
@@ -302,9 +384,9 @@ public struct EPUBReaderWebView: UIViewRepresentable {
 @MainActor
 public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private let bridge: EPUBWebBridge
-    private let onSelectionChanged: (String) -> Void
-    private let onScrollRatioChanged: (Double) -> Void
-    private let onContextAction: (ReaderContextAction) -> Void
+    var onSelectionChanged: (String) -> Void
+    var onScrollRatioChanged: (Double) -> Void
+    var onContextAction: (ReaderContextAction) -> Void
     private var latestSelection: String = ""
     private var latestContextImage: String? = nil
     private var loadedURL: URL?
@@ -572,19 +654,25 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       var pad = isPhoneWidth
         ? Math.min(Math.max(cfg.pad || 20, 14), 24)
         : (effectiveTwoPage
-          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.75), 24), 48)
+          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.8), 28), Math.max(28, Math.min(52, Math.floor((vw - 400) / 4))))
           : Math.min(Math.max(cfg.pad || 48, 28), 110));
+      // Keep spread pitch exact: 2 * colW + 2 * gap === vw (so gap MUST equal pad * 2)
       var gap = pad * 2;
       var colW = effectiveTwoPage
-        ? Math.max(220, (vw - pad * 4) / 2)
-        : Math.max(220, vw - pad * 2);
-      var rule = effectiveTwoPage ? 'column-rule: 1px solid rgba(128,128,128,0.18) !important;' : 'column-rule: none !important;';
+        ? (vw - pad * 2 - gap) / 2
+        : (vw - pad * 2);
+      var topPad = isPhoneWidth ? 18 : 30;
+      var linePx = Math.max(16, (cfg.size || 19) * (cfg.lh || 1.78));
+      var usableH = Math.max(linePx * 3, window.innerHeight - topPad - (isPhoneWidth ? 20 : 28));
+      var snappedH = Math.floor(usableH / linePx) * linePx + 1;
+      var botPad = Math.max(12, window.innerHeight - topPad - snappedH);
+      var rule = effectiveTwoPage ? 'column-rule: 1px solid rgba(128,128,128,0.16) !important;' : 'column-rule: none !important;';
       layoutCSS =
         'html { height: 100vh !important; overflow-y: hidden !important; overflow-x: hidden !important; }' +
         'body {' +
         '  height: 100vh !important;' +
         '  margin: 0 !important;' +
-        '  padding: ' + (isPhoneWidth ? '18px ' : '26px ') + pad + 'px ' + (isPhoneWidth ? '22px ' : '34px ') + pad + 'px !important;' +
+        '  padding: ' + topPad + 'px ' + pad + 'px ' + botPad + 'px ' + pad + 'px !important;' +
         '  max-width: none !important;' +
         '  column-width: ' + colW + 'px !important;' +
         '  column-gap: ' + gap + 'px !important;' +
@@ -600,8 +688,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         'body {' +
         '  height: auto !important;' +
         '  margin: 0 auto !important;' +
-        '  padding: ' + (isPhoneWidth ? '18px ' : '28px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
-        '  max-width: 780px !important;' +
+        '  padding: ' + (isPhoneWidth ? '18px ' : '32px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
+        '  max-width: 720px !important;' +
         '  column-count: 1 !important;' +
         '  column-width: auto !important;' +
         '  column-rule: none !important;' +
@@ -617,23 +705,33 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  font-size: ' + cfg.size + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
       '  letter-spacing: 0.025em;' +
+      '  line-break: strict;' +
       '  -webkit-font-smoothing: antialiased;' +
-      '  word-break: break-word;' +
+      '  word-break: normal;' +
       '}' +
       layoutCSS +
-      'p, div, span, li, blockquote, td, th {' +
+      'p, div:not(#echo-note-tooltip):not(#echo-lightbox):not(#echo-boundary-hint), span:not(.echo-note-badge), li, blockquote, td, th {' +
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
       '  font-family: inherit !important;' +
       '  font-size: inherit !important;' +
       '  line-height: inherit !important;' +
       '}' +
-      'p { margin: ' + (cfg.pSpacing || 0.75) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; }' +
+      'p { margin: ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
+      'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
+      'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
+      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: super; line-height: 1 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
+      'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
+      'span.echo-note-badge svg { width: 11px !important; height: 11px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; max-width: none !important; }' +
+      '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 11px 15px 12px; border-radius: 18px; background-color: ' + (cfg.bubbleBg || cfg.fg) + ' !important; color: ' + (cfg.bubbleFg || cfg.bg) + ' !important; border: none; box-shadow: 0 8px 22px rgba(0,0,0,0.22); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; font-size: 13px !important; line-height: 1.55 !important; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; overflow: visible; }' +
+      '#echo-note-tooltip::after { content: ""; position: absolute; left: var(--echo-tip-tail, 22px); width: 12px; height: 12px; background-color: ' + (cfg.bubbleBg || cfg.fg) + ' !important; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }' +
+      '#echo-note-tooltip.echo-tip-above::after { bottom: -5px; }' +
+      '#echo-note-tooltip.echo-tip-below::after { top: -5px; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
@@ -641,6 +739,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   };
 
   function unwrapMarks(cls) {
+    if (cls === 'echo-hl') {
+      document.querySelectorAll('span.echo-note-badge').forEach(function(b) { b.remove(); });
+    }
     var nodes = document.querySelectorAll('mark.' + cls);
     nodes.forEach(function(m) {
       var parent = m.parentNode;
@@ -651,40 +752,178 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
   }
 
-  function highlightQuote(quote, cls, bgColor) {
+  function applyMarkStyle(mark, bgColor, style, strokeColor) {
+    if (style === 'underline') {
+      mark.classList.add('echo-hl-underline');
+      mark.style.setProperty('--echo-stroke', strokeColor || '#3B7DD8');
+    } else if (style === 'wavy') {
+      mark.classList.add('echo-hl-wavy');
+      mark.style.setProperty('--echo-stroke', strokeColor || '#D45D79');
+    } else if (bgColor) {
+      mark.style.backgroundColor = bgColor;
+    }
+  }
+
+  function createNoteBadge(quote, note, strokeColor) {
+    var badge = document.createElement('span');
+    badge.className = 'echo-note-badge';
+    badge.dataset.quote = quote;
+    badge.dataset.note = note;
+    badge.setAttribute('aria-label', note);
+    if (strokeColor) badge.style.setProperty('--echo-badge', strokeColor);
+    var svgNS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.6');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    var path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M2.5 3.5h11a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H6.8L3.4 14v-2.3h-.9a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z');
+    svg.appendChild(path);
+    badge.appendChild(svg);
+    return badge;
+  }
+
+  function showNoteTooltip(targetEl, noteText) {
+    if (!noteText) return;
+    var tip = document.getElementById('echo-note-tooltip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'echo-note-tooltip';
+      (document.documentElement || document.body).appendChild(tip);
+    }
+    tip.textContent = noteText;
+    tip.style.opacity = '0';
+    tip.style.display = 'block';
+    var rect = targetEl.getBoundingClientRect();
+    var tipRect = tip.getBoundingClientRect();
+    var left = Math.min(Math.max(12, rect.left + rect.width / 2 - tipRect.width / 2), window.innerWidth - tipRect.width - 12);
+    var top = rect.top - tipRect.height - 12;
+    var place = 'above';
+    if (top < 12) {
+      top = rect.bottom + 12;
+      place = 'below';
+    }
+    tip.classList.remove('echo-tip-above', 'echo-tip-below');
+    tip.classList.add(place === 'above' ? 'echo-tip-above' : 'echo-tip-below');
+    var tail = rect.left + rect.width / 2 - left;
+    tail = Math.max(16, Math.min(tipRect.width - 16, tail));
+    tip.style.setProperty('--echo-tip-tail', tail + 'px');
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    tip.style.opacity = '1';
+  }
+
+  function hideNoteTooltip() {
+    var tip = document.getElementById('echo-note-tooltip');
+    if (tip) {
+      tip.style.opacity = '0';
+      tip.style.display = 'none';
+    }
+  }
+
+  document.addEventListener('mouseover', function(e) {
+    var t = e.target && e.target.closest ? e.target.closest('span.echo-note-badge, mark.echo-hl[data-note]') : null;
+    if (t && t.dataset && t.dataset.note) {
+      showNoteTooltip(t, t.dataset.note);
+    }
+  });
+  document.addEventListener('mouseout', function(e) {
+    var t = e.target && e.target.closest ? e.target.closest('span.echo-note-badge, mark.echo-hl[data-note]') : null;
+    if (t) {
+      var rel = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('span.echo-note-badge, mark.echo-hl[data-note]') : null;
+      if (!rel || rel.dataset.quote !== t.dataset.quote) hideNoteTooltip();
+    }
+  });
+
+  function highlightQuote(quote, cls, bgColor, style, strokeColor, note) {
     if (!quote || quote.length < 2 || !document.body) return null;
     var needle = quote.trim();
     if (!needle) return null;
+
+    // Build flattened character map across all text nodes (skipping script/style)
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    var entries = [];
+    var normChars = [];
+    var normMap = []; // index -> { node, offset }
     var node;
     while ((node = walker.nextNode())) {
-      if (!node.nodeValue || node.nodeValue.trim().length === 0) continue;
-      if (node.parentElement && (node.parentElement.tagName === 'SCRIPT' || node.parentElement.tagName === 'STYLE')) continue;
-      var idx = node.nodeValue.indexOf(needle);
-      if (idx !== -1) {
-        var range = document.createRange();
-        range.setStart(node, idx);
-        range.setEnd(node, idx + needle.length);
-        var mark = document.createElement('mark');
-        mark.className = cls;
-        mark.dataset.quote = needle;
-        if (bgColor) mark.style.backgroundColor = bgColor;
-        try {
-          range.surroundContents(mark);
-          return mark;
-        } catch (e) {
-          return null;
+      var val = node.nodeValue;
+      if (!val || val.length === 0) continue;
+      var parentTag = node.parentElement ? node.parentElement.tagName : '';
+      if (parentTag === 'SCRIPT' || parentTag === 'STYLE') continue;
+      entries.push(node);
+      for (var i = 0; i < val.length; i++) {
+        var ch = val[i];
+        if (!/\s/.test(ch)) {
+          normChars.push(ch);
+          normMap.push({ node: node, offset: i });
         }
       }
     }
-    return null;
+
+    var normNeedle = needle.replace(/\s+/g, '');
+    if (!normNeedle) return null;
+    var haystack = normChars.join('');
+    var matchIdx = haystack.indexOf(normNeedle);
+    if (matchIdx === -1) return null;
+
+    var startEntry = normMap[matchIdx];
+    var endEntry = normMap[matchIdx + normNeedle.length - 1];
+    if (!startEntry || !endEntry) return null;
+
+    // Collect slices per text node between startEntry and endEntry
+    var slices = [];
+    var started = false;
+    for (var j = 0; j < entries.length; j++) {
+      var n = entries[j];
+      if (n === startEntry.node) started = true;
+      if (!started) continue;
+      var sOff = (n === startEntry.node) ? startEntry.offset : 0;
+      var eOff = (n === endEntry.node) ? (endEntry.offset + 1) : n.nodeValue.length;
+      if (eOff > sOff && n.nodeValue.slice(sOff, eOff).trim().length > 0) {
+        slices.push({ node: n, start: sOff, end: eOff });
+      }
+      if (n === endEntry.node) break;
+    }
+
+    // Wrap each slice in reverse order to keep offsets valid
+    var trimmedNote = (cls === 'echo-hl' && note) ? String(note).trim() : '';
+    var firstMark = null;
+    var lastMark = null;
+    for (var k = slices.length - 1; k >= 0; k--) {
+      var sl = slices[k];
+      try {
+        var range = document.createRange();
+        range.setStart(sl.node, sl.start);
+        range.setEnd(sl.node, sl.end);
+        var mark = document.createElement('mark');
+        mark.className = cls;
+        mark.dataset.quote = needle;
+        if (trimmedNote.length > 0) mark.dataset.note = trimmedNote;
+        applyMarkStyle(mark, bgColor, style, strokeColor);
+        range.surroundContents(mark);
+        if (!lastMark) lastMark = mark;
+        firstMark = mark;
+      } catch (e) {}
+    }
+
+    if (cls === 'echo-hl' && lastMark && trimmedNote.length > 0) {
+      var badge = createNoteBadge(needle, trimmedNote, strokeColor);
+      if (lastMark.parentNode) {
+        lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
+      }
+    }
+    return firstMark;
   }
 
   window.__echoApplyHighlights = function(items) {
     unwrapMarks('echo-hl');
     if (!Array.isArray(items)) return;
     items.forEach(function(item) {
-      highlightQuote(item.quote, 'echo-hl', item.color);
+      highlightQuote(item.quote, 'echo-hl', item.color, item.style || 'marker', item.stroke || '', item.note || '');
     });
   };
 
@@ -934,6 +1173,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
     (document.documentElement || document.body).appendChild(overlay);
   }
+  window.__echoOpenLightbox = openLightbox;
 
   function extractClickedImageSrc(target) {
     if (!target) return null;
@@ -981,9 +1221,24 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   });
 
+  var hadSelectionBeforePointer = false;
+  document.addEventListener('mousedown', function() {
+    var sel = (window.getSelection() || '').toString().trim();
+    hadSelectionBeforePointer = sel.length > 0;
+  }, true);
+  document.addEventListener('touchstart', function() {
+    var sel = (window.getSelection() || '').toString().trim();
+    hadSelectionBeforePointer = sel.length > 0;
+  }, { capture: true, passive: true });
+
   document.addEventListener('click', function(e) {
     if (touchSwipeHandled) { touchSwipeHandled = false; return; }
     if (document.getElementById('echo-lightbox')) return;
+    if (hadSelectionBeforePointer) {
+      hadSelectionBeforePointer = false;
+      postSelectionNow();
+      return;
+    }
     var sel = (window.getSelection() || '').toString().trim();
     if (sel.length > 0) return;
     var target = e.target;
@@ -994,9 +1249,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       openLightbox(clickedImgSrc);
       return;
     }
-    var hl = target && target.closest ? target.closest('mark.echo-hl') : null;
+    var hl = target && target.closest ? target.closest('mark.echo-hl, span.echo-note-badge') : null;
     if (hl && hl.dataset && hl.dataset.quote) {
       e.preventDefault();
+      e.stopPropagation();
+      hideNoteTooltip();
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoHighlightTap) {
         window.webkit.messageHandlers.echoHighlightTap.postMessage(hl.dataset.quote);
       }

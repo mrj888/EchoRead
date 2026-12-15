@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "5.9"
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.3.0"
+    MARKETING_VERSION: "2.0.0"
     CURRENT_PROJECT_VERSION: 1
 targets:
   EchoRead:
@@ -31,7 +31,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_APP_SANDBOX: YES
-        ENABLE_USER_SELECTED_FILES: readonly
+        ENABLE_USER_SELECTED_FILES: readwrite
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
   EchoReadUITests:
     type: bundle.ui-testing
