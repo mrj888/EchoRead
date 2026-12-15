@@ -115,7 +115,7 @@ public struct LibraryView: View {
             }
         }
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
-        .tint(settings.theme.accent)
+        .tint(settings.theme.detailColor)
         .sheet(isPresented: $showProbe) { ProbeView() }
         .sheet(isPresented: $showHelp) { HelpGuideView() }
         .onReceive(NotificationCenter.default.publisher(for: .echoReadOpenHelp)) { _ in

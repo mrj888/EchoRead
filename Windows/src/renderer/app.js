@@ -17,10 +17,10 @@ const FONTS = {
 };
 
 const HL_COLORS = {
-  yellow: { name: '明黄', rgba: 'rgba(245, 200, 66, 0.38)' },
-  blue:   { name: '阅读蓝', rgba: 'rgba(57, 132, 237, 0.28)' },
-  green:  { name: '青绿', rgba: 'rgba(82, 189, 122, 0.32)' },
-  pink:   { name: '浅粉', rgba: 'rgba(238, 122, 148, 0.32)' }
+  yellow: { name: '暖麦黄', rgba: 'rgba(216, 181, 101, 0.36)' },
+  blue:   { name: '雾灰蓝', rgba: 'rgba(107, 142, 173, 0.28)' },
+  green:  { name: '鼠尾草绿', rgba: 'rgba(110, 156, 123, 0.30)' },
+  pink:   { name: '玫瑰粉', rgba: 'rgba(200, 130, 142, 0.30)' }
 };
 
 let db = null;

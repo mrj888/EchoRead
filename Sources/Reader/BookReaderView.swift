@@ -82,6 +82,7 @@ public struct BookReaderView: View {
     @State private var showBatchDeleteConfirm = false
     @State private var pendingDeleteBookmark: BookmarkRecord?
     @State private var showEditorDeleteConfirm = false
+    @State private var reopenAnnotationsAfterEdit = false
 
     // Search state
     @State private var searchQuery = ""
@@ -303,11 +304,22 @@ public struct BookReaderView: View {
         .sheet(isPresented: $showNoteEditor) {
             noteEditorSheet
                 .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+                .tint(settings.theme.detailColor)
                 .presentationBackground(settings.theme.popupColor)
                 #if os(iOS)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 #endif
+        }
+        .onChange(of: showNoteEditor) { _, isPresented in
+            #if os(iOS)
+            if !isPresented && reopenAnnotationsAfterEdit {
+                reopenAnnotationsAfterEdit = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    activePanel = .annotations
+                }
+            }
+            #endif
         }
     }
 
@@ -1658,13 +1670,14 @@ public struct BookReaderView: View {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             exportMarkdownDoc = MarkdownExportDocument(text: md)
+                            #if os(iOS)
                             activePanel = nil
+                            #endif
                             showMarkdownExporter = true
                         }
                         Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             copyToClipboard(md)
-                            activePanel = nil
                             showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
                         }
                     }
@@ -1738,6 +1751,13 @@ public struct BookReaderView: View {
 
             List {
                 Section {
+                    #if os(macOS)
+                    Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    #endif
                     if highlights.isEmpty {
                         Text(L10n.t("在正文中选中文字即可划线或写想法。", "Select text in the book to highlight or add a note."))
                             .foregroundStyle(.secondary)
@@ -1810,8 +1830,9 @@ public struct BookReaderView: View {
                                                 let decoded = HighlightColor.decode(item.color)
                                                 draftHighlightColor = decoded.color
                                                 draftHighlightStyle = decoded.style
-                                                activePanel = nil
                                                 #if os(iOS)
+                                                reopenAnnotationsAfterEdit = true
+                                                activePanel = nil
                                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                                                     showNoteEditor = true
                                                 }
@@ -1854,16 +1875,27 @@ public struct BookReaderView: View {
                                 }
                             }
                             .padding(.vertical, 4)
+                            .listRowBackground(Color.clear)
                         }
                     }
                 } header: {
+                    #if !os(macOS)
                     Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
+                    #endif
                 }
 
-                Section(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))")) {
+                Section {
+                    #if os(macOS)
+                    Text(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    #endif
                     if bookmarks.isEmpty {
                         Text(L10n.t("点击顶部书签图标可收藏当前位置。", "Tap the bookmark icon at the top to save this location."))
                             .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
                     } else {
                         ForEach(bookmarks) { bm in
                             HStack {
@@ -1892,10 +1924,16 @@ public struct BookReaderView: View {
                                 .buttonStyle(.borderless)
                                 .foregroundStyle(.red)
                             }
+                            .listRowBackground(Color.clear)
                         }
                     }
+                } header: {
+                    #if !os(macOS)
+                    Text(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"))
+                    #endif
                 }
             }
+            .scrollIndicators(.hidden)
             .navigationTitle(L10n.t("笔记与书签", "Notes & Bookmarks"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1903,13 +1941,14 @@ public struct BookReaderView: View {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             exportMarkdownDoc = MarkdownExportDocument(text: md)
+                            #if os(iOS)
                             activePanel = nil
+                            #endif
                             showMarkdownExporter = true
                         }
                         Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             copyToClipboard(md)
-                            activePanel = nil
                             showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
                         }
                     }
@@ -2185,118 +2224,178 @@ public struct BookReaderView: View {
         #endif
     }
 
+    private var noteEditorBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.t("划线原文", "Highlighted Excerpt"))
+                .font(.caption)
+                .foregroundStyle(settings.theme.textColor.opacity(0.65))
+            Text(editingHighlight?.quote ?? selectedText)
+                .font(.subheadline)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(draftHighlightColor.swiftUIColor.opacity(0.24), in: RoundedRectangle(cornerRadius: 8))
+
+            HStack(spacing: 12) {
+                Text(L10n.t("划线样式", "Style")).font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
+                Picker("", selection: $draftHighlightStyle) {
+                    ForEach(HighlightStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 200)
+            }
+
+            HStack(spacing: 12) {
+                Text(L10n.t("划线颜色", "Color")).font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
+                ForEach(HighlightColor.allCases) { color in
+                    Button {
+                        draftHighlightColor = color
+                    } label: {
+                        Circle()
+                            .fill(color.swiftUIColor)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle().stroke(draftHighlightColor == color ? settings.theme.textColor : .clear, lineWidth: 2)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Text(L10n.t("批注与评论", "Note & Comment")).font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
+            TextEditor(text: $draftNoteText)
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.hidden)
+                .foregroundStyle(settings.theme.textColor)
+                .frame(minHeight: 120)
+                .padding(8)
+                .background(settings.theme.backgroundColor.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(settings.theme.textColor.opacity(0.16)))
+
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .foregroundStyle(settings.theme.textColor)
+        .background(settings.theme.popupColor)
+    }
+
+    private func saveDraftNoteAndDismiss() {
+        settings.highlightStyle = draftHighlightStyle
+        if let existing = editingHighlight {
+            existing.note = draftNoteText
+            existing.color = HighlightColor.encode(color: draftHighlightColor, style: draftHighlightStyle)
+            try? modelContext.save()
+            refreshAnnotations()
+            showToast(L10n.t("已保存笔记修改", "Note saved"))
+        } else {
+            addHighlight(quote: selectedText, note: draftNoteText, color: draftHighlightColor, style: draftHighlightStyle)
+            selectedText = ""
+            webBridge.clearSelection()
+        }
+        showNoteEditor = false
+    }
+
     private var noteEditorSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.t("划线原文", "Highlighted Excerpt"))
-                    .font(.caption)
-                    .foregroundStyle(settings.theme.textColor.opacity(0.65))
-                Text(editingHighlight?.quote ?? selectedText)
-                    .font(.subheadline)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(draftHighlightColor.swiftUIColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+        Group {
+            #if os(macOS)
+            VStack(spacing: 0) {
+                HStack {
+                    Text(editingHighlight == nil ? L10n.t("添加划线与批注", "Add Highlight & Note") : L10n.t("编辑批注与评论", "Edit Note & Comment"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(settings.theme.popupColor)
 
-                HStack(spacing: 12) {
-                    Text(L10n.t("划线样式", "Style")).font(.caption).foregroundStyle(.secondary)
-                    Picker("", selection: $draftHighlightStyle) {
-                        ForEach(HighlightStyle.allCases) { style in
-                            Text(style.displayName).tag(style)
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.1))
+                    .frame(height: 1)
+
+                noteEditorBody
+
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.1))
+                    .frame(height: 1)
+
+                HStack(spacing: 10) {
+                    Spacer()
+                    Button(L10n.t("取消", "Cancel")) { showNoteEditor = false }
+                        .buttonStyle(.bordered)
+                        .fixedSize()
+                    if editingHighlight != nil {
+                        Button(L10n.t("删除", "Delete"), role: .destructive) {
+                            showEditorDeleteConfirm = true
                         }
+                        .buttonStyle(.bordered)
+                        .fixedSize()
                     }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 200)
-                }
-
-                HStack(spacing: 12) {
-                    Text(L10n.t("划线颜色", "Color")).font(.caption).foregroundStyle(.secondary)
-                    ForEach(HighlightColor.allCases) { color in
-                        Button {
-                            draftHighlightColor = color
-                        } label: {
-                            Circle()
-                                .fill(color.swiftUIColor)
-                                .frame(width: 24, height: 24)
-                                .overlay(
-                                    Circle().stroke(draftHighlightColor == color ? Color.primary : .clear, lineWidth: 2)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                Text(L10n.t("批注与评论", "Note & Comment")).font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
-                TextEditor(text: $draftNoteText)
-                    .scrollContentBackground(.hidden)
-                    .scrollIndicators(.hidden)
-                    .foregroundStyle(settings.theme.textColor)
-                    .frame(minHeight: 120)
-                    .padding(8)
-                    .background(settings.theme.backgroundColor.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(settings.theme.textColor.opacity(0.16)))
-
-                Spacer()
-            }
-            .padding()
-            .foregroundStyle(settings.theme.textColor)
-            .background(settings.theme.popupColor)
-            .navigationTitle(editingHighlight == nil ? L10n.t("添加划线与批注", "Add Highlight & Note") : L10n.t("编辑批注与评论", "Edit Note & Comment"))
-            .onAppear {
-                if let existing = editingHighlight, draftNoteText.isEmpty, !existing.note.isEmpty {
-                    draftNoteText = existing.note
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    HStack(spacing: 8) {
-                        Button(L10n.t("取消", "Cancel")) { showNoteEditor = false }
-                            .fixedSize()
-                        if editingHighlight != nil {
-                            Button(L10n.t("删除", "Delete"), role: .destructive) {
-                                showEditorDeleteConfirm = true
-                            }
-                            .fixedSize()
-                        }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("保存", "Save")) {
-                        settings.highlightStyle = draftHighlightStyle
-                        if let existing = editingHighlight {
-                            existing.note = draftNoteText
-                            existing.color = HighlightColor.encode(color: draftHighlightColor, style: draftHighlightStyle)
-                            try? modelContext.save()
-                            refreshAnnotations()
-                            showToast(L10n.t("已保存笔记修改", "Note saved"))
-                        } else {
-                            addHighlight(quote: selectedText, note: draftNoteText, color: draftHighlightColor, style: draftHighlightStyle)
-                            selectedText = ""
-                            webBridge.clearSelection()
-                        }
-                        showNoteEditor = false
+                        saveDraftNoteAndDismiss()
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.theme.detailColor)
+                    .fixedSize()
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(settings.theme.popupColor)
             }
-            .confirmationDialog(
-                L10n.t("确定删除这条划线与笔记吗？", "Delete this highlight and note?"),
-                isPresented: $showEditorDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                Button(L10n.t("删除", "Delete"), role: .destructive) {
-                    if let existing = editingHighlight {
-                        modelContext.delete(existing)
-                        try? modelContext.save()
-                        refreshAnnotations()
-                        editingHighlight = nil
-                        showNoteEditor = false
-                        showToast(L10n.t("已删除划线", "Highlight deleted"))
+            .background(settings.theme.popupColor)
+            #else
+            NavigationStack {
+                noteEditorBody
+                    .navigationTitle(editingHighlight == nil ? L10n.t("添加划线与批注", "Add Highlight & Note") : L10n.t("编辑批注与评论", "Edit Note & Comment"))
+                    .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            HStack(spacing: 8) {
+                                Button(L10n.t("取消", "Cancel")) { showNoteEditor = false }
+                                    .fixedSize()
+                                if editingHighlight != nil {
+                                    Button(L10n.t("删除", "Delete"), role: .destructive) {
+                                        showEditorDeleteConfirm = true
+                                    }
+                                    .fixedSize()
+                                }
+                            }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(L10n.t("保存", "Save")) {
+                                saveDraftNoteAndDismiss()
+                            }
+                        }
                     }
-                }
-                Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            }
+            #endif
+        }
+        .onAppear {
+            if let existing = editingHighlight, draftNoteText.isEmpty, !existing.note.isEmpty {
+                draftNoteText = existing.note
             }
         }
+        .confirmationDialog(
+            L10n.t("确定删除这条划线与笔记吗？", "Delete this highlight and note?"),
+            isPresented: $showEditorDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.t("删除", "Delete"), role: .destructive) {
+                if let existing = editingHighlight {
+                    modelContext.delete(existing)
+                    try? modelContext.save()
+                    refreshAnnotations()
+                    editingHighlight = nil
+                    showNoteEditor = false
+                    showToast(L10n.t("已删除划线", "Highlight deleted"))
+                }
+            }
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+        }
         #if os(macOS)
-        .frame(minWidth: 420, minHeight: 340)
+        .frame(minWidth: 440, minHeight: 380)
         #endif
     }
 
