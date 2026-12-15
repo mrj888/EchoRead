@@ -15,6 +15,7 @@ private enum ReaderPanel: String, Identifiable {
     case toc
     case search
     case annotations
+    case bookmarks
     case settings
     var id: String { rawValue }
 }
@@ -222,6 +223,7 @@ public struct BookReaderView: View {
                     case .toc: tocSheet
                     case .search: searchSheet
                     case .annotations: annotationsSheet
+                    case .bookmarks: bookmarksSheet
                     case .settings: settingsSheet
                     }
                 }
@@ -444,7 +446,7 @@ public struct BookReaderView: View {
                 .padding(.horizontal, 12)
 
             HStack {
-                Button(L10n.t("书签", "Bookmarks")) { togglePanel(.annotations) }
+                Button(L10n.t("书签", "Bookmarks")) { togglePanel(.bookmarks) }
                     .buttonStyle(.plain)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(settings.theme.textColor.opacity(0.85))
@@ -1662,7 +1664,7 @@ public struct BookReaderView: View {
             VStack(spacing: 0) {
                 #if os(macOS)
                 HStack(spacing: 10) {
-                    Text(L10n.t("笔记与书签", "Notes & Bookmarks"))
+                    Text(L10n.t("笔记", "Notes"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(settings.theme.textColor)
                     Spacer()
@@ -1883,58 +1885,9 @@ public struct BookReaderView: View {
                     Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
                     #endif
                 }
-
-                Section {
-                    #if os(macOS)
-                    Text(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    #endif
-                    if bookmarks.isEmpty {
-                        Text(L10n.t("点击顶部书签图标可收藏当前位置。", "Tap the bookmark icon at the top to save this location."))
-                            .foregroundStyle(.secondary)
-                            .listRowBackground(Color.clear)
-                    } else {
-                        ForEach(bookmarks) { bm in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(bm.chapterTitle).font(.subheadline.weight(.medium))
-                                    if !bm.excerpt.isEmpty {
-                                        Text(bm.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                                Button(L10n.t("跳转", "Go")) {
-                                    if book.bookFormat == .pdf {
-                                        pdfPageIndex = bm.pdfPage
-                                    } else {
-                                        goToChapter(bm.chapterIndex, scroll: bm.scrollOffset)
-                                    }
-                                    activePanel = nil
-                                }
-                                .buttonStyle(.borderless)
-                                .font(.caption)
-                                Button(role: .destructive) {
-                                    pendingDeleteBookmark = bm
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .buttonStyle(.borderless)
-                                .foregroundStyle(.red)
-                            }
-                            .listRowBackground(Color.clear)
-                        }
-                    }
-                } header: {
-                    #if !os(macOS)
-                    Text(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"))
-                    #endif
-                }
             }
             .scrollIndicators(.hidden)
-            .navigationTitle(L10n.t("笔记与书签", "Notes & Bookmarks"))
+            .navigationTitle(L10n.t("笔记", "Notes"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Menu(L10n.t("导出笔记", "Export")) {
@@ -2045,6 +1998,101 @@ public struct BookReaderView: View {
         }
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 520)
+        #endif
+    }
+
+    private var bookmarksSheet: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                #if os(macOS)
+                HStack(spacing: 10) {
+                    Text(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    Spacer()
+                    Button(L10n.t("关闭", "Close")) { activePanel = nil }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(settings.theme.popupColor)
+
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.1))
+                    .frame(height: 1)
+                #endif
+
+                List {
+                    if bookmarks.isEmpty {
+                        Text(L10n.t("点击顶部书签图标可收藏当前位置。", "Tap the bookmark icon at the top to save this location."))
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(bookmarks) { bm in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(bm.chapterTitle).font(.subheadline.weight(.medium))
+                                    if !bm.excerpt.isEmpty {
+                                        Text(bm.excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                                Spacer()
+                                Button(L10n.t("跳转", "Go")) {
+                                    if book.bookFormat == .pdf {
+                                        pdfPageIndex = bm.pdfPage
+                                    } else {
+                                        goToChapter(bm.chapterIndex, scroll: bm.scrollOffset)
+                                    }
+                                    activePanel = nil
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                                Button(role: .destructive) {
+                                    pendingDeleteBookmark = bm
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.red)
+                            }
+                            .padding(.vertical, 4)
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .navigationTitle(L10n.t("书签", "Bookmarks"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.t("关闭", "Close")) { activePanel = nil }
+                    }
+                }
+                .confirmationDialog(
+                    L10n.t("确定删除这条书签吗？", "Delete this bookmark?"),
+                    isPresented: Binding(
+                        get: { pendingDeleteBookmark != nil },
+                        set: { if !$0 { pendingDeleteBookmark = nil } }
+                    ),
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.t("删除", "Delete"), role: .destructive) {
+                        if let target = pendingDeleteBookmark {
+                            modelContext.delete(target)
+                            try? modelContext.save()
+                            refreshAnnotations()
+                            showToast(L10n.t("已删除书签", "Bookmark deleted"))
+                        }
+                        pendingDeleteBookmark = nil
+                    }
+                    Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                        pendingDeleteBookmark = nil
+                    }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 480)
         #endif
     }
 
