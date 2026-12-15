@@ -641,20 +641,9 @@ public struct BookReaderView: View {
                         webBridge.clearSelection()
                     case .annotate(let quote):
                         selectedText = quote
-                        editingHighlight = nil
-                        draftNoteText = ""
-                        draftHighlightColor = .yellow
-                        draftHighlightStyle = settings.highlightStyle
-                        showNoteEditor = true
+                        openNoteEditor(forQuote: quote)
                     case .tapHighlight(let quote):
-                        if let match = highlights.first(where: { $0.chapterIndex == chapterIndex && ($0.quote == quote || $0.quote.contains(quote) || quote.contains($0.quote)) }) {
-                            editingHighlight = match
-                            draftNoteText = match.note
-                            let decoded = HighlightColor.decode(match.color)
-                            draftHighlightColor = decoded.color
-                            draftHighlightStyle = decoded.style
-                            showNoteEditor = true
-                        }
+                        openNoteEditor(forQuote: quote)
                     case .toggleChrome:
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showChrome.toggle()
@@ -734,11 +723,7 @@ public struct BookReaderView: View {
 
                     HStack(spacing: 18) {
                         Button {
-                            editingHighlight = nil
-                            draftNoteText = ""
-                            draftHighlightColor = .yellow
-                            draftHighlightStyle = .marker
-                            showNoteEditor = true
+                            openNoteEditor(forQuote: selectedText)
                         } label: {
                             Label("批注", systemImage: "square.and.pencil")
                                 .font(.caption.weight(.medium))
@@ -820,11 +805,7 @@ public struct BookReaderView: View {
                     Divider().frame(height: 18)
 
                     Button {
-                        editingHighlight = nil
-                        draftNoteText = ""
-                        draftHighlightColor = .yellow
-                        draftHighlightStyle = .marker
-                        showNoteEditor = true
+                        openNoteEditor(forQuote: selectedText)
                     } label: {
                         Label("批注/评论", systemImage: "square.and.pencil")
                             .font(.caption.weight(.medium))
@@ -2206,7 +2187,10 @@ public struct BookReaderView: View {
 
     private var noteEditorSheet: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.t("划线原文", "Highlighted Excerpt"))
+                    .font(.caption)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.65))
                 Text(editingHighlight?.quote ?? selectedText)
                     .font(.subheadline)
                     .padding(10)
@@ -2241,9 +2225,10 @@ public struct BookReaderView: View {
                     }
                 }
 
-                Text("批注与评论").font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
+                Text(L10n.t("批注与评论", "Note & Comment")).font(.caption).foregroundStyle(settings.theme.textColor.opacity(0.65))
                 TextEditor(text: $draftNoteText)
                     .scrollContentBackground(.hidden)
+                    .scrollIndicators(.hidden)
                     .foregroundStyle(settings.theme.textColor)
                     .frame(minHeight: 120)
                     .padding(8)
@@ -2255,15 +2240,22 @@ public struct BookReaderView: View {
             .padding()
             .foregroundStyle(settings.theme.textColor)
             .background(settings.theme.popupColor)
-            .navigationTitle(editingHighlight == nil ? "添加划线与批注" : "编辑批注与评论")
+            .navigationTitle(editingHighlight == nil ? L10n.t("添加划线与批注", "Add Highlight & Note") : L10n.t("编辑批注与评论", "Edit Note & Comment"))
+            .onAppear {
+                if let existing = editingHighlight, draftNoteText.isEmpty, !existing.note.isEmpty {
+                    draftNoteText = existing.note
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Button(L10n.t("取消", "Cancel")) { showNoteEditor = false }
+                            .fixedSize()
                         if editingHighlight != nil {
-                            Button(L10n.t("删除划线", "Delete"), role: .destructive) {
+                            Button(L10n.t("删除", "Delete"), role: .destructive) {
                                 showEditorDeleteConfirm = true
                             }
+                            .fixedSize()
                         }
                     }
                 }
@@ -2470,6 +2462,46 @@ public struct BookReaderView: View {
             sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
         )
         bookmarks = (try? modelContext.fetch(bDesc)) ?? []
+    }
+
+    private func findMatchingHighlight(forQuote quote: String) -> HighlightRecord? {
+        let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let normTarget = trimmed.filter { !$0.isWhitespace }
+        let inChapter = highlights.filter { $0.chapterIndex == chapterIndex }
+
+        let exactMatches = inChapter.filter { $0.quote.filter { !$0.isWhitespace } == normTarget }
+        if let withNote = exactMatches.first(where: { !$0.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return withNote
+        }
+        if let firstExact = exactMatches.first {
+            return firstExact
+        }
+
+        let fuzzyMatches = inChapter.filter {
+            let normExisting = $0.quote.filter { !$0.isWhitespace }
+            return normExisting.contains(normTarget) || normTarget.contains(normExisting)
+        }
+        if let withNote = fuzzyMatches.first(where: { !$0.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return withNote
+        }
+        return fuzzyMatches.first
+    }
+
+    private func openNoteEditor(forQuote quote: String) {
+        if let match = findMatchingHighlight(forQuote: quote) {
+            editingHighlight = match
+            draftNoteText = match.note
+            let decoded = HighlightColor.decode(match.color)
+            draftHighlightColor = decoded.color
+            draftHighlightStyle = decoded.style
+        } else {
+            editingHighlight = nil
+            draftNoteText = ""
+            draftHighlightColor = .yellow
+            draftHighlightStyle = settings.highlightStyle
+        }
+        showNoteEditor = true
     }
 
     private func addHighlight(quote: String, note: String, color: HighlightColor, style: HighlightStyle = .marker) {
