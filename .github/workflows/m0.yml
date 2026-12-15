@@ -26,14 +26,14 @@ jobs:
       - name: Build iOS Simulator target
         run: |
           xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' -derivedDataPath Artifacts/iOSBuildDerivedData CODE_SIGNING_ALLOWED=NO build
-      - name: Package Apple Silicon Mac app
+      - name: Package Universal Mac DMG (Apple Silicon + Intel)
         run: Scripts/package-macos.sh
-      - name: Upload Mac app
+      - name: Upload Mac DMG
         uses: actions/upload-artifact@v4
         with:
-          name: EchoRead-M0-Mac-arm64
+          name: EchoRead-Mac-Universal
           path: |
-            Artifacts/Delivery/EchoRead-M0-Mac-arm64.zip
+            Artifacts/Delivery/EchoRead-Mac-Universal.dmg
             Artifacts/Delivery/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

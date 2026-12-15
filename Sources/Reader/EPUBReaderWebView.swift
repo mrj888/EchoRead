@@ -724,8 +724,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
       'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
       'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
-      'mark.echo-hl-wavy { background: transparent !important; border-radius: 0 !important; padding: 0 !important; text-decoration-line: underline !important; text-decoration-style: wavy !important; text-decoration-color: var(--echo-stroke, #D45D79) !important; text-decoration-thickness: 1.6px !important; text-underline-offset: 4px !important; -webkit-text-decoration-line: underline !important; -webkit-text-decoration-style: wavy !important; -webkit-text-decoration-color: var(--echo-stroke, #D45D79) !important; }' +
-      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: super; line-height: 1 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
+      'mark.echo-hl-wavy { background-color: transparent !important; background-repeat: repeat-x !important; background-position: 0 100% !important; background-size: 12px 6px !important; border-radius: 0 !important; padding: 0 0 4px 0 !important; text-decoration: none !important; }' +
+      'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: middle; position: relative; top: -3px; line-height: 0 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
       'span.echo-note-badge:hover { opacity: 1; transform: scale(1.16); }' +
       'span.echo-note-badge svg { width: 11px !important; height: 11px !important; display: block !important; margin: 0 !important; border-radius: 0 !important; cursor: pointer !important; max-width: none !important; }' +
       '#echo-note-tooltip { position: fixed; z-index: 2147483640; max-width: 280px; padding: 11px 15px 12px; border-radius: 18px; background-color: ' + (cfg.bubbleBg || cfg.fg) + ' !important; color: ' + (cfg.bubbleFg || cfg.bg) + ' !important; border: none; box-shadow: 0 8px 22px rgba(0,0,0,0.22); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important; font-size: 13px !important; line-height: 1.55 !important; white-space: pre-wrap; word-break: break-word; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; overflow: visible; }' +
@@ -757,8 +757,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       mark.classList.add('echo-hl-underline');
       mark.style.setProperty('--echo-stroke', strokeColor || '#3B7DD8');
     } else if (style === 'wavy') {
+      var waveColor = strokeColor || '#D45D79';
+      var waveSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="6" viewBox="0 0 12 6"><path d="M0 3.5 Q 3 0.6 6 3.5 T 12 3.5" fill="none" stroke="' + waveColor + '" stroke-width="1.8" stroke-linecap="round"/></svg>';
       mark.classList.add('echo-hl-wavy');
-      mark.style.setProperty('--echo-stroke', strokeColor || '#D45D79');
+      mark.style.setProperty('--echo-stroke', waveColor);
+      mark.style.setProperty('background-image', 'url("data:image/svg+xml,' + encodeURIComponent(waveSvg) + '")', 'important');
     } else if (bgColor) {
       mark.style.backgroundColor = bgColor;
     }
@@ -843,7 +846,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var needle = quote.trim();
     if (!needle) return null;
 
-    // Build flattened character map across all text nodes (skipping script/style)
+    // Build flattened character map across all text nodes (skipping script/style and already-highlighted marks)
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
     var entries = [];
     var normChars = [];
@@ -852,8 +855,10 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     while ((node = walker.nextNode())) {
       var val = node.nodeValue;
       if (!val || val.length === 0) continue;
-      var parentTag = node.parentElement ? node.parentElement.tagName : '';
+      var parentEl = node.parentElement;
+      var parentTag = parentEl ? parentEl.tagName : '';
       if (parentTag === 'SCRIPT' || parentTag === 'STYLE') continue;
+      if (cls === 'echo-hl' && parentEl && parentEl.closest && parentEl.closest('mark.echo-hl, span.echo-note-badge')) continue;
       entries.push(node);
       for (var i = 0; i < val.length; i++) {
         var ch = val[i];
@@ -867,56 +872,81 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var normNeedle = needle.replace(/\s+/g, '');
     if (!normNeedle) return null;
     var haystack = normChars.join('');
-    var matchIdx = haystack.indexOf(normNeedle);
-    if (matchIdx === -1) return null;
 
-    var startEntry = normMap[matchIdx];
-    var endEntry = normMap[matchIdx + normNeedle.length - 1];
-    if (!startEntry || !endEntry) return null;
+    // Collect all match positions so headings and repeated short phrases always highlight
+    var matchPositions = [];
+    var searchFrom = 0;
+    while (searchFrom <= haystack.length - normNeedle.length) {
+      var idx = haystack.indexOf(normNeedle, searchFrom);
+      if (idx === -1) break;
+      matchPositions.push(idx);
+      searchFrom = idx + normNeedle.length;
+      if (cls !== 'echo-hl' || matchPositions.length >= 12) break;
+    }
+    if (matchPositions.length === 0) return null;
 
-    // Collect slices per text node between startEntry and endEntry
-    var slices = [];
-    var started = false;
-    for (var j = 0; j < entries.length; j++) {
-      var n = entries[j];
-      if (n === startEntry.node) started = true;
-      if (!started) continue;
-      var sOff = (n === startEntry.node) ? startEntry.offset : 0;
-      var eOff = (n === endEntry.node) ? (endEntry.offset + 1) : n.nodeValue.length;
-      if (eOff > sOff && n.nodeValue.slice(sOff, eOff).trim().length > 0) {
-        slices.push({ node: n, start: sOff, end: eOff });
-      }
-      if (n === endEntry.node) break;
+    // If too many matches for a very short word, prefer matches inside headings (h1-h6) or first match
+    var selectedPositions = matchPositions;
+    if (cls === 'echo-hl' && matchPositions.length > 6) {
+      var headingMatches = matchPositions.filter(function(pos) {
+        var el = normMap[pos] && normMap[pos].node && normMap[pos].node.parentElement;
+        return el && el.closest && !!el.closest('h1,h2,h3,h4,h5,h6');
+      });
+      selectedPositions = headingMatches.length > 0 ? headingMatches : [matchPositions[0]];
     }
 
-    // Wrap each slice in reverse order to keep offsets valid
     var trimmedNote = (cls === 'echo-hl' && note) ? String(note).trim() : '';
-    var firstMark = null;
-    var lastMark = null;
-    for (var k = slices.length - 1; k >= 0; k--) {
-      var sl = slices[k];
-      try {
-        var range = document.createRange();
-        range.setStart(sl.node, sl.start);
-        range.setEnd(sl.node, sl.end);
-        var mark = document.createElement('mark');
-        mark.className = cls;
-        mark.dataset.quote = needle;
-        if (trimmedNote.length > 0) mark.dataset.note = trimmedNote;
-        applyMarkStyle(mark, bgColor, style, strokeColor);
-        range.surroundContents(mark);
-        if (!lastMark) lastMark = mark;
-        firstMark = mark;
-      } catch (e) {}
-    }
+    var overallFirstMark = null;
 
-    if (cls === 'echo-hl' && lastMark && trimmedNote.length > 0) {
-      var badge = createNoteBadge(needle, trimmedNote, strokeColor);
-      if (lastMark.parentNode) {
-        lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
+    // Process matches in reverse document order so earlier text node offsets stay valid
+    for (var m = selectedPositions.length - 1; m >= 0; m--) {
+      var matchIdx = selectedPositions[m];
+      var startEntry = normMap[matchIdx];
+      var endEntry = normMap[matchIdx + normNeedle.length - 1];
+      if (!startEntry || !endEntry) continue;
+
+      var slices = [];
+      var started = false;
+      for (var j = 0; j < entries.length; j++) {
+        var n = entries[j];
+        if (n === startEntry.node) started = true;
+        if (!started) continue;
+        var sOff = (n === startEntry.node) ? startEntry.offset : 0;
+        var eOff = (n === endEntry.node) ? (endEntry.offset + 1) : n.nodeValue.length;
+        if (eOff > sOff && n.nodeValue.slice(sOff, eOff).trim().length > 0) {
+          slices.push({ node: n, start: sOff, end: eOff });
+        }
+        if (n === endEntry.node) break;
       }
+
+      var firstMark = null;
+      var lastMark = null;
+      for (var k = slices.length - 1; k >= 0; k--) {
+        var sl = slices[k];
+        try {
+          var range = document.createRange();
+          range.setStart(sl.node, sl.start);
+          range.setEnd(sl.node, sl.end);
+          var mark = document.createElement('mark');
+          mark.className = cls;
+          mark.dataset.quote = needle;
+          if (trimmedNote.length > 0) mark.dataset.note = trimmedNote;
+          applyMarkStyle(mark, bgColor, style, strokeColor);
+          range.surroundContents(mark);
+          if (!lastMark) lastMark = mark;
+          firstMark = mark;
+        } catch (e) {}
+      }
+
+      if (cls === 'echo-hl' && lastMark && trimmedNote.length > 0) {
+        var badge = createNoteBadge(needle, trimmedNote, strokeColor);
+        if (lastMark.parentNode) {
+          lastMark.parentNode.insertBefore(badge, lastMark.nextSibling);
+        }
+      }
+      if (firstMark) overallFirstMark = firstMark;
     }
-    return firstMark;
+    return overallFirstMark;
   }
 
   window.__echoApplyHighlights = function(items) {
@@ -1015,7 +1045,14 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }, 260);
   };
 
+  var lastResizeW = window.innerWidth;
+  var lastResizeH = window.innerHeight;
   window.addEventListener('resize', function() {
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    if (Math.abs(w - lastResizeW) < 2 && Math.abs(h - lastResizeH) < 2) return;
+    lastResizeW = w;
+    lastResizeH = h;
     if (currentCfg.paginated) {
       var prevRatio = totalPageCount <= 1 ? 0 : currentPageIndex / (totalPageCount - 1);
       window.__echoApplyStyle(currentCfg);
@@ -1262,12 +1299,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (target && target.closest && target.closest('a, button, input, textarea')) return;
     if (currentCfg.paginated) {
       var w = pageWidth();
-      if (e.clientX < w * 0.18) {
+      var edgeZone = w >= 760 ? Math.min(w * 0.08, 68) : Math.min(w * 0.14, 56);
+      if (e.clientX < edgeZone) {
         autoFollowSpoken = false;
         goToPage(currentPageIndex - 1, true);
         return;
       }
-      if (e.clientX > w * 0.82) {
+      if (e.clientX > w - edgeZone) {
         autoFollowSpoken = false;
         goToPage(currentPageIndex + 1, true);
         return;

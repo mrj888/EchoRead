@@ -203,28 +203,28 @@ public enum HighlightColor: String, CaseIterable, Identifiable, Sendable {
 
     public var swiftUIColor: Color {
         switch self {
-        case .yellow: return Color(red: 0.96, green: 0.78, blue: 0.25)
-        case .blue: return Color(red: 57/255, green: 132/255, blue: 237/255)
-        case .green: return Color(red: 0.32, green: 0.74, blue: 0.48)
-        case .pink: return Color(red: 0.93, green: 0.48, blue: 0.58)
+        case .yellow: return Color(hex: "#D8B565")
+        case .blue:   return Color(hex: "#6B8EAD")
+        case .green:  return Color(hex: "#6E9C7B")
+        case .pink:   return Color(hex: "#C8828E")
         }
     }
 
     public var cssRGBA: String {
         switch self {
-        case .yellow: return "rgba(245, 200, 66, 0.38)"
-        case .blue: return "rgba(57, 132, 237, 0.28)"
-        case .green: return "rgba(82, 189, 122, 0.32)"
-        case .pink: return "rgba(238, 122, 148, 0.32)"
+        case .yellow: return "rgba(216, 181, 101, 0.36)"
+        case .blue:   return "rgba(107, 142, 173, 0.28)"
+        case .green:  return "rgba(110, 156, 123, 0.30)"
+        case .pink:   return "rgba(200, 130, 142, 0.30)"
         }
     }
 
     public var strokeHex: String {
         switch self {
-        case .yellow: return "#C99214"
-        case .blue: return "#3B7DD8"
-        case .green: return "#3D9460"
-        case .pink: return "#D45D79"
+        case .yellow: return "#B89342"
+        case .blue:   return "#527799"
+        case .green:  return "#50805E"
+        case .pink:   return "#B06673"
         }
     }
 

@@ -1,4 +1,4 @@
-# 阅声 EchoRead `v2.0.0`
+# 阅声 EchoRead `v2.0.1`
 
 > **这是什么？**  
 > **阅声（EchoRead）** 是一款开源、纯本地优先、无广告、不强制云同步的跨平台电子书阅读与离线听书软件，支持 **macOS 14+ / iOS 17+ / iPadOS 17+ / Windows 10 & 11 (x64)**。书库与笔记 100% 存储在你自己的设备上，断网也能免费使用自然人声听书。
@@ -91,8 +91,8 @@
 
 ## 安装与使用指南
 
-### macOS 安装（Apple Silicon M1/M2/M3/M4）
-1. 从 GitHub Actions 产物下载 `EchoRead-M0-Mac-arm64.zip` 并解压，将 `阅声.app`（或 `EchoRead.app`）拖入「应用程序」文件夹。
+### macOS 安装（Apple Silicon M1–M4 & Intel 通用版）
+1. 从 [GitHub Releases](https://github.com/mrj888/EchoRead/releases) 下载 `EchoRead-Mac-Universal.dmg` 并双击打开，将 `EchoRead.app`（显示名称「阅声」）拖入右侧「应用程序」文件夹即可。
 2. **首次打开提示**：由于目前使用 ad-hoc 本地签名（尚未进行 Apple Developer ID 公证），首次双击如遇系统拦截，请按住 **Control 键点击图标 → 打开**，或前往 **系统设置 → 隐私与安全性** 底部点击「仍要打开」。
 
 ### Windows 安装（Windows 10 / 11 x64）
