@@ -123,11 +123,20 @@ public struct BookReaderView: View {
             }
     }
 
-    private var isCurrentLocationBookmarked: Bool {
+    private func currentPageBookmark() -> BookmarkRecord? {
         if book.bookFormat == .pdf {
-            return bookmarks.contains { $0.pdfPage == pdfPageIndex }
+            return bookmarks.first { $0.pdfPage == pdfPageIndex }
         }
-        return bookmarks.contains { $0.chapterIndex == chapterIndex }
+        let tolerance: Double = totalPagesInChapter > 1
+            ? (0.45 / Double(totalPagesInChapter - 1))
+            : 0.025
+        return bookmarks.first {
+            $0.chapterIndex == chapterIndex && abs($0.scrollOffset - scrollRatio) <= tolerance
+        }
+    }
+
+    private var isCurrentLocationBookmarked: Bool {
+        currentPageBookmark() != nil
     }
 
     private var progressPercent: Int {
@@ -2703,19 +2712,31 @@ public struct BookReaderView: View {
             )
             modelContext.insert(bm)
         } else {
-            if let existing = bookmarks.first(where: { $0.chapterIndex == chapterIndex }) {
+            if let existing = currentPageBookmark() {
                 modelContext.delete(existing)
                 try? modelContext.save()
                 refreshAnnotations()
-                showToast("已取消书签")
+                showToast(L10n.t("已取消当前页书签", "Bookmark removed"))
                 return
             }
-            let excerpt = String(currentReadableText().prefix(60))
+            let fullText = currentReadableText()
+            let snippet: String
+            if fullText.count > 60 {
+                let startOffset = min(max(0, Int(Double(fullText.count) * scrollRatio)), max(0, fullText.count - 60))
+                let startIdx = fullText.index(fullText.startIndex, offsetBy: startOffset)
+                let endIdx = fullText.index(startIdx, offsetBy: min(56, fullText.count - startOffset))
+                snippet = String(fullText[startIdx..<endIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                snippet = fullText
+            }
+            let pagePrefix = totalPagesInChapter > 1
+                ? L10n.t("第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · ", "Page \(currentPageInChapter)/\(totalPagesInChapter) · ")
+                : "\(Int((scrollRatio * 100).rounded()))% · "
             let bm = BookmarkRecord(
                 bookID: book.id,
                 chapterIndex: chapterIndex,
                 chapterTitle: currentChapterTitle,
-                excerpt: excerpt,
+                excerpt: pagePrefix + snippet,
                 scrollOffset: scrollRatio,
                 pdfPage: 0
             )
@@ -2723,7 +2744,7 @@ public struct BookReaderView: View {
         }
         try? modelContext.save()
         refreshAnnotations()
-        showToast("已添加书签")
+        showToast(L10n.t("已添加当前页书签", "Page bookmarked"))
     }
 
     private func performFullTextSearch() {
