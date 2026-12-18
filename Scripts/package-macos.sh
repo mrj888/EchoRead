@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 output="$PWD/Artifacts/Delivery"
 rm -rf "$output"
 mkdir -p "$output"
-xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -configuration Release \
+xcodebuild -project EchoRead.xcodeproj -scheme EchoReadMac -configuration Release \
   -destination 'generic/platform=macOS' \
   ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
   -derivedDataPath "$output/DerivedData" \

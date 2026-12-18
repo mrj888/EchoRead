@@ -58,10 +58,9 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/EchoRead.entitlements
   EchoReadUITests:
     type: bundle.ui-testing
-    supportedDestinations: [iOS, macOS]
+    supportedDestinations: [macOS]
     sources: [UITests]
     dependencies:
-      - target: EchoRead
       - target: EchoReadMac
     settings:
       base:
@@ -71,6 +70,10 @@ schemes:
     build:
       targets:
         EchoRead: all
+  EchoReadMac:
+    build:
+      targets:
         EchoReadMac: all
+        EchoReadUITests: all
     test:
       targets: [EchoReadUITests]

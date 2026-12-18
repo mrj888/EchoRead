@@ -22,20 +22,6 @@
                ReferencedContainer = "container:EchoRead.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
-         <BuildActionEntry
-            buildForTesting = "YES"
-            buildForRunning = "YES"
-            buildForProfiling = "YES"
-            buildForArchiving = "YES"
-            buildForAnalyzing = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "1D2607316AA0CAFC70D321A4"
-               BuildableName = "EchoReadMac.app"
-               BlueprintName = "EchoReadMac"
-               ReferencedContainer = "container:EchoRead.xcodeproj">
-            </BuildableReference>
-         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -54,20 +40,7 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "8CB9E877168D5866A0720ECE"
-               BuildableName = "EchoReadUITests.xctest"
-               BlueprintName = "EchoReadUITests"
-               ReferencedContainer = "container:EchoRead.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
       </Testables>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

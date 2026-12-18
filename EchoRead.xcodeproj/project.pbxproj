@@ -19,13 +19,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		13CFF5CC7688CE4874300677 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 78BBBFC8D9778E279EAF7A76 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 62479C6D5141395C4D02E438;
-			remoteInfo = EchoRead;
-		};
 		47DC6FA44E71FFCE82F5647F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 78BBBFC8D9778E279EAF7A76 /* Project object */;
@@ -170,7 +163,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				1D54AD666B88D67FB0E51C91 /* PBXTargetDependency */,
 				973F302FC5D9358C5491CF5B /* PBXTargetDependency */,
 			);
 			name = EchoReadUITests;
@@ -197,7 +189,7 @@
 					};
 					8CB9E877168D5866A0720ECE = {
 						ProvisioningStyle = Automatic;
-						TestTargetID = 62479C6D5141395C4D02E438;
+						TestTargetID = 1D2607316AA0CAFC70D321A4;
 					};
 				};
 			};
@@ -274,11 +266,6 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		1D54AD666B88D67FB0E51C91 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 62479C6D5141395C4D02E438 /* EchoRead */;
-			targetProxy = 13CFF5CC7688CE4874300677 /* PBXContainerItemProxy */;
-		};
 		973F302FC5D9358C5491CF5B /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 1D2607316AA0CAFC70D321A4 /* EchoReadMac */;
@@ -340,6 +327,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -347,12 +335,11 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.uitests;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = macosx;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = EchoRead;
+				TARGETED_DEVICE_FAMILY = "";
+				TEST_TARGET_NAME = EchoReadMac;
 			};
 			name = Debug;
 		};
@@ -360,6 +347,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -367,12 +355,11 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.uitests;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = macosx;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = EchoRead;
+				TARGETED_DEVICE_FAMILY = "";
+				TEST_TARGET_NAME = EchoReadMac;
 			};
 			name = Release;
 		};

@@ -22,7 +22,7 @@ jobs:
           swift test
       - name: Build and UI test macOS app
         run: |
-          xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'platform=macOS' -derivedDataPath Artifacts/MacTestDerivedData CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
+          xcodebuild -project EchoRead.xcodeproj -scheme EchoReadMac -destination 'platform=macOS' -derivedDataPath Artifacts/MacTestDerivedData CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
       - name: Build iOS Simulator target
         run: |
           xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' -derivedDataPath Artifacts/iOSBuildDerivedData CODE_SIGNING_ALLOWED=NO build
