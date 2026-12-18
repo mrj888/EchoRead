@@ -17,11 +17,27 @@ settings:
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "2.0.2"
     CURRENT_PROJECT_VERSION: 1
-    CODE_SIGN_ENTITLEMENTS: App/EchoRead.entitlements
 targets:
   EchoRead:
     type: application
-    supportedDestinations: [iOS, macOS]
+    supportedDestinations: [iOS]
+    sources:
+      - path: App
+        excludes: [SparkleUpdater.swift]
+    dependencies:
+      - package: EchoReadCore
+        product: EchoReadKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.echoread.reader
+        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: 阅声
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+  EchoReadMac:
+    type: application
+    supportedDestinations: [macOS]
     sources: [App]
     dependencies:
       - package: EchoReadCore
@@ -31,20 +47,22 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.echoread.reader
+        PRODUCT_NAME: EchoRead
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: 阅声
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_APP_SANDBOX: YES
         ENABLE_USER_SELECTED_FILES: readwrite
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        CODE_SIGN_ENTITLEMENTS: App/EchoRead.entitlements
   EchoReadUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS, macOS]
     sources: [UITests]
     dependencies:
       - target: EchoRead
+      - target: EchoReadMac
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.echoread.uitests
@@ -53,5 +71,6 @@ schemes:
     build:
       targets:
         EchoRead: all
+        EchoReadMac: all
     test:
       targets: [EchoReadUITests]

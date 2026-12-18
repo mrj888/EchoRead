@@ -22,6 +22,20 @@
                ReferencedContainer = "container:EchoRead.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "1D2607316AA0CAFC70D321A4"
+               BuildableName = "EchoReadMac.app"
+               BlueprintName = "EchoReadMac"
+               ReferencedContainer = "container:EchoRead.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
