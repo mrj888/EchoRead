@@ -1864,8 +1864,11 @@ public struct BookReaderView: View {
                                         Spacer()
                                         if !isSelectingHighlights {
                                             Button(L10n.t("卡片", "Card")) {
+                                                let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
                                                 let payload = QuoteCardPayload(
                                                     quote: item.quote,
+                                                    contextBefore: ctx.before,
+                                                    contextAfter: ctx.after,
                                                     note: item.note,
                                                     bookTitle: book.title,
                                                     author: book.author,
@@ -2692,12 +2695,65 @@ public struct BookReaderView: View {
         return fuzzyMatches.first
     }
 
+    private func extractQuoteContext(forQuote quote: String, inChapter targetChapter: Int) -> (before: String, after: String) {
+        let fullText: String
+        if let epub, epub.chapters.indices.contains(targetChapter) {
+            let url = epub.root.appendingPathComponent(epub.chapters[targetChapter].resource)
+            fullText = EPUBProbe.plainText(fromXHTMLAt: url)
+        } else if let pdf, let page = pdf.page(at: pdfPageIndex) {
+            fullText = page.string ?? ""
+        } else {
+            return ("", "")
+        }
+
+        let normNeedle = quote.filter { !$0.isWhitespace }
+        guard normNeedle.count >= 2 else { return ("", "") }
+
+        var normChars: [Character] = []
+        var origIndices: [String.Index] = []
+        normChars.reserveCapacity(fullText.count)
+        origIndices.reserveCapacity(fullText.count)
+
+        var idx = fullText.startIndex
+        while idx < fullText.endIndex {
+            let ch = fullText[idx]
+            if !ch.isWhitespace {
+                normChars.append(ch)
+                origIndices.append(idx)
+            }
+            idx = fullText.index(after: idx)
+        }
+
+        let haystack = String(normChars)
+        guard let range = haystack.range(of: normNeedle) else { return ("", "") }
+        let startPos = haystack.distance(from: haystack.startIndex, to: range.lowerBound)
+        let endPos = haystack.distance(from: haystack.startIndex, to: range.upperBound) - 1
+        guard startPos < origIndices.count, endPos >= 0, endPos < origIndices.count else { return ("", "") }
+
+        let matchStart = origIndices[startPos]
+        let matchEnd = fullText.index(after: origIndices[endPos])
+
+        let beforeRaw = String(fullText[..<matchStart])
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let afterRaw = String(fullText[matchEnd...])
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let beforeSnippet = beforeRaw.count > 72 ? String(beforeRaw.suffix(72)) : beforeRaw
+        let afterSnippet = afterRaw.count > 72 ? String(afterRaw.prefix(72)) : afterRaw
+        return (beforeSnippet, afterSnippet)
+    }
+
     private func openQuoteCard(forQuote quote: String, note: String? = nil) {
         let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let resolvedNote = note ?? (findMatchingHighlight(forQuote: trimmed)?.note ?? "")
+        let ctx = extractQuoteContext(forQuote: trimmed, inChapter: chapterIndex)
         quoteCardPayload = QuoteCardPayload(
             quote: trimmed,
+            contextBefore: ctx.before,
+            contextAfter: ctx.after,
             note: resolvedNote,
             bookTitle: book.title,
             author: book.author,
