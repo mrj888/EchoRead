@@ -14,6 +14,7 @@ public enum ReaderContextAction: Sendable {
     case chapterBoundary(forward: Bool)
     case toggleSpeech
     case saveImage(String)
+    case shareQuoteCard(String)
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -265,6 +266,11 @@ private final class EchoReaderWKWebView: WKWebView {
         annotateItem.representedObject = selected
         menu.insertItem(annotateItem, at: insertIndex); insertIndex += 1
 
+        let quoteCardItem = NSMenuItem(title: L10n.t("金句分享卡片…", "Quote Share Card…"), action: #selector(handleShareQuoteCard(_:)), keyEquivalent: "")
+        quoteCardItem.target = self
+        quoteCardItem.representedObject = selected
+        menu.insertItem(quoteCardItem, at: insertIndex); insertIndex += 1
+
         menu.insertItem(NSMenuItem.separator(), at: insertIndex)
     }
 
@@ -295,6 +301,11 @@ private final class EchoReaderWKWebView: WKWebView {
     @objc private func handleAnnotate(_ sender: NSMenuItem) {
         guard let text = sender.representedObject as? String else { return }
         onContextAction?(.annotate(text))
+    }
+
+    @objc private func handleShareQuoteCard(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onContextAction?(.shareQuoteCard(text))
     }
 }
 

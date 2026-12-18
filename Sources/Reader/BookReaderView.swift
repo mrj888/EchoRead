@@ -84,6 +84,7 @@ public struct BookReaderView: View {
     @State private var pendingDeleteBookmark: BookmarkRecord?
     @State private var showEditorDeleteConfirm = false
     @State private var reopenAnnotationsAfterEdit = false
+    @State private var quoteCardPayload: QuoteCardPayload?
 
     // Search state
     @State private var searchQuery = ""
@@ -322,6 +323,14 @@ public struct BookReaderView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 #endif
+        }
+        .sheet(item: $quoteCardPayload) { payload in
+            QuoteCardSheet(payload: payload, initialTheme: settings.theme) {
+                quoteCardPayload = nil
+            }
+            .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+            .tint(settings.theme.detailColor)
+            .presentationBackground(settings.theme.popupColor)
         }
         .onChange(of: showNoteEditor) { _, isPresented in
             #if os(iOS)
@@ -685,6 +694,8 @@ public struct BookReaderView: View {
                         toggleSpeechWithResume()
                     case .saveImage(let src):
                         saveBookImage(from: src)
+                    case .shareQuoteCard(let quote):
+                        openQuoteCard(forQuote: quote)
                     }
                 }
             )
@@ -768,6 +779,14 @@ public struct BookReaderView: View {
                         .buttonStyle(.plain)
 
                         Button {
+                            openQuoteCard(forQuote: selectedText)
+                        } label: {
+                            Label(L10n.t("卡片", "Card"), systemImage: "photo.artframe")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
                             copyToClipboard(selectedText)
                             selectedText = ""
                             webBridge.clearSelection()
@@ -845,6 +864,14 @@ public struct BookReaderView: View {
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     } label: {
                         Label("从这里朗读", systemImage: "play.fill")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        openQuoteCard(forQuote: selectedText)
+                    } label: {
+                        Label(L10n.t("金句卡片", "Quote Card"), systemImage: "photo.artframe")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -1836,6 +1863,26 @@ public struct BookReaderView: View {
                                             .lineLimit(1)
                                         Spacer()
                                         if !isSelectingHighlights {
+                                            Button(L10n.t("卡片", "Card")) {
+                                                let payload = QuoteCardPayload(
+                                                    quote: item.quote,
+                                                    note: item.note,
+                                                    bookTitle: book.title,
+                                                    author: book.author,
+                                                    chapterTitle: item.chapterTitle
+                                                )
+                                                #if os(iOS)
+                                                activePanel = nil
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                                    quoteCardPayload = payload
+                                                }
+                                                #else
+                                                quoteCardPayload = payload
+                                                #endif
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .font(.caption)
+
                                             Button(L10n.t("编辑", "Edit")) {
                                                 editingHighlight = item
                                                 draftNoteText = item.note
@@ -2643,6 +2690,21 @@ public struct BookReaderView: View {
             return withNote
         }
         return fuzzyMatches.first
+    }
+
+    private func openQuoteCard(forQuote quote: String, note: String? = nil) {
+        let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let resolvedNote = note ?? (findMatchingHighlight(forQuote: trimmed)?.note ?? "")
+        quoteCardPayload = QuoteCardPayload(
+            quote: trimmed,
+            note: resolvedNote,
+            bookTitle: book.title,
+            author: book.author,
+            chapterTitle: currentChapterTitle
+        )
+        selectedText = ""
+        webBridge.clearSelection()
     }
 
     private func openNoteEditor(forQuote quote: String) {
