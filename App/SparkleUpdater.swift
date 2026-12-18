@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import EchoReadKit
 import Sparkle
 
 /// 观察 Sparkle 是否允许发起更新检查（用于菜单按钮的可用状态）。
