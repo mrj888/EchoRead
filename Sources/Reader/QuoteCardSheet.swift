@@ -51,95 +51,133 @@ public enum QuoteCardAspect: String, CaseIterable, Identifiable {
     }
 }
 
-/// Six museum/editorial print palettes designed for high-taste social quote sharing.
-public enum QuoteCardPalette: String, CaseIterable, Identifiable {
-    case paper     // 宣纸朱砂（原研哉式留白 + 印章朱砂）
-    case moss      // 苔藓绿意（莫兰迪建筑深绿）
-    case obsidian  // 松烟黑金（美术馆暗黑鎏金）
-    case celadon   // 宋瓷天青（汝窑天青釉色）
-    case amber     // 落日琥珀（Kinfolk 暖陶沙色）
-    case rose      // 暮色玫瑰（莫兰迪灰粉）
+public enum QuoteCardFont: String, CaseIterable, Identifiable {
+    case songti
+    case kaiti
+    case fangsong
+    case pingfang
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .paper:    return L10n.t("宣纸", "Archival")
-        case .moss:     return L10n.t("苔藓", "Moss")
-        case .obsidian: return L10n.t("黑金", "Obsidian")
-        case .celadon:  return L10n.t("天青", "Celadon")
-        case .amber:    return L10n.t("琥珀", "Amber")
-        case .rose:     return L10n.t("暮玫", "Rose")
+        case .songti:   return L10n.t("宋体", "Serif")
+        case .kaiti:    return L10n.t("楷体", "Kaiti")
+        case .fangsong: return L10n.t("仿宋", "FangSong")
+        case .pingfang: return L10n.t("黑体", "Sans")
+        }
+    }
+
+    public func font(size: CGFloat) -> Font {
+        switch self {
+        case .songti:   return .custom("STSongti-SC-Light", size: size)
+        case .kaiti:    return .custom("Kaiti SC", size: size)
+        case .fangsong: return .custom("STFangsong", size: size)
+        case .pingfang: return .custom("PingFangSC-Light", size: size)
+        }
+    }
+
+    public func titleFont(size: CGFloat) -> Font {
+        switch self {
+        case .songti:   return .custom("STSongti-SC-Regular", size: size)
+        case .kaiti:    return .custom("Kaiti SC", size: size)
+        case .fangsong: return .custom("STFangsong", size: size)
+        case .pingfang: return .custom("PingFangSC-Regular", size: size)
+        }
+    }
+}
+
+/// Six luminous, editorial-grade color palettes inspired by Kinfolk, Japanese bookplates, and fine-art prints.
+public enum QuoteCardPalette: String, CaseIterable, Identifiable {
+    case aurora    // 浮光：丝绸晨曦淡蓝粉渐变 + 素白宣纸卡
+    case mountain  // 烟青：深黛山水青灰 + 象牙白纸卡（强对比高级感）
+    case sunset    // 余晖：落日杏桃暖陶渐变 + 暖白卡
+    case bamboo    // 竹影：清润竹叶青岚渐变 + 晨露白卡
+    case noir      // 黑金：美术馆黑绒 + 哑光香槟金
+    case gallery   // 画册：无外框纯棉宣纸 + 极细内框线 + 朱砂印
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .aurora:   return L10n.t("浮光", "Aurora")
+        case .mountain: return L10n.t("烟青", "Teal")
+        case .sunset:   return L10n.t("余晖", "Sunset")
+        case .bamboo:   return L10n.t("竹影", "Bamboo")
+        case .noir:     return L10n.t("黑金", "Noir")
+        case .gallery:  return L10n.t("画册", "Gallery")
         }
     }
 
     public var outerGradientColors: [Color] {
         switch self {
-        case .paper:    return [Color(hex: "#E8E4DC"), Color(hex: "#D7D1C6")]
-        case .moss:     return [Color(hex: "#586A4F"), Color(hex: "#3B4A35")]
-        case .obsidian: return [Color(hex: "#1F2024"), Color(hex: "#0E0F12")]
-        case .celadon:  return [Color(hex: "#86A2A6"), Color(hex: "#5B767A")]
-        case .amber:    return [Color(hex: "#CE9F76"), Color(hex: "#9B6A48")]
-        case .rose:     return [Color(hex: "#B58D98"), Color(hex: "#865E6A")]
+        case .aurora:   return [Color(hex: "#D7E3F0"), Color(hex: "#E6E0EC"), Color(hex: "#F2E7DF")]
+        case .mountain: return [Color(hex: "#314B52"), Color(hex: "#20333A"), Color(hex: "#152329")]
+        case .sunset:   return [Color(hex: "#F0D1B4"), Color(hex: "#DEAA8A"), Color(hex: "#C5836B")]
+        case .bamboo:   return [Color(hex: "#C9DCCB"), Color(hex: "#93B09A"), Color(hex: "#62826B")]
+        case .noir:     return [Color(hex: "#1C1D22"), Color(hex: "#121317"), Color(hex: "#0B0C0F")]
+        case .gallery:  return [Color(hex: "#FBF9F5"), Color(hex: "#F7F4EE")]
         }
     }
 
     public var cardBackground: Color {
         switch self {
-        case .paper:    return Color(hex: "#FAF8F4")
-        case .moss:     return Color(hex: "#F3F6F0")
-        case .obsidian: return Color(hex: "#1A1B1F")
-        case .celadon:  return Color(hex: "#F4F8F8")
-        case .amber:    return Color(hex: "#FBF6EE")
-        case .rose:     return Color(hex: "#FBF5F6")
+        case .aurora:   return Color(hex: "#FFFFFF")
+        case .mountain: return Color(hex: "#FAF9F6")
+        case .sunset:   return Color(hex: "#FFFCF8")
+        case .bamboo:   return Color(hex: "#FBFDF9")
+        case .noir:     return Color(hex: "#18191E")
+        case .gallery:  return Color(hex: "#FBF9F5")
         }
     }
 
     public var primaryInk: Color {
         switch self {
-        case .paper:    return Color(hex: "#1C1B19")
-        case .moss:     return Color(hex: "#1F2B1E")
-        case .obsidian: return Color(hex: "#ECE4D7")
-        case .celadon:  return Color(hex: "#1E2E32")
-        case .amber:    return Color(hex: "#362318")
-        case .rose:     return Color(hex: "#351F26")
+        case .aurora:   return Color(hex: "#1F2630")
+        case .mountain: return Color(hex: "#1C292D")
+        case .sunset:   return Color(hex: "#332219")
+        case .bamboo:   return Color(hex: "#1D2B21")
+        case .noir:     return Color(hex: "#EAE2D3")
+        case .gallery:  return Color(hex: "#1B1A18")
         }
     }
 
     public var accentColor: Color {
         switch self {
-        case .paper:    return Color(hex: "#9E4937") // 朱砂印泥
-        case .moss:     return Color(hex: "#556A48")
-        case .obsidian: return Color(hex: "#C5A472") // 哑光鎏金
-        case .celadon:  return Color(hex: "#486F75")
-        case .amber:    return Color(hex: "#9B5934")
-        case .rose:     return Color(hex: "#8F5363")
+        case .aurora:   return Color(hex: "#5D7694")
+        case .mountain: return Color(hex: "#325861")
+        case .sunset:   return Color(hex: "#B56345")
+        case .bamboo:   return Color(hex: "#4A7356")
+        case .noir:     return Color(hex: "#D4B684")
+        case .gallery:  return Color(hex: "#AD3F2E")
         }
     }
 
-    public var isDark: Bool { self == .obsidian }
+    public var isDark: Bool { self == .noir }
+    public var isBorderlessGallery: Bool { self == .gallery }
 
     public static func defaultPalette(for theme: ReaderTheme) -> QuoteCardPalette {
         switch theme {
-        case .olive: return .moss
-        case .malt:  return .paper
-        case .slate: return .celadon
-        case .fog:   return .paper
-        case .dark:  return .obsidian
+        case .olive: return .bamboo
+        case .malt:  return .sunset
+        case .slate: return .aurora
+        case .fog:   return .gallery
+        case .dark:  return .noir
         }
     }
 }
 
-/// Master-level editorial quote poster: Swiss grid metadata, vertical faded book context, refined seal mark.
+/// Refined gallery-edition quote card with delicate Light Chinese typography, faded book context, and clean colophon.
 public struct QuoteCardCanvas: View {
     public let payload: QuoteCardPayload
     public let palette: QuoteCardPalette
+    public let cardFont: QuoteCardFont
     public let aspect: QuoteCardAspect
     public let showContext: Bool
     public let showNote: Bool
     public let showDate: Bool
 
-    private let cardWidth: CGFloat = 380
+    private let cardWidth: CGFloat = 376
 
     private var minHeight: CGFloat? {
         switch aspect {
@@ -151,8 +189,14 @@ public struct QuoteCardCanvas: View {
 
     private var formattedDate: String {
         let f = DateFormatter()
-        f.dateFormat = "yyyy · MM · dd"
+        f.dateFormat = "yyyy.MM.dd"
         return f.string(from: Date())
+    }
+
+    private var cleanedQuote: String {
+        payload.quote
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\n\\s*\\n+", with: "\n", options: .regularExpression)
     }
 
     private var cleanedNote: String {
@@ -174,63 +218,55 @@ public struct QuoteCardCanvas: View {
 
     public var body: some View {
         ZStack {
-            // Archival tonal backdrop
+            // Backdrop
             LinearGradient(
                 colors: palette.outerGradientColors,
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
 
-            // Subtle top-right museum skylight wash
-            RadialGradient(
-                colors: [Color.white.opacity(palette.isDark ? 0.05 : 0.16), .clear],
-                center: .topTrailing,
-                startRadius: 12,
-                endRadius: 280
-            )
+            if !palette.isBorderlessGallery {
+                // Soft silk highlight sheen
+                RadialGradient(
+                    colors: [Color.white.opacity(palette.isDark ? 0.06 : 0.28), .clear],
+                    center: .topTrailing,
+                    startRadius: 8,
+                    endRadius: 260
+                )
+            }
 
             VStack(alignment: .leading, spacing: 0) {
-                // Top Swiss editorial micro-header
-                HStack(alignment: .firstTextBaseline) {
-                    Text("EXCERPT")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .tracking(2.6)
-                        .foregroundStyle(palette.accentColor.opacity(0.9))
+                // Minimalist top ornament: subtle opening mark + whisper-quiet date
+                HStack(alignment: .center) {
+                    Text("“")
+                        .font(.custom("Georgia", size: 38))
+                        .foregroundStyle(palette.accentColor.opacity(0.55))
+                        .frame(height: 22, alignment: .top)
+                        .offset(x: -2, y: -5)
                     Spacer()
                     if showDate {
                         Text(formattedDate)
-                            .font(.system(size: 9.5, weight: .regular, design: .monospaced))
+                            .font(.system(size: 10, weight: .light, design: .monospaced))
                             .tracking(0.8)
-                            .foregroundStyle(palette.primaryInk.opacity(0.36))
+                            .foregroundStyle(palette.primaryInk.opacity(0.32))
                     }
                 }
-                .padding(.bottom, 10)
+                .padding(.bottom, 22)
 
-                // Asymmetric double-weight architectural rule
-                ZStack(alignment: .leading) {
-                    Rectangle()
-                        .fill(palette.primaryInk.opacity(0.1))
-                        .frame(height: 0.5)
-                    Rectangle()
-                        .fill(palette.accentColor)
-                        .frame(width: 24, height: 1.5)
-                }
-                .padding(.bottom, 24)
-
-                // Faded preceding book context (smooth vertical fade-in from top)
+                // Faded preceding book context
                 if showContext && !cleanedBefore.isEmpty {
                     Text(cleanedBefore)
-                        .font(.custom("Songti SC", size: 14.5))
-                        .lineSpacing(8.5)
+                        .font(cardFont.font(size: 13.5))
+                        .lineSpacing(8)
                         .tracking(0.5)
-                        .foregroundStyle(palette.primaryInk.opacity(0.34))
+                        .foregroundStyle(palette.primaryInk.opacity(0.32))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .mask(
                             LinearGradient(
                                 stops: [
-                                    .init(color: .black.opacity(0.08), location: 0.0),
-                                    .init(color: .black.opacity(0.55), location: 0.45),
+                                    .init(color: .black.opacity(0.05), location: 0.0),
+                                    .init(color: .black.opacity(0.5), location: 0.45),
                                     .init(color: .black, location: 1.0)
                                 ],
                                 startPoint: .top,
@@ -240,37 +276,30 @@ public struct QuoteCardCanvas: View {
                         .padding(.bottom, 16)
                 }
 
-                // Hero quote — pure typographic authority, refined left hairline accent
-                HStack(alignment: .top, spacing: 14) {
-                    Rectangle()
-                        .fill(palette.accentColor)
-                        .frame(width: 2)
-                        .padding(.vertical, 4)
+                // Pure, unadorned hero quote — delicate weight, spacious leading & letter-spacing
+                Text(cleanedQuote)
+                    .font(cardFont.font(size: 19))
+                    .lineSpacing(11.5)
+                    .tracking(1.0)
+                    .foregroundStyle(palette.primaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Text(payload.quote.trimmingCharacters(in: .whitespacesAndNewlines))
-                        .font(.custom("Songti SC", size: 20).weight(.medium))
-                        .lineSpacing(11.5)
-                        .tracking(0.8)
-                        .foregroundStyle(palette.primaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                // Faded following book context (smooth vertical fade-out to bottom)
+                // Faded following book context
                 if showContext && !cleanedAfter.isEmpty {
                     Text(cleanedAfter)
-                        .font(.custom("Songti SC", size: 14.5))
-                        .lineSpacing(8.5)
+                        .font(cardFont.font(size: 13.5))
+                        .lineSpacing(8)
                         .tracking(0.5)
-                        .foregroundStyle(palette.primaryInk.opacity(0.34))
+                        .foregroundStyle(palette.primaryInk.opacity(0.32))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .mask(
                             LinearGradient(
                                 stops: [
                                     .init(color: .black, location: 0.0),
-                                    .init(color: .black.opacity(0.55), location: 0.55),
-                                    .init(color: .black.opacity(0.08), location: 1.0)
+                                    .init(color: .black.opacity(0.5), location: 0.55),
+                                    .init(color: .black.opacity(0.05), location: 1.0)
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
@@ -279,101 +308,104 @@ public struct QuoteCardCanvas: View {
                         .padding(.top, 16)
                 }
 
-                // Optional personal annotation in restrained editorial block
+                // Optional personal note
                 if showNote && !cleanedNote.isEmpty {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(L10n.t("注记", "NOTE"))
-                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .tracking(1.6)
-                            .foregroundStyle(palette.accentColor.opacity(0.85))
+                    HStack(alignment: .top, spacing: 10) {
+                        Rectangle()
+                            .fill(palette.accentColor.opacity(0.6))
+                            .frame(width: 1.5)
+                            .padding(.vertical, 2)
                         Text(cleanedNote)
-                            .font(.system(size: 13))
+                            .font(.system(size: 12.5, weight: .regular))
                             .lineSpacing(6)
-                            .tracking(0.3)
-                            .foregroundStyle(palette.primaryInk.opacity(0.78))
+                            .tracking(0.4)
+                            .foregroundStyle(palette.primaryInk.opacity(0.72))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 11)
-                    .padding(.horizontal, 13)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.primaryInk.opacity(palette.isDark ? 0.06 : 0.035), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(palette.primaryInk.opacity(0.08), lineWidth: 0.5)
-                    )
-                    .padding(.top, 20)
+                    .padding(.top, 22)
                 }
 
                 if minHeight != nil {
-                    Spacer(minLength: 24)
+                    Spacer(minLength: 26)
                 } else {
-                    Spacer().frame(height: 32)
+                    Spacer().frame(height: 36)
                 }
 
-                // Bottom hairline
-                Rectangle()
-                    .fill(palette.primaryInk.opacity(0.12))
-                    .frame(height: 0.5)
-                    .padding(.bottom, 16)
+                // Hairline editorial divider with small accent mark
+                ZStack(alignment: .leading) {
+                    Rectangle()
+                        .fill(palette.primaryInk.opacity(0.1))
+                        .frame(height: 0.5)
+                    Rectangle()
+                        .fill(palette.accentColor.opacity(0.75))
+                        .frame(width: 18, height: 1)
+                }
+                .padding(.bottom, 16)
 
-                // Colophon footer: book attribution + seal stamp
-                HStack(alignment: .center, spacing: 14) {
+                // Clean Eastern colophon footer
+                HStack(alignment: .bottom, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("《\(payload.bookTitle)》")
-                            .font(.custom("Songti SC", size: 13.5).weight(.semibold))
-                            .tracking(0.5)
-                            .foregroundStyle(palette.primaryInk.opacity(0.92))
-                            .lineLimit(2)
+                            .font(cardFont.titleFont(size: 13))
+                            .tracking(0.6)
+                            .foregroundStyle(palette.primaryInk.opacity(0.88))
+                            .lineLimit(1)
 
                         let subtitle = [cleanedAuthor, payload.chapterTitle]
                             .filter { !$0.isEmpty }
                             .joined(separator: " · ")
                         if !subtitle.isEmpty {
                             Text(subtitle)
-                                .font(.system(size: 10.5))
+                                .font(.system(size: 10.5, weight: .light))
                                 .tracking(0.3)
-                                .foregroundStyle(palette.primaryInk.opacity(0.48))
+                                .foregroundStyle(palette.primaryInk.opacity(0.45))
                                 .lineLimit(1)
                         }
                     }
 
                     Spacer(minLength: 8)
 
-                    // Minimalist typographic colophon seal
-                    HStack(spacing: 6) {
-                        Text("ECHOREAD")
-                            .font(.system(size: 8, weight: .medium, design: .monospaced))
-                            .tracking(1.6)
-                            .foregroundStyle(palette.primaryInk.opacity(0.36))
-                        Text("阅声")
-                            .font(.custom("Songti SC", size: 11).weight(.semibold))
-                            .foregroundStyle(palette.accentColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 3)
+                    // Minimalist single seal stamp (no cluttered English label)
+                    Text("阅声")
+                        .font(.custom("STSongti-SC-Regular", size: 10.5))
+                        .tracking(1.2)
+                        .foregroundStyle(palette.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .stroke(palette.accentColor.opacity(0.55), lineWidth: 0.75)
+                        )
+                }
+            }
+            .padding(.horizontal, 30)
+            .padding(.vertical, 32)
+            .frame(maxWidth: .infinity, minHeight: minHeight.map { max(240, $0 - (palette.isBorderlessGallery ? 28 : 44)) }, alignment: .topLeading)
+            .background(
+                Group {
+                    if palette.isBorderlessGallery {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(palette.cardBackground)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .stroke(palette.accentColor.opacity(0.65), lineWidth: 0.75)
+                                    .stroke(palette.primaryInk.opacity(0.14), lineWidth: 0.5)
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(palette.cardBackground)
+                            .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.14), radius: 22, x: 0, y: 10)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color.white.opacity(palette.isDark ? 0.08 : 0.75), lineWidth: 0.5)
                             )
                     }
                 }
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 30)
-            .frame(maxWidth: .infinity, minHeight: minHeight.map { max(240, $0 - 44) }, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(palette.cardBackground)
-                    .shadow(color: Color.black.opacity(palette.isDark ? 0.5 : 0.16), radius: 22, x: 0, y: 10)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.white.opacity(palette.isDark ? 0.08 : 0.55), lineWidth: 0.5)
-            )
-            .padding(22)
+            .padding(palette.isBorderlessGallery ? 14 : 22)
         }
         .frame(width: cardWidth)
         .frame(minHeight: minHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: palette.isBorderlessGallery ? 4 : 14, style: .continuous))
     }
 }
 
@@ -383,6 +415,7 @@ public struct QuoteCardSheet: View {
     public let onDismiss: () -> Void
 
     @State private var palette: QuoteCardPalette
+    @State private var cardFont: QuoteCardFont = .songti
     @State private var aspect: QuoteCardAspect = .auto
     @State private var showContext: Bool
     @State private var showNote: Bool
@@ -418,6 +451,7 @@ public struct QuoteCardSheet: View {
         QuoteCardCanvas(
             payload: payload,
             palette: palette,
+            cardFont: cardFont,
             aspect: aspect,
             showContext: showContext,
             showNote: showNote,
@@ -452,6 +486,7 @@ public struct QuoteCardSheet: View {
                         .padding(.top, 16)
                         .padding(.horizontal, 16)
                         .animation(.easeInOut(duration: 0.2), value: palette)
+                        .animation(.easeInOut(duration: 0.2), value: cardFont)
                         .animation(.easeInOut(duration: 0.2), value: aspect)
                         .animation(.easeInOut(duration: 0.2), value: showContext)
                         .animation(.easeInOut(duration: 0.2), value: showNote)
@@ -475,8 +510,8 @@ public struct QuoteCardSheet: View {
                 .fill(initialTheme.textColor.opacity(0.1))
                 .frame(height: 1)
 
-            // Controls: 6 gallery palettes + aspect ratio + toggles + export actions
-            VStack(spacing: 12) {
+            // Controls: 6 palettes + font + ratio + toggles + export actions
+            VStack(spacing: 11) {
                 HStack(spacing: 14) {
                     ForEach(QuoteCardPalette.allCases) { p in
                         Button {
@@ -502,7 +537,7 @@ public struct QuoteCardSheet: View {
                                                     .frame(width: 4, height: 4)
                                             )
                                     )
-                                    .overlay(Circle().stroke(Color.black.opacity(0.12), lineWidth: 0.75))
+                                    .overlay(Circle().stroke(Color.black.opacity(0.14), lineWidth: 0.75))
                                     .padding(2.5)
                                     .overlay(
                                         Circle().stroke(palette == p ? initialTheme.detailColor : .clear, lineWidth: 1.8)
@@ -516,32 +551,41 @@ public struct QuoteCardSheet: View {
                     }
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Picker("", selection: $cardFont) {
+                        ForEach(QuoteCardFont.allCases) { f in
+                            Text(f.displayName).tag(f)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 210)
+
+                    Spacer(minLength: 4)
+
                     Picker("", selection: $aspect) {
                         ForEach(QuoteCardAspect.allCases) { mode in
                             Text(mode.displayName).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 196)
+                    .frame(maxWidth: 185)
+                }
 
-                    Spacer(minLength: 4)
-
+                HStack(spacing: 14) {
                     if hasContext {
                         Toggle(L10n.t("上下文", "Context"), isOn: $showContext)
                             .toggleStyle(.checkboxOrSwitch)
                             .font(.caption)
                     }
-
                     if hasNote {
                         Toggle(L10n.t("想法", "Note"), isOn: $showNote)
                             .toggleStyle(.checkboxOrSwitch)
                             .font(.caption)
                     }
-
                     Toggle(L10n.t("日期", "Date"), isOn: $showDate)
                         .toggleStyle(.checkboxOrSwitch)
                         .font(.caption)
+                    Spacer()
                 }
 
                 HStack(spacing: 10) {
@@ -571,14 +615,14 @@ public struct QuoteCardSheet: View {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            .padding(.vertical, 13)
             .background(initialTheme.popupColor)
         }
         .foregroundStyle(initialTheme.textColor)
         .background(initialTheme.popupColor)
         .tint(initialTheme.detailColor)
         #if os(macOS)
-        .frame(minWidth: 460, idealWidth: 480, minHeight: 620, idealHeight: 700)
+        .frame(minWidth: 460, idealWidth: 480, minHeight: 650, idealHeight: 720)
         #else
         .sheet(isPresented: $showShareSheet) {
             if let shareImage {
