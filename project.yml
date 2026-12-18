@@ -7,6 +7,9 @@ options:
 packages:
   EchoReadCore:
     path: .
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle.git
+    from: 2.11.0
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -14,6 +17,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "2.0.2"
     CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_ENTITLEMENTS: App/EchoRead.entitlements
 targets:
   EchoRead:
     type: application
@@ -22,6 +26,8 @@ targets:
     dependencies:
       - package: EchoReadCore
         product: EchoReadKit
+      - package: Sparkle
+        product: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.echoread.reader

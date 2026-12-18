@@ -11,5 +11,11 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>SUFeedURL</key>
+	<string>https://github.com/mrj888/EchoRead/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>0TDQjemGb0gZ7E5heJCYYkuKa7a2WzyrzlvHpy+SuLQ=</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
 </dict>
 </plist>

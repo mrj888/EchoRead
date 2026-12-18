@@ -26,7 +26,17 @@ jobs:
       - name: Build iOS Simulator target
         run: |
           xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -destination 'generic/platform=iOS Simulator' -derivedDataPath Artifacts/iOSBuildDerivedData CODE_SIGNING_ALLOWED=NO build
+      - name: Fetch Sparkle update tools
+        run: |
+          mkdir -p .action/sparkle
+          curl -L --fail --retry 2 \
+            https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/Sparkle-for-Swift-Package-Manager.zip \
+            -o /tmp/sparkle.zip
+          unzip -q /tmp/sparkle.zip -d .action/sparkle
+          echo "SPARKLE_BIN=$PWD/.action/sparkle/bin" >> "$GITHUB_ENV"
       - name: Package Universal Mac DMG (Apple Silicon + Intel)
+        env:
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.ECHOREAD_SPARKLE_PRIVATE_KEY }}
         run: Scripts/package-macos.sh
       - name: Upload Mac DMG
         uses: actions/upload-artifact@v4
@@ -35,6 +45,7 @@ jobs:
           path: |
             Artifacts/Delivery/EchoRead-Mac-Universal.dmg
             Artifacts/Delivery/SHA256SUMS.txt
+            Artifacts/Delivery/appcast.xml
           if-no-files-found: error
           retention-days: 14
       - name: Package unsigned iOS IPA

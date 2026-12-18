@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		17573381C5377C6CAA25142E /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 0C7A21EC1FB8040458CAB6A9 /* Sparkle */; };
 		1B67EBE1E6A3438BEB33895D /* EchoReadKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2BC3877C58803456A98C22B5 /* EchoReadKit */; };
 		37AE495B01250CB85A394DE7 /* EchoReadUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C24DBC56B28E3BC7C627F40 /* EchoReadUITests.swift */; };
 		B1F6C560F050F937656F47C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8AB258A3953D31984B58CE5F /* Assets.xcassets */; };
@@ -29,7 +30,8 @@
 		6F8225BB0ECAFC043A601AD8 /* EchoRead.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EchoRead.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8AB258A3953D31984B58CE5F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8C24DBC56B28E3BC7C627F40 /* EchoReadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoReadUITests.swift; sourceTree = "<group>"; };
-		D3D1997D87058E24C669A91A /* EchoRead */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EchoRead; path = .; sourceTree = SOURCE_ROOT; };
+		BAD3147CB082B29075B986C6 /* EchoRead.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EchoRead.entitlements; sourceTree = "<group>"; };
+		D3D1997D87058E24C669A91A /* EchoReadNative */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EchoReadNative; path = .; sourceTree = SOURCE_ROOT; };
 		FA5734ABFEEC5B32379065DF /* EchoReadUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EchoReadUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -39,6 +41,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1B67EBE1E6A3438BEB33895D /* EchoReadKit in Frameworks */,
+				17573381C5377C6CAA25142E /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -48,7 +51,7 @@
 		02434F48E25A8C1A3F10DB15 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				D3D1997D87058E24C669A91A /* EchoRead */,
+				D3D1997D87058E24C669A91A /* EchoReadNative */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -57,6 +60,7 @@
 			isa = PBXGroup;
 			children = (
 				8AB258A3953D31984B58CE5F /* Assets.xcassets */,
+				BAD3147CB082B29075B986C6 /* EchoRead.entitlements */,
 				4BB288C50BD9827A2E36208B /* EchoReadApp.swift */,
 				2CC7BBA33DC13A1615B0F783 /* Info.plist */,
 			);
@@ -108,6 +112,7 @@
 			name = EchoRead;
 			packageProductDependencies = (
 				2BC3877C58803456A98C22B5 /* EchoReadKit */,
+				0C7A21EC1FB8040458CAB6A9 /* Sparkle */,
 			);
 			productName = EchoRead;
 			productReference = 6F8225BB0ECAFC043A601AD8 /* EchoRead.app */;
@@ -159,6 +164,7 @@
 			mainGroup = 78AA078FB3CA35586909CB2D;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				08CC630C2AF9D9DEA5054B93 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				24F1B7C2B5A789471FC399D3 /* XCLocalSwiftPackageReference "." */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -336,6 +342,7 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = App/EchoRead.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
@@ -397,6 +404,7 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = App/EchoRead.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
@@ -471,7 +479,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		08CC630C2AF9D9DEA5054B93 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		0C7A21EC1FB8040458CAB6A9 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 08CC630C2AF9D9DEA5054B93 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
 		2BC3877C58803456A98C22B5 /* EchoReadKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = EchoReadKit;
