@@ -8,127 +8,192 @@ public struct HelpGuideView: View {
     public init() {}
 
     public var body: some View {
-        NavigationStack {
-            List {
-                Section(L10n.t("1. 导入书籍（支持 16 种本地格式）", "1. Import Books (16 Local Formats)")) {
-                    helpRow(
-                        icon: "plus.circle.fill",
-                        title: L10n.t("拖拽或点击「+」导入", "Drag & Drop or Tap '+'"),
-                        detail: L10n.t(
-                            "支持 EPUB、PDF、MOBI/PRC/AZW/AZW3（免 DRM）、FB2、CBZ、TXT（自动识别 UTF-8 / GB18030 并智能分章）、Markdown、HTML、WebArchive、RTF、DOC/DOCX、ODT。所有文件 100% 存储在本地。",
-                            "Supports EPUB, PDF, DRM-free MOBI/PRC/AZW/AZW3, FB2, CBZ, TXT (auto encoding & chapter split), Markdown, HTML, WebArchive, RTF, DOC/DOCX, and ODT. Everything stays 100% local."
-                        )
-                    )
-                }
-
-                Section(L10n.t("2. 翻页、排版与插图", "2. Paging, Fonts & Images")) {
-                    helpRow(
-                        icon: "book.pages",
-                        title: L10n.t("单页 / 双页 & 连续翻页", "Single / Two-Page & Continuous Turning"),
-                        detail: L10n.t(
-                            "左右滑动或点页面左右边缘翻页，支持上下连续滚动；翻到章末/章首会轻停提示，稍微用力滑动或再翻一次即可进入下一章/上一章。点击顶部书名可随时展开全书目录。",
-                            "Swipe or tap screen edges to turn pages, or switch to continuous vertical scroll. Pull slightly harder at chapter ends to cross chapters. Tap the book title to open the Table of Contents."
-                        )
-                    )
-                    helpRow(
-                        icon: "textformat.size",
-                        title: L10n.t("5 种字体与 5 套莫兰迪配色", "5 Fonts & 5 Morandi Themes"),
-                        detail: L10n.t(
-                            "书架调色盘和「Aa」都能切换配色（雾灰、麦芽、橄榄、灰蓝、松烟），选择会自动保存。点「Aa」可切换苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体，自由调节字号、行距、页边距与段首缩进。",
-                            "Choose from 5 Morandi themes (Fog, Malt, Olive, Slate, Ink) via the library palette or 'Aa'. Open 'Aa' to adjust fonts, font size, line height, margins, and paragraph indent."
-                        )
-                    )
-                    helpRow(
-                        icon: "photo",
-                        title: L10n.t("插图放大与保存", "Image Zoom & Save"),
-                        detail: L10n.t(
-                            "点击书内插图/封面可全屏放大（滚轮缩放）；Mac 右键图片或点击大图预览右下角「保存图片」可直接保存原图，iPhone 可直接存入相册。",
-                            "Tap any image to zoom fullscreen. Right-click (macOS) or tap 'Save' in the fullscreen preview to save images."
-                        )
-                    )
-                }
-
-                Section(L10n.t("3. 离线自然人声听书", "3. Offline Natural Audiobook TTS")) {
-                    helpRow(
-                        icon: "headphones",
-                        title: L10n.t("智能跟随 & 后台持续朗读", "Smart Auto-Follow & Background Playback"),
-                        detail: L10n.t(
-                            "开启听书后画面自动跟随朗读内容滚动/翻页；手动翻看其他页面时不会抢画面，点击「回到朗读处」即可跳回并恢复跟随。切到其他 App 或锁屏时持续播放，每句自动保存断点。",
-                            "The page follows spoken text automatically. Browse other pages freely without interrupting playback, and tap 'Locate' to jump back. Continues in the background and lock screen with exact sentence resume."
-                        )
-                    )
-                    helpRow(
-                        icon: "waveform",
-                        title: L10n.t("如何免费下载苹果高清中文人声", "Download Free Apple Premium Voices"),
-                        detail: L10n.t(
-                            "Mac：系统设置 → 辅助功能 → 朗读内容 → 系统声音 → 管理声音 → 搜索中文，免费下载「悦 / 丽莲 / 翰（优质）」。\niPhone：设置 → 辅助功能 → 朗读内容 → 声音 → 中文，下载「悦 / 丽莲 / 翰（高品质）」，重启阅声即可使用。",
-                            "macOS: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.\niOS: Settings → Accessibility → Spoken Content → Voices. Download Premium voices for free, then relaunch EchoRead."
-                        )
-                    )
-                }
-
-                Section(L10n.t("4. 划线、批注与本地备份", "4. Highlights, Notes & Local Backup")) {
-                    helpRow(
-                        icon: "highlighter",
-                        title: L10n.t("选中即划线、批注与导出", "Highlights, Notes & Markdown Export"),
-                        detail: L10n.t(
-                            "选中文字可通过右键菜单或浮动条进行 4 色划线、写批注或「从这里开始朗读」。单本书支持一键导出 Markdown (.md) 笔记，侧栏「全部笔记」支持跨书检索。",
-                            "Select text to highlight in 4 colors, add notes, or Read From Here. Export book notes to Markdown (.md) or search across all books in All Notes."
-                        )
-                    )
-                    helpRow(
-                        icon: "externaldrive",
-                        title: L10n.t("一键本地 .zip 备份与恢复", "1-Click Local .zip Backup & Restore"),
-                        detail: L10n.t(
-                            "点击书架顶部硬盘图标可将全部书籍、阅读进度、分组与笔记打包为一个 .zip 文件存到硬盘或传到其他设备恢复，无云端丢文件风险。",
-                            "Export your entire library, reading progress, and notes into a single local .zip archive and restore anytime."
-                        )
-                    )
-                }
-
-                #if os(macOS)
-                Section(L10n.t("5. Mac 快捷键", "5. macOS Keyboard Shortcuts")) {
-                    shortcutRow("Space", L10n.t("播放 / 暂停听书", "Play / Pause Audiobook"))
-                    shortcutRow("← / →", L10n.t("上一页 / 下一页（分页模式）", "Previous / Next Page"))
-                    shortcutRow("⌘ + ← / →", L10n.t("上一章 / 下一章", "Previous / Next Chapter"))
-                    shortcutRow("⌘ + F", L10n.t("全书搜索", "Search in Book"))
-                    shortcutRow("⌘ + B", L10n.t("添加 / 取消书签", "Toggle Bookmark"))
-                    shortcutRow("ESC", L10n.t("关闭全屏大图或弹窗", "Close Fullscreen Image or Popup"))
-                }
-                #endif
-
-                Section(L10n.t("关于阅声", "About EchoRead")) {
-                    HStack {
-                        Text(L10n.t("当前版本", "Version"))
-                        Spacer()
-                        Text("v\(UpdateChecker.currentVersion)")
-                            .foregroundStyle(.secondary)
-                    }
-                    Button {
-                        if let url = URL(string: "https://github.com/mrj888/EchoRead") {
-                            openURL(url)
-                        }
-                    } label: {
-                        Label(L10n.t("访问 GitHub 开源主页", "Visit GitHub Repository"), systemImage: "safari")
-                    }
-                }
+        #if os(macOS)
+        VStack(spacing: 0) {
+            HStack {
+                Text(L10n.t("阅声使用帮助", "EchoRead Help"))
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(settings.theme.textColor)
+                Spacer()
+                Button(L10n.t("关闭", "Close")) { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(settings.theme.detailColor)
+                    .controlSize(.small)
             }
-            .scrollContentBackground(.hidden)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
             .background(settings.theme.popupColor)
-            .foregroundStyle(settings.theme.textColor)
-            .tint(settings.theme.detailColor)
-            .navigationTitle(L10n.t("阅声使用帮助", "EchoRead Help"))
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("关闭", "Close")) { dismiss() }
-                }
-            }
+
+            Divider()
+                .overlay(settings.theme.textColor.opacity(0.10))
+
+            helpListContent
         }
+        .background(settings.theme.popupColor)
+        .foregroundStyle(settings.theme.textColor)
+        .tint(settings.theme.detailColor)
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
         .presentationBackground(settings.theme.popupColor)
-        #if os(macOS)
-        .frame(minWidth: 520, minHeight: 560)
+        .frame(minWidth: 540, minHeight: 580)
+        #else
+        NavigationStack {
+            helpListContent
+                .navigationTitle(L10n.t("阅声使用帮助", "EchoRead Help"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.t("关闭", "Close")) { dismiss() }
+                    }
+                }
+        }
+        .background(settings.theme.popupColor)
+        .foregroundStyle(settings.theme.textColor)
+        .tint(settings.theme.detailColor)
+        .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+        .presentationBackground(settings.theme.popupColor)
         #endif
+    }
+
+    private var helpListContent: some View {
+        List {
+            Section(L10n.t("1. 导入书籍（16 种本地格式）", "1. Import Books (16 Local Formats)")) {
+                helpRow(
+                    icon: "plus.circle.fill",
+                    title: L10n.t("拖拽或点击「+」导入", "Drag & Drop or Tap '+'"),
+                    detail: L10n.t(
+                        "支持 EPUB、PDF、MOBI/PRC/AZW/AZW3（仅限无 DRM 加密）、FB2、CBZ、TXT（自动识别 UTF-8 / GB18030 并智能分章）、Markdown、HTML、WebArchive、RTF、DOC/DOCX、ODT。所有文件 100% 存储在本地，导入时自动去重。",
+                        "Supports EPUB, PDF, DRM-free MOBI/PRC/AZW/AZW3, FB2, CBZ, TXT (auto encoding & chapter split), Markdown, HTML, WebArchive, RTF, DOC/DOCX, and ODT. Everything stays 100% local with automatic deduplication."
+                    )
+                )
+            }
+            .listRowBackground(Color.clear)
+
+            Section(L10n.t("2. 翻页、排版与插图", "2. Paging, Fonts & Images")) {
+                helpRow(
+                    icon: "book.pages",
+                    title: L10n.t("单页 / 双页 & 目录导航", "Single / Two-Page & Navigation"),
+                    detail: L10n.t(
+                        "点击页面左右外侧边缘、键盘 ← / → 或滚轮翻页，单页模式支持上下滚动。宽屏左栏提供编号目录并可一键收起，点击顶部章节名也可快速展开全书目录；单击正文空白处隐藏或显示工具栏。",
+                        "Click the outer page edges, press ← / →, or scroll to turn pages. Single-page mode also supports continuous vertical scroll. Use the collapsible left sidebar or tap the top chapter title for the Table of Contents."
+                    )
+                )
+                helpRow(
+                    icon: "textformat.size",
+                    title: L10n.t("5 种字体与 5 套莫兰迪主题", "5 Fonts & 5 Morandi Themes"),
+                    detail: L10n.t(
+                        "书架调色盘和「Aa」都能切换主题（雾灰、麦芽、橄榄、灰蓝、松烟）。点「Aa」可切换苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体，自由调节字号、行距、页边距与段首缩进。",
+                        "Switch between 5 Morandi themes (Fog, Malt, Olive, Slate, Charcoal) via the palette icon or 'Aa'. Open 'Aa' to change fonts, size, spacing, margins, and paragraph indent."
+                    )
+                )
+                helpRow(
+                    icon: "photo",
+                    title: L10n.t("插图放大与保存", "Image Zoom & Save"),
+                    detail: L10n.t(
+                        "点击书内插图/封面可全屏放大（滚轮缩放，ESC 关闭）；Mac 右键图片或点击大图预览右下角「保存图片」可直接保存原图，iPhone / iPad 可存入相册。",
+                        "Tap any image to zoom fullscreen (scroll to zoom, ESC to close). Right-click on macOS or tap Save in the fullscreen preview to save the original image."
+                    )
+                )
+            }
+            .listRowBackground(Color.clear)
+
+            Section(L10n.t("3. 离线自然人声听书", "3. Offline Natural Audiobook TTS")) {
+                helpRow(
+                    icon: "headphones",
+                    title: L10n.t("断点续听、自由翻页与定时停止", "Resume, Free Browse & Sleep Timer"),
+                    detail: L10n.t(
+                        "点右上角耳机图标或按 Space 从上次那一句继续朗读；居中听书条支持回到朗读处、上下句、倍速与「听书设置」（可设 15/30/60 分钟、播完本章或自定义分钟数停止）。手动翻页不打断播放，切后台或锁屏持续朗读。",
+                        "Tap the headphones icon or press Space to resume from your last sentence. The centered bar includes Locate, prev/next sentence, speed, and Settings (15/30/60 min, end of chapter, or custom minutes). Plays continuously in the background."
+                    )
+                )
+                helpRow(
+                    icon: "waveform",
+                    title: L10n.t("免费下载苹果高清中文人声", "Download Free Apple Premium Voices"),
+                    detail: L10n.t(
+                        "Mac：系统设置 → 辅助功能 → 朗读内容 → 系统声音 → 管理声音 → 搜索中文，免费下载「悦 / 丽莲 / 翰（优质）」。\niPhone：设置 → 辅助功能 → 朗读内容 → 声音 → 中文，下载「悦 / 丽莲 / 翰（高品质）」，重启阅声即可使用。",
+                        "macOS: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.\niOS: Settings → Accessibility → Spoken Content → Voices. Download Premium voices for free, then relaunch EchoRead."
+                    )
+                )
+            }
+            .listRowBackground(Color.clear)
+
+            Section(L10n.t("4. 划线、想法、书签与搜索", "4. Highlights, Notes, Bookmarks & Search")) {
+                helpRow(
+                    icon: "highlighter",
+                    title: L10n.t("3 种划线样式 & 批注小气泡", "3 Highlight Styles & Note Bubbles"),
+                    detail: L10n.t(
+                        "选中文字可通过浮动条或右键选择荧光涂色、直线下划线、波浪线（4 种莫兰迪配色），写想法或「从这里开始朗读」。有想法的句尾会显示小气泡，Mac 悬停预览卡片，iOS 轻点查看编辑。",
+                        "Select text to apply highlight, underline, or wavy underline in 4 Morandi colors, write a note, or Read From Here. Lines with notes show a small bubble — hover on macOS or tap on iOS to preview."
+                    )
+                )
+                helpRow(
+                    icon: "note.text",
+                    title: L10n.t("独立「笔记 / 书签」与多选导出", "Dedicated Notes/Bookmarks & Export"),
+                    detail: L10n.t(
+                        "左栏底部「笔记」与「书签」已独立分栏：笔记顶栏支持「导出笔记」（保存 .md 或复制）与「多选 / 全选 / 批量删除」（均带二次确认）；书签支持同章按页记录多个位置并精准「跳转」。书架「全部笔记」可跨书检索并「跳转原文」。",
+                        "Notes and Bookmarks are now separate panels: Notes offers Export (.md / copy) and Multi-select batch delete with confirmation; Bookmarks stores multiple page positions per chapter. All Notes in the library searches across books."
+                    )
+                )
+                helpRow(
+                    icon: "magnifyingglass",
+                    title: L10n.t("全书搜索", "Full-Book Search"),
+                    detail: L10n.t(
+                        "点击左栏放大镜 / 底部「搜索」或按 ⌘+F，支持中英文关键词检索并点击直达原文。",
+                        "Click Search or press ⌘+F to search Chinese and English keywords across the entire book."
+                    )
+                )
+            }
+            .listRowBackground(Color.clear)
+
+            Section(L10n.t("5. 本地备份、语言与检查更新", "5. Backup, Language & Updates")) {
+                helpRow(
+                    icon: "externaldrive",
+                    title: L10n.t("书架右上角硬盘图标菜单", "Library Drive Icon Menu"),
+                    detail: L10n.t(
+                        "点击书架右上角硬盘图标可进行：导出完整本地备份…（生成单个 .zip）、从本地备份恢复…、切换界面语言，以及手动「检查更新」。",
+                        "Open the drive icon menu in the library to Export/Restore a local .zip archive, switch interface language, or Check for Updates."
+                    )
+                )
+            }
+            .listRowBackground(Color.clear)
+
+            #if os(macOS)
+            Section(L10n.t("6. Mac 快捷键", "6. macOS Keyboard Shortcuts")) {
+                shortcutRow("Space", L10n.t("播放 / 暂停听书", "Play / Pause Audiobook"))
+                shortcutRow("← / →", L10n.t("上一页 / 下一页（分页模式）", "Previous / Next Page"))
+                shortcutRow("⌘ + ← / →", L10n.t("上一章 / 下一章", "Previous / Next Chapter"))
+                shortcutRow("⌘ + F", L10n.t("全书搜索", "Search in Book"))
+                shortcutRow("⌘ + B", L10n.t("添加 / 取消当前页书签", "Toggle Page Bookmark"))
+                shortcutRow("ESC", L10n.t("关闭全屏大图或弹窗", "Close Fullscreen Image or Popup"))
+                shortcutRow("⌘ + ?", L10n.t("打开阅声使用帮助", "Open EchoRead Help"))
+            }
+            .listRowBackground(Color.clear)
+            #endif
+
+            Section(L10n.t("关于阅声", "About EchoRead")) {
+                HStack {
+                    Text(L10n.t("当前版本", "Version"))
+                    Spacer()
+                    Text("v\(UpdateChecker.currentVersion)")
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    if let url = URL(string: "https://github.com/mrj888/EchoRead") {
+                        openURL(url)
+                    }
+                } label: {
+                    Label(L10n.t("访问 GitHub 开源主页", "Visit GitHub Repository"), systemImage: "safari")
+                }
+                Button {
+                    if let url = URL(string: "https://x.com/lizooxxx") {
+                        openURL(url)
+                    }
+                } label: {
+                    Label(L10n.t("作者 X：@lizooxxx", "Author on X: @lizooxxx"), systemImage: "at")
+                }
+            }
+            .listRowBackground(Color.clear)
+        }
+        .scrollContentBackground(.hidden)
+        .background(settings.theme.popupColor)
     }
 
     private func helpRow(icon: String, title: String, detail: String) -> some View {
@@ -143,7 +208,7 @@ public struct HelpGuideView: View {
                     .font(.subheadline.weight(.semibold))
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(settings.theme.textColor.opacity(0.72))
+                    .foregroundStyle(settings.theme.textColor.opacity(0.76))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -156,11 +221,11 @@ public struct HelpGuideView: View {
                 .font(.caption.monospaced().weight(.semibold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                .background(settings.theme.textColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
             Spacer()
             Text(desc)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(settings.theme.textColor.opacity(0.72))
         }
     }
 }

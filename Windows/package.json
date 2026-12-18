@@ -1,7 +1,7 @@
 {
   "name": "echoread-windows",
   "productName": "阅声",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "阅声 EchoRead — 本地优先、离线可用的 Windows 电子书阅读与听书应用",
   "main": "src/main.js",
   "scripts": {

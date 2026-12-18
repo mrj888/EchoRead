@@ -532,7 +532,7 @@ public struct LibraryView: View {
                         Text(item.quote)
                             .font(.subheadline)
                         if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("批注：\(item.note)")
+                            Text(L10n.t("想法：\(item.note)", "Note: \(item.note)"))
                                 .font(.caption)
                                 .padding(8)
                                 .frame(maxWidth: .infinity, alignment: .leading)
