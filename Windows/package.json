@@ -1,7 +1,7 @@
 {
   "name": "echoread-windows",
   "productName": "阅声",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "阅声 EchoRead — 本地优先、离线可用的 Windows 电子书阅读与听书应用",
   "main": "src/main.js",
   "scripts": {
@@ -10,6 +10,7 @@
     "build:win": "electron-builder --win --x64"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "iconv-lite": "^0.6.3",
     "jszip": "^3.10.1"
   },
@@ -29,6 +30,12 @@
       "assets/**/*",
       "package.json"
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "mrj888",
+      "repo": "EchoRead",
+      "releaseType": "release"
+    },
     "win": {
       "icon": "assets/icon.ico",
       "target": [

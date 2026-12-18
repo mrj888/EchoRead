@@ -51,6 +51,7 @@ jobs:
           path: |
             Windows/dist/EchoRead-Windows-x64-Portable.exe
             Windows/dist/EchoRead-Windows-x64-Setup.exe
+            Windows/dist/latest.yml
             Windows/dist/SHA256SUMS-Windows.txt
             Windows/dist/COMMIT-Windows.txt
           if-no-files-found: error

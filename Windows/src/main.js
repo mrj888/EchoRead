@@ -4,9 +4,49 @@ const path = require('path');
 const crypto = require('crypto');
 const JSZip = require('jszip');
 const { parseBookFile } = require('./parsers');
+const { autoUpdater } = require('electron-updater');
 
 let mainWindow = null;
 let powerBlockerId = null;
+
+// ---------- 自动更新（electron-updater，仅打包后的 NSIS 安装版） ----------
+let updateStatus = { state: 'idle' };
+
+function broadcastUpdateStatus(payload) {
+  updateStatus = payload;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:status', payload);
+  }
+}
+
+function initAutoUpdater() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => broadcastUpdateStatus({ state: 'checking' }));
+  autoUpdater.on('update-available', (info) => broadcastUpdateStatus({ state: 'available', version: info && info.version }));
+  autoUpdater.on('update-not-available', () => broadcastUpdateStatus({ state: 'not-available' }));
+  autoUpdater.on('download-progress', (p) => broadcastUpdateStatus({ state: 'downloading', percent: p ? Math.round(p.percent) : 0 }));
+  autoUpdater.on('update-downloaded', (info) => {
+    broadcastUpdateStatus({ state: 'downloaded', version: info && info.version });
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'info',
+      buttons: ['立即重启安装', '稍后'],
+      defaultId: 0,
+      title: '更新已就绪',
+      message: `已下载阅声 ${info && info.version}，是否立即重启并安装？`,
+      detail: '安装完成后应用将自动重新打开。'
+    });
+    if (choice === 0) autoUpdater.quitAndInstall();
+  });
+  autoUpdater.on('error', (err) => broadcastUpdateStatus({ state: 'error', message: err && err.message }));
+
+  // 启动后后台检查一次
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 3000);
+}
 
 function libraryRoot() {
   const dir = path.join(app.getPath('userData'), 'EchoReadLibrary');
@@ -134,6 +174,7 @@ function createWindow() {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   createWindow();
+  initAutoUpdater();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -317,6 +358,18 @@ ipcMain.handle('app:open-external', (_, url) => {
     shell.openExternal(url);
   }
   return true;
+});
+
+ipcMain.handle('app:get-version', () => app.getVersion());
+
+ipcMain.handle('app:check-for-updates', async () => {
+  if (!app.isPackaged) return { state: 'dev', message: '开发模式不检查更新' };
+  try {
+    await autoUpdater.checkForUpdates();
+    return updateStatus;
+  } catch (err) {
+    return { state: 'error', message: err && err.message };
+  }
 });
 
 ipcMain.on('reader:show-context-menu', (event, payload) => {

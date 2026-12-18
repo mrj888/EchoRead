@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('echoAPI', {
   setPowerBlocker: (active) => ipcRenderer.invoke('speech:set-power-blocker', active),
   saveImage: (dataUrl) => ipcRenderer.invoke('app:save-image', dataUrl),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  getAppVersion: () => ipcRenderer.invoke('app:get-version'),
+  checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
+  onUpdateStatus: (cb) => {
+    ipcRenderer.removeAllListeners('update:status');
+    ipcRenderer.on('update:status', (_, payload) => cb(payload));
+  },
   showContextMenu: (payload) => ipcRenderer.send('reader:show-context-menu', payload),
   onContextAction: (cb) => {
     ipcRenderer.removeAllListeners('reader:context-action');

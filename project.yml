@@ -15,8 +15,9 @@ settings:
     SWIFT_VERSION: "5.9"
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "2.1.0"
-    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "2.2.0"
+    # 构建号与版本号统一编码：major*10000 + minor*100 + patch（2.2.0 → 20200），随 MARKETING_VERSION 同步递增
+    CURRENT_PROJECT_VERSION: 20200
 targets:
   EchoRead:
     type: application

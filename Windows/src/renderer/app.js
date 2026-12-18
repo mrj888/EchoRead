@@ -1140,6 +1140,35 @@ function showSettingsPanel() {
     };
     gSpace.append(lhRow, padRow, indentRow);
     body.appendChild(gSpace);
+
+    // 5. 关于与更新
+    const gAbout = document.createElement('div');
+    gAbout.className = 'settings-group';
+    gAbout.innerHTML = `<div class="settings-label">关于与更新</div>`;
+    const aboutRow = document.createElement('div');
+    aboutRow.className = 'slider-row';
+    aboutRow.innerHTML = `<span>当前版本 <b id="lbl-version">…</b></span>`;
+    const checkBtn = document.createElement('button');
+    checkBtn.className = 'chip-btn';
+    checkBtn.id = 'btn-check-update';
+    checkBtn.textContent = '检查更新';
+    aboutRow.appendChild(checkBtn);
+    gAbout.appendChild(aboutRow);
+    body.appendChild(gAbout);
+
+    window.echoAPI.getAppVersion().then((v) => {
+      const el = $('lbl-version');
+      if (el) el.textContent = v || '未知';
+    });
+    checkBtn.onclick = async () => {
+      checkBtn.textContent = '检查中…';
+      const res = await window.echoAPI.checkForUpdates();
+      checkBtn.textContent = '检查更新';
+      if (res && res.state === 'available') showToast(`发现新版本 ${res.version}，正在下载…`);
+      else if (res && res.state === 'not-available') showToast('当前已是最新版本');
+      else if (res && res.state === 'dev') showToast(res.message || '开发模式不检查更新');
+      else if (res && res.state === 'error') showToast(`检查失败：${res.message || '网络错误'}`);
+    };
   });
 }
 
@@ -1444,6 +1473,15 @@ function wireEvents() {
 // Init
 window.addEventListener('DOMContentLoaded', async () => {
   wireEvents();
+  if (window.echoAPI && window.echoAPI.onUpdateStatus) {
+    window.echoAPI.onUpdateStatus((s) => {
+      if (!s) return;
+      if (s.state === 'available') showToast(`发现新版本 ${s.version}，正在下载…`);
+      else if (s.state === 'downloading') showToast(`下载更新中 ${s.percent}%`);
+      else if (s.state === 'downloaded') showToast('更新已下载，重启后安装');
+      else if (s.state === 'not-available') showToast('当前已是最新版本');
+    });
+  }
   await refreshLibrary();
   $('speech-speed').value = String(db.settings.speechSpeed || 1);
   populateVoiceSelect();
