@@ -15,6 +15,7 @@ public enum ReaderContextAction: Sendable {
     case toggleSpeech
     case saveImage(String)
     case shareQuoteCard(String)
+    case lookupDictionary(String)
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -271,6 +272,11 @@ private final class EchoReaderWKWebView: WKWebView {
         quoteCardItem.representedObject = selected
         menu.insertItem(quoteCardItem, at: insertIndex); insertIndex += 1
 
+        let lookupItem = NSMenuItem(title: L10n.t("离线查词…", "Look Up…"), action: #selector(handleLookupDictionary(_:)), keyEquivalent: "")
+        lookupItem.target = self
+        lookupItem.representedObject = selected
+        menu.insertItem(lookupItem, at: insertIndex); insertIndex += 1
+
         menu.insertItem(NSMenuItem.separator(), at: insertIndex)
     }
 
@@ -306,6 +312,11 @@ private final class EchoReaderWKWebView: WKWebView {
     @objc private func handleShareQuoteCard(_ sender: NSMenuItem) {
         guard let text = sender.representedObject as? String else { return }
         onContextAction?(.shareQuoteCard(text))
+    }
+
+    @objc private func handleLookupDictionary(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onContextAction?(.lookupDictionary(text))
     }
 }
 

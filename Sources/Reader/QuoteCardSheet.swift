@@ -1,5 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import CoreImage
+import CoreImage.CIFilterBuiltins
 #if os(macOS)
 import AppKit
 #else
@@ -176,8 +178,11 @@ public struct QuoteCardCanvas: View {
     public let showContext: Bool
     public let showNote: Bool
     public let showDate: Bool
+    public let showQRCode: Bool
+    public let sharerSignature: String
 
     private let cardWidth: CGFloat = 376
+    private static let repoURLString = "https://github.com/mrj888/EchoRead"
 
     private var minHeight: CGFloat? {
         switch aspect {
@@ -214,6 +219,26 @@ public struct QuoteCardCanvas: View {
     private var cleanedAuthor: String {
         let a = payload.author.trimmingCharacters(in: .whitespacesAndNewlines)
         return (a.isEmpty || a == "未知作者") ? "" : a
+    }
+
+    private var cleanedSignature: String {
+        sharerSignature.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func makeQRCodeCGImage(from string: String) -> CGImage? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        // Make white pixels transparent so QR code blends seamlessly onto archival paper
+        let maskFilter = CIFilter.maskToAlpha()
+        let invertFilter = CIFilter.colorInvert()
+        invertFilter.inputImage = scaled
+        maskFilter.inputImage = invertFilter.outputImage
+        guard let alphaImage = maskFilter.outputImage else { return nil }
+        return context.createCGImage(alphaImage, from: alphaImage.extent)
     }
 
     public var body: some View {
@@ -361,21 +386,56 @@ public struct QuoteCardCanvas: View {
                                 .foregroundStyle(palette.primaryInk.opacity(0.45))
                                 .lineLimit(1)
                         }
+
+                        if !cleanedSignature.isEmpty {
+                            Text(L10n.t("分享自 \(cleanedSignature)", "Shared by \(cleanedSignature)"))
+                                .font(.system(size: 9.5, weight: .regular))
+                                .tracking(0.4)
+                                .foregroundStyle(palette.accentColor.opacity(0.8))
+                                .lineLimit(1)
+                                .padding(.top, 2)
+                        }
                     }
 
                     Spacer(minLength: 8)
 
-                    // Minimalist single seal stamp (no cluttered English label)
-                    Text("阅声")
-                        .font(.custom("STSongti-SC-Regular", size: 10.5))
-                        .tracking(1.2)
-                        .foregroundStyle(palette.accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .stroke(palette.accentColor.opacity(0.55), lineWidth: 0.75)
-                        )
+                    if showQRCode, let qrCG = Self.makeQRCodeCGImage(from: Self.repoURLString) {
+                        HStack(alignment: .bottom, spacing: 7) {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("阅声")
+                                    .font(.custom("STSongti-SC-Regular", size: 10.5))
+                                    .tracking(1.0)
+                                    .foregroundStyle(palette.accentColor)
+                                Text(L10n.t("扫码获取", "Scan App"))
+                                    .font(.system(size: 8, weight: .light))
+                                    .tracking(0.4)
+                                    .foregroundStyle(palette.primaryInk.opacity(0.4))
+                            }
+                            Image(decorative: qrCG, scale: 1.0)
+                                .interpolation(.none)
+                                .renderingMode(.template)
+                                .resizable()
+                                .frame(width: 38, height: 38)
+                                .foregroundStyle(palette.primaryInk.opacity(0.82))
+                                .padding(3)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(palette.isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.025))
+                                )
+                        }
+                    } else {
+                        // Minimalist single seal stamp
+                        Text("阅声")
+                            .font(.custom("STSongti-SC-Regular", size: 10.5))
+                            .tracking(1.2)
+                            .foregroundStyle(palette.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .stroke(palette.accentColor.opacity(0.55), lineWidth: 0.75)
+                            )
+                    }
                 }
             }
             .padding(.horizontal, 30)
@@ -420,9 +480,14 @@ public struct QuoteCardSheet: View {
     @State private var showContext: Bool
     @State private var showNote: Bool
     @State private var showDate: Bool = true
+    @State private var showQRCode: Bool = true
+    @AppStorage("echoRead.quoteCardShowSignature") private var showSignature: Bool = false
+    @AppStorage("echoRead.quoteCardSignatureText") private var signatureText: String = ""
     @State private var feedbackMessage: String?
 
-    #if !os(macOS)
+    #if os(macOS)
+    @State private var macShareAnchorView: NSView?
+    #else
     @State private var shareImage: UIImage?
     @State private var showShareSheet = false
     #endif
@@ -455,7 +520,9 @@ public struct QuoteCardSheet: View {
             aspect: aspect,
             showContext: showContext,
             showNote: showNote,
-            showDate: showDate
+            showDate: showDate,
+            showQRCode: showQRCode,
+            sharerSignature: showSignature ? signatureText : ""
         )
     }
 
@@ -571,7 +638,7 @@ public struct QuoteCardSheet: View {
                     .frame(maxWidth: 185)
                 }
 
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     if hasContext {
                         Toggle(L10n.t("上下文", "Context"), isOn: $showContext)
                             .toggleStyle(.checkboxOrSwitch)
@@ -585,33 +652,66 @@ public struct QuoteCardSheet: View {
                     Toggle(L10n.t("日期", "Date"), isOn: $showDate)
                         .toggleStyle(.checkboxOrSwitch)
                         .font(.caption)
+                    Toggle(L10n.t("二维码", "QR"), isOn: $showQRCode)
+                        .toggleStyle(.checkboxOrSwitch)
+                        .font(.caption)
                     Spacer()
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Toggle(L10n.t("署名", "By"), isOn: $showSignature)
+                        .toggleStyle(.checkboxOrSwitch)
+                        .font(.caption)
+                    if showSignature {
+                        TextField(L10n.t("输入你的名字或 @账号", "Your name or @handle"), text: $signatureText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                    } else {
+                        Spacer()
+                    }
+                }
+
+                HStack(spacing: 8) {
                     Button {
                         copyCardImage()
                     } label: {
-                        Label(L10n.t("复制图片", "Copy Image"), systemImage: "doc.on.doc")
+                        Label(L10n.t("复制", "Copy"), systemImage: "doc.on.doc")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
 
+                    #if os(macOS)
+                    Button {
+                        shareCardOnMac()
+                    } label: {
+                        Label(L10n.t("分享 / 隔空投送", "Share / AirDrop"), systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .background(MacShareAnchorRepresentable(viewRef: $macShareAnchorView))
+
                     Button {
                         saveOrShareCardImage()
                     } label: {
-                        #if os(macOS)
-                        Label(L10n.t("保存高清图片…", "Save PNG…"), systemImage: "square.and.arrow.down")
+                        Label(L10n.t("保存 PNG…", "Save PNG…"), systemImage: "square.and.arrow.down")
                             .frame(maxWidth: .infinity)
-                        #else
-                        Label(L10n.t("分享 / 存相册", "Share / Save"), systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
-                        #endif
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(initialTheme.detailColor)
                     .controlSize(.large)
+                    #else
+                    Button {
+                        saveOrShareCardImage()
+                    } label: {
+                        Label(L10n.t("分享 / 存相册", "Share / Save"), systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(initialTheme.detailColor)
+                    .controlSize(.large)
+                    #endif
                 }
             }
             .padding(.horizontal, 18)
@@ -682,6 +782,28 @@ public struct QuoteCardSheet: View {
         #endif
     }
 
+    #if os(macOS)
+    @MainActor
+    private func shareCardOnMac() {
+        guard let pngData = renderPNGData() else {
+            showFeedback(L10n.t("生成图片失败", "Failed to render image"))
+            return
+        }
+        let safeTitle = payload.bookTitle
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeTitle)-阅声金句.png")
+        try? pngData.write(to: tempURL, options: .atomic)
+        let picker = NSSharingServicePicker(items: [tempURL])
+        if let anchor = macShareAnchorView {
+            picker.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        } else if let contentView = NSApp.keyWindow?.contentView {
+            let rect = NSRect(x: contentView.bounds.midX - 10, y: 40, width: 20, height: 20)
+            picker.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
+        }
+    }
+    #endif
+
     @MainActor
     private func saveOrShareCardImage() {
         #if os(macOS)
@@ -729,7 +851,23 @@ private extension ToggleStyle where Self == SwitchToggleStyle {
     static var checkboxOrSwitch: SwitchToggleStyle { .switch }
 }
 
-#if !os(macOS)
+#if os(macOS)
+private struct MacShareAnchorRepresentable: NSViewRepresentable {
+    @Binding var viewRef: NSView?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { viewRef = view }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if viewRef !== nsView {
+            DispatchQueue.main.async { viewRef = nsView }
+        }
+    }
+}
+#else
 private struct ActivityShareSheet: UIViewControllerRepresentable {
     let items: [Any]
 

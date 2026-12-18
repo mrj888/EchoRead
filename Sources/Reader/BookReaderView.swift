@@ -85,6 +85,7 @@ public struct BookReaderView: View {
     @State private var showEditorDeleteConfirm = false
     @State private var reopenAnnotationsAfterEdit = false
     @State private var quoteCardPayload: QuoteCardPayload?
+    @State private var dictionaryLookupItem: DictionaryLookupItem?
 
     // Search state
     @State private var searchQuery = ""
@@ -327,6 +328,14 @@ public struct BookReaderView: View {
         .sheet(item: $quoteCardPayload) { payload in
             QuoteCardSheet(payload: payload, initialTheme: settings.theme) {
                 quoteCardPayload = nil
+            }
+            .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+            .tint(settings.theme.detailColor)
+            .presentationBackground(settings.theme.popupColor)
+        }
+        .sheet(item: $dictionaryLookupItem) { item in
+            DictionaryLookupSheet(term: item.term, theme: settings.theme) {
+                dictionaryLookupItem = nil
             }
             .preferredColorScheme(settings.theme == .dark ? .dark : .light)
             .tint(settings.theme.detailColor)
@@ -696,6 +705,8 @@ public struct BookReaderView: View {
                         saveBookImage(from: src)
                     case .shareQuoteCard(let quote):
                         openQuoteCard(forQuote: quote)
+                    case .lookupDictionary(let term):
+                        openDictionaryLookup(for: term)
                     }
                 }
             )
@@ -774,6 +785,14 @@ public struct BookReaderView: View {
                             speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                         } label: {
                             Label("朗读", systemImage: "play.fill")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            openDictionaryLookup(for: selectedText)
+                        } label: {
+                            Label(L10n.t("查词", "Look Up"), systemImage: "book.closed")
                                 .font(.caption.weight(.medium))
                         }
                         .buttonStyle(.plain)
@@ -864,6 +883,14 @@ public struct BookReaderView: View {
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     } label: {
                         Label("从这里朗读", systemImage: "play.fill")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        openDictionaryLookup(for: selectedText)
+                    } label: {
+                        Label(L10n.t("查词", "Look Up"), systemImage: "book.closed")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -2743,6 +2770,15 @@ public struct BookReaderView: View {
         let beforeSnippet = beforeRaw.count > 72 ? String(beforeRaw.suffix(72)) : beforeRaw
         let afterSnippet = afterRaw.count > 72 ? String(afterRaw.prefix(72)) : afterRaw
         return (beforeSnippet, afterSnippet)
+    }
+
+    private func openDictionaryLookup(for text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let term = trimmed.count > 40 ? String(trimmed.prefix(40)) : trimmed
+        dictionaryLookupItem = DictionaryLookupItem(term: term)
+        selectedText = ""
+        webBridge.clearSelection()
     }
 
     private func openQuoteCard(forQuote quote: String, note: String? = nil) {
