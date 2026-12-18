@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>阅声（EchoRead）使用说明</title>
+  <style>
+    :root {
+      --paper: #f6f0e2;
+      --card: #fbf8f1;
+      --side: #ebe2ce;
+      --ink: #43342a;
+      --muted: #766355;
+      --accent: #9b7a54;
+      --accent-soft: rgba(155, 122, 84, 0.14);
+      --border: rgba(67, 52, 42, 0.12);
+      --code-bg: rgba(67, 52, 42, 0.07);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 36px 20px 64px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.78;
+      font-size: 15.5px;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+
+    header.hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px 34px;
+      margin-bottom: 22px;
+      box-shadow: 0 8px 24px rgba(67, 52, 42, 0.04);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: 29px;
+      line-height: 1.25;
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      margin: 0;
+      color: var(--ink);
+      font-size: 15.5px;
+    }
+
+    .note-box {
+      margin-top: 16px;
+      padding: 12px 16px;
+      background: var(--side);
+      border-radius: 12px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    nav.toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 22px;
+    }
+
+    nav.toc a {
+      text-decoration: none;
+      color: var(--ink);
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      transition: background 0.15s ease;
+    }
+
+    nav.toc a:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px 30px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 16px rgba(67, 52, 42, 0.03);
+    }
+
+    h2 {
+      margin: 0 0 14px;
+      font-size: 19.5px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h3 {
+      margin: 20px 0 8px;
+      font-size: 16px;
+      color: var(--accent);
+    }
+
+    p { margin: 8px 0; }
+
+    ul, ol {
+      margin: 8px 0 12px;
+      padding-left: 22px;
+    }
+
+    li { margin: 6px 0; }
+
+    a {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    pre {
+      background: var(--side);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+
+    pre code {
+      background: transparent;
+      padding: 0;
+      font-size: 13px;
+    }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .step {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+
+    .step strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--accent);
+    }
+
+    .swatch-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 2px;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 14px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      background: rgba(67, 52, 42, 0.03);
+    }
+
+    .faq dt {
+      font-weight: 600;
+      margin-top: 14px;
+      color: var(--ink);
+    }
+
+    .faq dd {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    .warn {
+      background: rgba(182, 117, 74, 0.11);
+      border-left: 3px solid #b6754a;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 28px;
+    }
+
+    @media (max-width: 680px) {
+      .steps { grid-template-columns: 1fr; }
+      header.hero, section.card { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div class="badge">阅声 EchoRead · 上手指南</div>
+      <h1>阅声使用说明</h1>
+      <p class="lead">
+        写阅声的初衷很简单：我想要一个<strong>不弹广告、不催我注册、断网也能安静读书和听书</strong>的小工具。所有书和笔记都只存在你自己的设备里，支持 <strong>macOS 14+、iOS 17+、iPadOS 17+ 和 Windows 10/11</strong>。
+      </p>
+      <div class="note-box">
+        这页只聊怎么装、怎么用，以及几个我提前帮你想到的坑。如果你想看每个版本改了什么，直接去仓库里的 <code>CHANGELOG.md</code> 就行。
+      </div>
+    </header>
+
+    <nav class="toc">
+      <a href="#quickstart">先跑起来</a>
+      <a href="#install">装到设备上</a>
+      <a href="#library">导书和管书架</a>
+      <a href="#reading">阅读和调排版</a>
+      <a href="#notes">划线、想法和书签</a>
+      <a href="#tts">听书和换好听的人声</a>
+      <a href="#backup">备份和换机</a>
+      <a href="#shortcuts">Mac 快捷键</a>
+      <a href="#faq">常被问到的问题</a>
+    </nav>
+
+    <section class="card" id="quickstart">
+      <h2>3 步就能开始看书</h2>
+      <div class="steps">
+        <div class="step">
+          <strong>1. 下安装包</strong>
+          去 <a href="https://github.com/mrj888/EchoRead/releases">GitHub Releases</a> 拿对应你系统的包。
+        </div>
+        <div class="step">
+          <strong>2. 把书拖进来</strong>
+          打开书架，直接把本地电子书拖进窗口，或者点右上角 <code>+</code>。
+        </div>
+        <div class="step">
+          <strong>3. 调到顺眼</strong>
+          点封面开读；想听书点右上角耳机，想换字体、配色或双页点 <code>Aa</code>。
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="install">
+      <h2>装到设备上</h2>
+
+      <h3>Mac（M1–M4 和 Intel 通用）</h3>
+      <ol>
+        <li>下载 <code>EchoRead-Mac-Universal.dmg</code>，双击后把 <strong>阅声</strong> 拖进「应用程序」。</li>
+        <li>因为还没花钱买 Apple 公证证书，第一次打开大概率会被系统拦一下。先双击试开一次，再去 <strong>系统设置 → 隐私与安全性</strong> 最底下点 <strong>仍要打开</strong>。如果它直接弹「已损坏，无法打开」，在终端敲这一行回车就行：
+          <pre><code>xattr -cr /Applications/EchoRead.app</code></pre>
+        </li>
+        <li>以后更新很简单：下新版 <code>.dmg</code>，拖进「应用程序」选 <strong>替换</strong>，原来的书和笔记都在。</li>
+      </ol>
+
+      <h3>iPhone / iPad（iOS 17+）</h3>
+      <ol>
+        <li>在 Releases 里下载未签名的 <code>EchoRead-iOS-arm64.ipa</code>（手机和平板共用这一个包）。</li>
+        <li>我自己平时用电脑插线 + <a href="https://sideloadly.io/">Sideloadly</a> 装，拖进去填 Apple ID 点 <strong>Start</strong> 就完事；如果你想在手机上自动续签，可以用 <a href="https://altstore.io/">AltStore</a>、<a href="https://sidestore.io/">SideStore</a> 或者 TrollStore。</li>
+        <li>装完先别急着点开：去 <strong>设置 → 通用 → VPN 与设备管理</strong> 信任自己的证书；iOS 16 以上还要打开 <strong>设置 → 隐私与安全性 → 开发者模式</strong>（会重启一次）。</li>
+      </ol>
+      <div class="warn">
+        <strong>提醒一句：</strong>免费个人 Apple ID 自签的应用每 <strong>7 天</strong> 会过期一次。到期重签或更新版本时，<strong>千万别先删旧版</strong>，直接用同一个 Apple ID 覆盖装上去，书库、进度和笔记都不会丢。
+      </div>
+
+      <h3>Windows（10 / 11 x64）</h3>
+      <ul>
+        <li>想省事就下 <code>EchoRead-Windows-x64-Portable.exe</code>，双击直接开；想放桌面图标就下 <code>Setup.exe</code> 安装版。</li>
+        <li>如果 Releases 页面暂时还没放最新 Windows 包，登录 GitHub 去仓库的 <strong>Actions → EchoRead Windows build</strong> 产物里就能拿到。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="library">
+      <h2>导书和管书架</h2>
+      <ul>
+        <li><strong>拖进来就能读</strong>：不想点右上角 <code>+</code> 的话，直接把文件拖进书架窗口就行。同一本书我做了 SHA-256 去重，不小心拖两遍也不会变两本。</li>
+        <li><strong>支持的 16 种格式</strong>：<code>EPUB</code> <code>PDF</code> <code>MOBI</code> <code>PRC</code> <code>AZW</code> <code>AZW3</code> <code>FB2</code> <code>CBZ</code>（漫画图集），以及 <code>TXT</code>（自动认 UTF-8 / GB18030 并帮你切章节） <code>Markdown</code> <code>HTML</code> <code>WebArchive</code> <code>RTF</code> <code>DOC</code> <code>DOCX</code> <code>ODT</code>。前提是文件本身没有 DRM 加密。</li>
+        <li><strong>左边栏</strong>：<code>全部书籍</code>、<code>最近阅读</code>、<code>全部笔记</code>（能一次搜完所有书的划线和想法，点一下直接跳回原文），下面还可以点 <code>新建分组</code> 自己分类。</li>
+        <li><strong>右上角那一排图标</strong>：调色盘换 5 套主题、地球切中英文、<code>?</code> 看应用内帮助、上下箭头排序、<strong>硬盘图标</strong>（备份、恢复、语言切换、<code>检查更新</code> 都在这儿）、<code>+</code> 导书。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="reading">
+      <h2>阅读和调排版</h2>
+      <ul>
+        <li><strong>看目录和跳页</strong>：左上 <code>&lt; 书架</code> 回书库；顶栏中间的章节名带个 <code>∨</code>，点它就能拉出全书目录。左边栏也有编号目录（嫌占地方点侧栏开关收起来），最底下是三个独立入口：<strong>书签</strong>、<strong>笔记</strong>、<strong>搜索</strong>。</li>
+        <li><strong>翻页方式</strong>：点页面左右外侧边缘、按 <code>← / →</code> 或者滚轮/触控板都行，翻到章尾会自动接下一章。点正文空白处会隐藏或呼出工具栏——如果刚选中了文字，第一下会先帮你取消选区，不会误触全屏。</li>
+        <li><strong>点右上角 <code>Aa</code> 调顺眼</strong>：里面有字号、5 款中文字体（苹方黑体、优雅宋体、清秀楷体、典雅仿宋、圆润圆体），会强制盖掉那些排版很难看的电子书原字体；宽屏强烈建议试试 <strong>双页</strong>，我专门调了整行高度分页，不会把底部文字切一半。</li>
+        <li><strong>看大图和存图</strong>：书里的插图和封面点一下就能全屏放大，滚轮缩放、<code>ESC</code> 关掉。Mac / Windows 右键图片就能直接存原图，iPhone 上可以存进相册。</li>
+      </ul>
+      <div class="swatch-row">
+        <span class="swatch"><span class="dot" style="background:#EAE6E2;border:1px solid #ccc;"></span>雾灰</span>
+        <span class="swatch"><span class="dot" style="background:#F2E9D2;border:1px solid #d5c7a7;"></span>麦芽</span>
+        <span class="swatch"><span class="dot" style="background:#E6ECE2;border:1px solid #bdc9b6;"></span>橄榄</span>
+        <span class="swatch"><span class="dot" style="background:#F5F6F7;border:1px solid #cfd4d8;"></span>灰蓝</span>
+        <span class="swatch"><span class="dot" style="background:#232220;"></span>松烟</span>
+      </div>
+    </section>
+
+    <section class="card" id="notes">
+      <h2>划线、想法和书签</h2>
+      <ul>
+        <li><strong>选中文字就能记</strong>：浮动条和右键菜单都给了 <strong>3 种划线</strong>（荧光涂色、直线下划线、波浪线）和 <strong>4 个柔和的莫兰迪色</strong>，也能顺手写想法、复制，或者直接从这句开始朗读。</li>
+        <li><strong>句尾的小气泡</strong>：写过想法的划线句尾会留个小气泡。Mac 上把鼠标放上去就能预览内容，不用反复点开；手机上轻点一下气泡就能改。</li>
+        <li><strong>笔记面板</strong>：点和书签分开了，点左栏底部的 <strong>笔记</strong> 就只看划线和想法。右上角有 <code>导出笔记 ∨</code>（存成 Markdown 或直接复制）和 <code>多选</code>（批量删，每步删除我都加了二次确认，省得手滑）。书架的 <code>全部笔记</code> 能跨书搜，点右侧 <code>跳转原文</code> 就回去。</li>
+        <li><strong>按页书签</strong>：点右上角书签图标（或 <code>⌘ + B</code>）就把当前这一页记下来了，同一章的不同页可以记好几个。打开左栏底部的 <strong>书签</strong> 面板，点 <code>跳转</code> 就精准回来。</li>
+        <li><strong>全书搜索</strong>：点 <code>搜索</code> 或按 <code>⌘ + F</code>，中英文都能搜，点结果直接跳到那一章。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="tts">
+      <h2>听书（强烈建议换个好声音）</h2>
+      <ul>
+        <li><strong>接上回继续听</strong>：点右上角耳机（或按 <code>Space</code>），它会直接回到你上次停的那一句接着念，顶上耳机变成实心喇叭，左栏对应章节也会亮个小喇叭。想从某一段开始，选中那句话点「从这里开始朗读」就行。</li>
+        <li><strong>底部的听书条</strong>：从左到右是 <code>回到朗读处</code>、上一句、播放/暂停、下一句、<code>1x</code> 倍速、<strong>滑块图标（听书设置）</strong> 和 <code>×</code> 关闭。听的时候你可以随便往后翻书看别处，不会强行把你拽回去；想回去的时候点一下 <code>回到朗读处</code>。</li>
+        <li><strong>定时停止</strong>：点滑块图标进「听书设置」，能换音色，也能选 <code>15 / 30 / 60 分钟</code>、<code>播完本章</code>，或者自己填分钟数点 <code>设定</code>。切到别的 App 或锁屏都不会停，AirPods 和媒体键都能控。</li>
+      </ul>
+      <h3>别用默认机械音了，花两分钟下个免费的</h3>
+      <p>苹果系统里其实藏着几个很好听的离线中文人声，永久免费、断网也能用，Wi-Fi 下一次，下完<strong>重启阅声</strong>就能自动切过去（Mac 和 iPhone 得各下一次）：</p>
+      <ul>
+        <li><strong>Mac</strong>：系统设置 → 辅助功能 → 朗读内容 → 系统声音 → 管理声音（ⓘ）→ 搜中文，下载 <strong>悦（Yue）/ 丽莲（Lilian）/ 翰（Han）</strong> 优质版。</li>
+        <li><strong>iPhone / iPad</strong>：设置 → 辅助功能 → 朗读内容 → 声音 → 中文（中国大陆），下载 <strong>悦 / 丽莲 / 翰</strong> 高品质版。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="backup">
+      <h2>备份和换设备</h2>
+      <p>
+        因为阅声没有云同步，我放了个最稳的土办法：书架右上角点 <strong>硬盘图标 → 导出完整本地备份…</strong>，它会把你的书、封面、阅读进度、时长、分组、划线、想法和书签全打成一个 <code>.zip</code>。换手机、换电脑或者重装之前存一份，用 AirDrop 传过去再点 <strong>从本地备份恢复…</strong> 就原样回来了。
+      </p>
+    </section>
+
+    <section class="card" id="shortcuts">
+      <h2>Mac 快捷键</h2>
+      <table>
+        <thead>
+          <tr><th>按键</th><th>做什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>Space</code></td><td>播放 / 暂停听书（搜索或打字写想法时不会误触）</td></tr>
+          <tr><td><code>←</code> / <code>→</code></td><td>上一页 / 下一页（分页模式）</td></tr>
+          <tr><td><code>⌘ + ←</code> / <code>⌘ + →</code></td><td>上一章 / 下一章（PDF 为上下页）</td></tr>
+          <tr><td><code>⌘ + F</code></td><td>全书搜索</td></tr>
+          <tr><td><code>⌘ + B</code></td><td>给当前页加 / 取消书签</td></tr>
+          <tr><td><code>ESC</code></td><td>关闭全屏大图预览</td></tr>
+          <tr><td><code>⌘ + ?</code></td><td>打开阅声使用帮助</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="faq">
+      <h2>常被问到的问题</h2>
+      <dl class="faq">
+        <dt>需要登录吗？我的书会不会被传到哪里？</dt>
+        <dd>不用登录，也没有任何服务器传你的书。所有东西都在你本地设备里，所以记得偶尔点硬盘图标导个 <code>.zip</code> 备份。</dd>
+
+        <dt>为什么有的电子书拖进来打不开？</dt>
+        <dd>大概率带了 Kindle 或 Adobe 的 DRM 加密保护，阅声只读无加密的本地文件。</dd>
+
+        <dt>为什么我点开听书还是机械音？</dt>
+        <dd>系统默认语音就是那样，按上面「听书」那节把 <strong>悦 / 丽莲 / 翰</strong> 下下来，重启阅声就好了。</dd>
+
+        <dt>iPhone 过了一周打不开了怎么办？</dt>
+        <dd>这是免费 Apple ID 自签名的 7 天限制。别删旧版，用同一个 Apple ID 重签覆盖安装一遍，书和笔记都不会少。</dd>
+
+        <dt>Windows 上声音不好听或者没中文语音怎么办？</dt>
+        <dd>Windows 版用的是系统自带离线语音，去 <strong>设置 → 时间和语言 → 语音</strong> 里看看中文语音包有没有装上。</dd>
+
+        <dt>碰到 Bug 或者有想要的细节功能？</dt>
+        <dd>直接来 <a href="https://github.com/mrj888/EchoRead">GitHub 仓库</a> 的 Issues 留言就行，顺手写一下你的系统和版本号，我看到会尽快修。没有 GitHub 账号的话，也可以直接去 X 找我：<a href="https://x.com/lizooxxx">@lizooxxx</a>。</dd>
+      </dl>
+    </section>
+
+    <footer>
+      阅声（EchoRead）· <a href="https://github.com/mrj888/EchoRead">GitHub 开源主页</a> · 作者 X：<a href="https://x.com/lizooxxx">@lizooxxx</a>
+    </footer>
+  </div>
+</body>
+</html>
