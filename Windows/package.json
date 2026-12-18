@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node tests/smoke.test.js",
-    "build:win": "electron-builder --win --x64"
+    "build:win": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
