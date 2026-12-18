@@ -44,8 +44,8 @@
   </tr>
   <tr>
     <td align="center" width="55%">
-      <img src="Docs/Screenshots/mac-reader-tts.png" alt="macOS 双页阅读与离线自然人声听书" width="100%" /><br/>
-      <sub><b>离线自然人声听书</b> · 莫兰迪麦芽主题 + 精确断点续听</sub>
+      <img src="Docs/Screenshots/mac-reader-immersive.png" alt="macOS 沉浸无干扰双页阅读" width="100%" /><br/>
+      <sub><b>沉浸双页阅读</b> · 收起目录栏进入纯净双页纸感视口 + 极细莫兰迪进度条</sub>
     </td>
     <td align="center" width="45%">
       <img src="Docs/Screenshots/ios-reader-tts.png" alt="iPhone 沉浸阅读与听书面板" height="360" /><br/>
