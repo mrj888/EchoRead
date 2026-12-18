@@ -41,8 +41,8 @@ jobs:
             $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLower()
             $lines += "$h  $($f.Name)"
           }
-          $lines | Out-File -Encoding utf8 SHA256SUMS-Windows.txt
-          git rev-parse HEAD | Out-File -Encoding utf8 COMMIT-Windows.txt
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "SHA256SUMS-Windows.txt"), ($lines -join "`n") + "`n")
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "COMMIT-Windows.txt"), ((git rev-parse HEAD) + "`n"))
           Get-Content SHA256SUMS-Windows.txt
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
