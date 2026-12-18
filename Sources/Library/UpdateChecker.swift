@@ -11,11 +11,17 @@ public struct AppReleaseInfo: Equatable, Sendable {
 @MainActor
 public final class UpdateChecker: ObservableObject {
     public static let shared = UpdateChecker()
-    public static let currentVersion = "2.0.2"
+
+    public static var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
 
     @Published public var availableRelease: AppReleaseInfo? = nil
     @Published public var isChecking: Bool = false
     @Published public var lastCheckMessage: String? = nil
+
+    /// macOS 端由 App 层注入 Sparkle 更新检查动作；为空时回退到 GitHub 发布页探测。
+    public var externalUpdateCheck: (() -> Void)?
 
     private var hasCheckedOnLaunch = false
 

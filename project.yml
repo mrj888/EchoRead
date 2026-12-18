@@ -7,6 +7,9 @@ options:
 packages:
   EchoReadCore:
     path: .
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle.git
+    from: 2.11.0
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -17,8 +20,10 @@ settings:
 targets:
   EchoRead:
     type: application
-    supportedDestinations: [iOS, macOS]
-    sources: [App]
+    supportedDestinations: [iOS]
+    sources:
+      - path: App
+        excludes: [SparkleUpdater.swift]
     dependencies:
       - package: EchoReadCore
         product: EchoReadKit
@@ -30,15 +35,33 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
+  EchoReadMac:
+    type: application
+    supportedDestinations: [macOS]
+    sources: [App]
+    dependencies:
+      - package: EchoReadCore
+        product: EchoReadKit
+      - package: Sparkle
+        product: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.echoread.reader
+        PRODUCT_NAME: EchoRead
+        INFOPLIST_FILE: App/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: 阅声
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
+        TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_APP_SANDBOX: YES
         ENABLE_USER_SELECTED_FILES: readwrite
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        CODE_SIGN_ENTITLEMENTS: App/EchoRead.entitlements
   EchoReadUITests:
     type: bundle.ui-testing
-    supportedDestinations: [iOS, macOS]
+    supportedDestinations: [macOS]
     sources: [UITests]
     dependencies:
-      - target: EchoRead
+      - target: EchoReadMac
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.echoread.uitests
@@ -47,5 +70,10 @@ schemes:
     build:
       targets:
         EchoRead: all
+  EchoReadMac:
+    build:
+      targets:
+        EchoReadMac: all
+        EchoReadUITests: all
     test:
       targets: [EchoReadUITests]

@@ -244,6 +244,7 @@ public struct LibraryView: View {
         } detail: {
             ZStack(alignment: .bottom) {
                 VStack(spacing: 0) {
+                    #if !os(macOS)
                     if let release = updater.availableRelease {
                         HStack(spacing: 10) {
                             Image(systemName: "arrow.down.circle.fill")
@@ -278,6 +279,7 @@ public struct LibraryView: View {
                         .background(settings.theme.accent.opacity(0.1))
                         Divider().opacity(0.25)
                     }
+                    #endif
 
                     Group {
                         if selectedFilter == .allNotes {
@@ -440,12 +442,16 @@ public struct LibraryView: View {
                             }
                         }
                         Button {
+                            #if os(macOS)
+                            updater.externalUpdateCheck?()
+                            #else
                             Task {
                                 await updater.checkForUpdates(manual: true)
                                 if let msg = updater.lastCheckMessage {
                                     showStatus(msg)
                                 }
                             }
+                            #endif
                         } label: {
                             Label(L10n.t("检查更新 (v\(UpdateChecker.currentVersion))", "Check for Updates (v\(UpdateChecker.currentVersion))"), systemImage: "arrow.triangle.2.circlepath")
                         }

@@ -9,17 +9,22 @@
 /* Begin PBXBuildFile section */
 		1B67EBE1E6A3438BEB33895D /* EchoReadKit in Frameworks */ = {isa = PBXBuildFile; productRef = 2BC3877C58803456A98C22B5 /* EchoReadKit */; };
 		37AE495B01250CB85A394DE7 /* EchoReadUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C24DBC56B28E3BC7C627F40 /* EchoReadUITests.swift */; };
+		57AB2110ECDC53909F5EA130 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 3EAFCB52335DB9A999A5EBF9 /* Sparkle */; };
+		6C2B130EB746EDEAF15616E7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8AB258A3953D31984B58CE5F /* Assets.xcassets */; };
+		6E8AF64F433C96548109AE38 /* EchoReadKit in Frameworks */ = {isa = PBXBuildFile; productRef = D3F33F984C082C8E2CFF4EFA /* EchoReadKit */; };
+		A755D3FAC5566F85E422E7DC /* EchoReadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB288C50BD9827A2E36208B /* EchoReadApp.swift */; };
 		B1F6C560F050F937656F47C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8AB258A3953D31984B58CE5F /* Assets.xcassets */; };
 		C8869DFEAE62B2D9C7927937 /* EchoReadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BB288C50BD9827A2E36208B /* EchoReadApp.swift */; };
+		F065BF3D80577EAAF7D01B6A /* SparkleUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A121AD8293D223343C6FFD64 /* SparkleUpdater.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		13CFF5CC7688CE4874300677 /* PBXContainerItemProxy */ = {
+		47DC6FA44E71FFCE82F5647F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 78BBBFC8D9778E279EAF7A76 /* Project object */;
 			proxyType = 1;
-			remoteGlobalIDString = 62479C6D5141395C4D02E438;
-			remoteInfo = EchoRead;
+			remoteGlobalIDString = 1D2607316AA0CAFC70D321A4;
+			remoteInfo = EchoReadMac;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -29,7 +34,10 @@
 		6F8225BB0ECAFC043A601AD8 /* EchoRead.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EchoRead.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8AB258A3953D31984B58CE5F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8C24DBC56B28E3BC7C627F40 /* EchoReadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoReadUITests.swift; sourceTree = "<group>"; };
-		D3D1997D87058E24C669A91A /* EchoRead */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EchoRead; path = .; sourceTree = SOURCE_ROOT; };
+		A121AD8293D223343C6FFD64 /* SparkleUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleUpdater.swift; sourceTree = "<group>"; };
+		BAD3147CB082B29075B986C6 /* EchoRead.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EchoRead.entitlements; sourceTree = "<group>"; };
+		C9DA72214F2369D7F1EE3EF1 /* EchoReadMac.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EchoReadMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D3D1997D87058E24C669A91A /* EchoReadNative */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EchoReadNative; path = .; sourceTree = SOURCE_ROOT; };
 		FA5734ABFEEC5B32379065DF /* EchoReadUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EchoReadUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -42,13 +50,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B96B08B38DE16AA6822DB3B4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6E8AF64F433C96548109AE38 /* EchoReadKit in Frameworks */,
+				57AB2110ECDC53909F5EA130 /* Sparkle in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		02434F48E25A8C1A3F10DB15 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				D3D1997D87058E24C669A91A /* EchoRead */,
+				D3D1997D87058E24C669A91A /* EchoReadNative */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -57,8 +74,10 @@
 			isa = PBXGroup;
 			children = (
 				8AB258A3953D31984B58CE5F /* Assets.xcassets */,
+				BAD3147CB082B29075B986C6 /* EchoRead.entitlements */,
 				4BB288C50BD9827A2E36208B /* EchoReadApp.swift */,
 				2CC7BBA33DC13A1615B0F783 /* Info.plist */,
+				A121AD8293D223343C6FFD64 /* SparkleUpdater.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -77,6 +96,7 @@
 			isa = PBXGroup;
 			children = (
 				6F8225BB0ECAFC043A601AD8 /* EchoRead.app */,
+				C9DA72214F2369D7F1EE3EF1 /* EchoReadMac.app */,
 				FA5734ABFEEC5B32379065DF /* EchoReadUITests.xctest */,
 			);
 			name = Products;
@@ -93,6 +113,27 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		1D2607316AA0CAFC70D321A4 /* EchoReadMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4A5C4BEB684B82E9EDBEFA21 /* Build configuration list for PBXNativeTarget "EchoReadMac" */;
+			buildPhases = (
+				24AD3AC18AB6FCAA29F16269 /* Sources */,
+				10068BC5142526B1DBACD6A1 /* Resources */,
+				B96B08B38DE16AA6822DB3B4 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = EchoReadMac;
+			packageProductDependencies = (
+				D3F33F984C082C8E2CFF4EFA /* EchoReadKit */,
+				3EAFCB52335DB9A999A5EBF9 /* Sparkle */,
+			);
+			productName = EchoReadMac;
+			productReference = C9DA72214F2369D7F1EE3EF1 /* EchoReadMac.app */;
+			productType = "com.apple.product-type.application";
+		};
 		62479C6D5141395C4D02E438 /* EchoRead */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B7E4652B0452A23CC7084973 /* Build configuration list for PBXNativeTarget "EchoRead" */;
@@ -122,7 +163,7 @@
 			buildRules = (
 			);
 			dependencies = (
-				1D54AD666B88D67FB0E51C91 /* PBXTargetDependency */,
+				973F302FC5D9358C5491CF5B /* PBXTargetDependency */,
 			);
 			name = EchoReadUITests;
 			packageProductDependencies = (
@@ -140,12 +181,15 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					1D2607316AA0CAFC70D321A4 = {
+						ProvisioningStyle = Automatic;
+					};
 					62479C6D5141395C4D02E438 = {
 						ProvisioningStyle = Automatic;
 					};
 					8CB9E877168D5866A0720ECE = {
 						ProvisioningStyle = Automatic;
-						TestTargetID = 62479C6D5141395C4D02E438;
+						TestTargetID = 1D2607316AA0CAFC70D321A4;
 					};
 				};
 			};
@@ -159,6 +203,7 @@
 			mainGroup = 78AA078FB3CA35586909CB2D;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				08CC630C2AF9D9DEA5054B93 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				24F1B7C2B5A789471FC399D3 /* XCLocalSwiftPackageReference "." */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -167,12 +212,21 @@
 			projectRoot = "";
 			targets = (
 				62479C6D5141395C4D02E438 /* EchoRead */,
+				1D2607316AA0CAFC70D321A4 /* EchoReadMac */,
 				8CB9E877168D5866A0720ECE /* EchoReadUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		10068BC5142526B1DBACD6A1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6C2B130EB746EDEAF15616E7 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AA04F017EC4A340A570A708E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -184,6 +238,15 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		24AD3AC18AB6FCAA29F16269 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A755D3FAC5566F85E422E7DC /* EchoReadApp.swift in Sources */,
+				F065BF3D80577EAAF7D01B6A /* SparkleUpdater.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		71812E3BCDEC701EA5864919 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -203,10 +266,10 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		1D54AD666B88D67FB0E51C91 /* PBXTargetDependency */ = {
+		973F302FC5D9358C5491CF5B /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 62479C6D5141395C4D02E438 /* EchoRead */;
-			targetProxy = 13CFF5CC7688CE4874300677 /* PBXContainerItemProxy */;
+			target = 1D2607316AA0CAFC70D321A4 /* EchoReadMac */;
+			targetProxy = 47DC6FA44E71FFCE82F5647F /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -216,9 +279,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				ENABLE_APP_SANDBOX = YES;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
-				ENABLE_USER_SELECTED_FILES = readwrite;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "阅声";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
@@ -229,18 +289,45 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.reader;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
+		3AD3194A589E979BE0246354 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/EchoRead.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "阅声";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.reader;
+				PRODUCT_NAME = EchoRead;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		493FEB8FE2070E2B5A367428 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -248,12 +335,11 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.uitests;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = macosx;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = EchoRead;
+				TARGETED_DEVICE_FAMILY = "";
+				TEST_TARGET_NAME = EchoReadMac;
 			};
 			name = Debug;
 		};
@@ -261,6 +347,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -268,12 +355,11 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.uitests;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = macosx;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = EchoRead;
+				TARGETED_DEVICE_FAMILY = "";
+				TEST_TARGET_NAME = EchoReadMac;
 			};
 			name = Release;
 		};
@@ -282,9 +368,6 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				ENABLE_APP_SANDBOX = YES;
-				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
-				ENABLE_USER_SELECTED_FILES = readwrite;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "阅声";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
@@ -295,9 +378,9 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.reader;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -432,6 +515,32 @@
 			};
 			name = Debug;
 		};
+		ACE01DA1D36A22E894843BE0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/EchoRead.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_USER_SELECTED_FILES = readwrite;
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "阅声";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.echoread.reader;
+				PRODUCT_NAME = EchoRead;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -440,6 +549,15 @@
 			buildConfigurations = (
 				493FEB8FE2070E2B5A367428 /* Debug */,
 				6A0477A993381AADDC69631C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4A5C4BEB684B82E9EDBEFA21 /* Build configuration list for PBXNativeTarget "EchoReadMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3AD3194A589E979BE0246354 /* Debug */,
+				ACE01DA1D36A22E894843BE0 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -471,8 +589,28 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		08CC630C2AF9D9DEA5054B93 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		2BC3877C58803456A98C22B5 /* EchoReadKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EchoReadKit;
+		};
+		3EAFCB52335DB9A999A5EBF9 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 08CC630C2AF9D9DEA5054B93 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+		D3F33F984C082C8E2CFF4EFA /* EchoReadKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = EchoReadKit;
 		};

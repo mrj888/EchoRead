@@ -17,6 +17,11 @@ import EchoReadKit
             container = nil
             startupError = error.localizedDescription
         }
+        #if os(macOS) && !SWIFT_PACKAGE
+        // 启动 Sparkle 自动更新检查器（后台每 24 小时检查一次，菜单可手动触发）。
+        UpdateChecker.shared.externalUpdateCheck = { SparkleUpdater.shared.checkForUpdates() }
+        _ = SparkleUpdater.shared
+        #endif
     }
     var body: some Scene {
         WindowGroup {
@@ -33,6 +38,11 @@ import EchoReadKit
         #if os(macOS)
         .defaultSize(width: 1120, height: 760)
         .commands {
+            #if os(macOS) && !SWIFT_PACKAGE
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesView(updater: SparkleUpdater.shared.updater)
+            }
+            #endif
             CommandGroup(replacing: .help) {
                 Button(L10n.t("阅声使用说明", "EchoRead Help")) {
                     NotificationCenter.default.post(name: .echoReadOpenHelp, object: nil)
