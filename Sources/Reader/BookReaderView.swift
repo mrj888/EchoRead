@@ -284,6 +284,11 @@ public struct BookReaderView: View {
                 persistProgress()
             }
         }
+        .onChange(of: speech.currentWordProgress) { _, progress in
+            if speech.state == .playing && spokenChapterIndex == chapterIndex {
+                webBridge.updateSpokenProgress(progress)
+            }
+        }
         .background(keyboardShortcutsLayer)
         .fileExporter(
             isPresented: $showMarkdownExporter,
@@ -1317,6 +1322,20 @@ public struct BookReaderView: View {
                     .disabled((Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)) ?? 0) <= 0)
                 }
             }
+
+            Divider().opacity(0.25)
+
+            Toggle(isOn: $settings.speechSpotlightMode) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("聚光灯听读模式", "Spotlight Focus"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(settings.theme.textColor)
+                    Text(L10n.t("朗读时柔和淡化非当前段落，类似歌词聚焦", "Softly dim other paragraphs while listening"))
+                        .font(.caption2)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                }
+            }
+            .tint(settings.theme.detailColor)
         }
         .padding(16)
         .frame(width: 310)
@@ -2321,6 +2340,8 @@ public struct BookReaderView: View {
                 }
 
                 Section(L10n.t("听书音色", "Speech Voice")) {
+                    Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
+                        .tint(settings.theme.detailColor)
                     Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
                         Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)")).tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in

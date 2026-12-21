@@ -298,6 +298,9 @@ public final class ReaderSettingsStore: ObservableObject {
     @Published public var highlightStyle: HighlightStyle {
         didSet { UserDefaults.standard.set(highlightStyle.rawValue, forKey: "echoread.highlightStyle") }
     }
+    @Published public var speechSpotlightMode: Bool {
+        didSet { UserDefaults.standard.set(speechSpotlightMode, forKey: "echoread.speechSpotlightMode") }
+    }
     @Published public var appLanguage: AppLanguage {
         didSet {
             UserDefaults.standard.set(appLanguage.rawValue, forKey: "echoread.language")
@@ -332,6 +335,7 @@ public final class ReaderSettingsStore: ObservableObject {
         self.pageLayout = ReaderPageLayout(rawValue: d.string(forKey: "echoread.pageLayout") ?? "") ?? .single
         self.turnMode = ReaderTurnMode(rawValue: d.string(forKey: "echoread.turnMode") ?? "") ?? .scroll
         self.highlightStyle = HighlightStyle(rawValue: d.string(forKey: "echoread.highlightStyle") ?? "") ?? .marker
+        self.speechSpotlightMode = d.bool(forKey: "echoread.speechSpotlightMode")
         self.appLanguage = AppLanguage(rawValue: d.string(forKey: "echoread.language") ?? "") ?? .system
     }
 }

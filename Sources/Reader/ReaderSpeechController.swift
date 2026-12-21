@@ -37,6 +37,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public private(set) var currentSentence: String = ""
     @Published public private(set) var currentIndex: Int = 0
     @Published public private(set) var totalSentences: Int = 0
+    @Published public private(set) var currentWordProgress: Double = 0
     @Published public private(set) var errorMessage: String? = nil
     @Published public var speedMultiplier: Float = 1.0 {
         didSet {
@@ -463,6 +464,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         generation += 1
         let token = generation
+        currentWordProgress = 0
         let wasActive = synthesizer.isSpeaking || synthesizer.isPaused
         activeUtterance = nil
         if wasActive {
@@ -579,6 +581,18 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 } else {
                     self.sleepRemainingSeconds = rem - 1
                 }
+            }
+        }
+    }
+
+    nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        let total = (utterance.speechString as NSString).length
+        guard total > 0 else { return }
+        let ratio = min(max(Double(characterRange.location) / Double(total), 0), 1)
+        Task { @MainActor in
+            guard self.activeUtterance === utterance else { return }
+            if abs(ratio - self.currentWordProgress) >= 0.04 || ratio == 0 {
+                self.currentWordProgress = ratio
             }
         }
     }

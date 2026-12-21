@@ -50,6 +50,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let firstLineIndent: Bool
     public let twoPage: Bool
     public let paginated: Bool
+    public let speechSpotlight: Bool
 
     @MainActor
     public init(settings: ReaderSettingsStore) {
@@ -73,6 +74,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.firstLineIndent = settings.firstLineIndent
         self.twoPage = settings.pageLayout == .double
         self.paginated = settings.effectivePaginated
+        self.speechSpotlight = settings.speechSpotlightMode
     }
 }
 
@@ -105,6 +107,11 @@ public final class EPUBWebBridge: ObservableObject {
         eval("window.__echoJumpToSpoken && window.__echoJumpToSpoken();")
     }
 
+    public func updateSpokenProgress(_ progress: Double) {
+        let clamped = min(max(progress, 0), 1)
+        eval("window.__echoUpdateSpokenProgress && window.__echoUpdateSpokenProgress(\(clamped));")
+    }
+
     fileprivate func applyAll() {
         if let style = currentStyle { applyStyle(style) }
         applyHighlights(currentHighlights)
@@ -132,7 +139,8 @@ public final class EPUBWebBridge: ObservableObject {
             "pSpacing": style.paragraphSpacing,
             "indent": style.firstLineIndent ? 2 : 0,
             "twoPage": style.twoPage,
-            "paginated": style.paginated
+            "paginated": style.paginated,
+            "spotlight": style.speechSpotlight
         ]
         if let json = jsonString(payload) {
             eval("window.__echoApplyStyle && window.__echoApplyStyle(\(json));")
@@ -787,8 +795,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '#echo-note-tooltip.echo-tip-above::after { bottom: -5px; }' +
       '#echo-note-tooltip.echo-tip-below::after { top: -5px; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
+      'body.echo-spotlight-active p, body.echo-spotlight-active li, body.echo-spotlight-active blockquote, body.echo-spotlight-active h1, body.echo-spotlight-active h2, body.echo-spotlight-active h3, body.echo-spotlight-active h4 { opacity: 0.26; transition: opacity 0.28s ease; }' +
+      'body.echo-spotlight-active .echo-tts-host, body.echo-spotlight-active .echo-tts-host * { opacity: 1 !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
+    syncSpotlightClasses();
     setTimeout(recalcPages, 40);
   };
 
@@ -1011,16 +1022,38 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
   };
 
+  function syncSpotlightClasses() {
+    if (!document.body) return;
+    document.querySelectorAll('.echo-tts-host').forEach(function(el) {
+      el.classList.remove('echo-tts-host');
+    });
+    var ttsMarks = document.querySelectorAll('mark.echo-tts');
+    if (currentCfg.spotlight && ttsMarks.length > 0) {
+      document.body.classList.add('echo-spotlight-active');
+      ttsMarks.forEach(function(m) {
+        var host = m.closest ? m.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6') : null;
+        if (host) host.classList.add('echo-tts-host');
+      });
+    } else {
+      document.body.classList.remove('echo-spotlight-active');
+    }
+  }
+
+  var crossPageTurnedForSentence = false;
+
   window.__echoHighlightSpoken = function(sentence) {
     unwrapMarks('echo-tts');
+    crossPageTurnedForSentence = false;
     if (!sentence) {
       autoFollowSpoken = true;
+      syncSpotlightClasses();
       return;
     }
     var mark = highlightQuote(sentence, 'echo-tts', null);
     if (!mark && sentence.length > 12) {
       mark = highlightQuote(sentence.slice(0, 12), 'echo-tts', null);
     }
+    syncSpotlightClasses();
     if (!mark || !autoFollowSpoken) return;
     programmaticScrollUntil = Date.now() + 600;
     if (currentCfg.paginated) {
@@ -1038,6 +1071,38 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       var r = mark.getBoundingClientRect();
       if (r.top < 64 || r.bottom > window.innerHeight - 64) {
         mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  };
+
+  window.__echoUpdateSpokenProgress = function(progress) {
+    if (!currentCfg.paginated || !autoFollowSpoken || activePageAnimId || crossPageTurnedForSentence) return;
+    var marks = document.querySelectorAll('mark.echo-tts');
+    if (!marks || marks.length === 0) return;
+    var pw = pageWidth();
+    var scrollXNow = window.scrollX;
+    var pageWidths = {};
+    var minPage = 999999;
+    var maxPage = -1;
+    var totalW = 0;
+    for (var i = 0; i < marks.length; i++) {
+      var rects = marks[i].getClientRects();
+      for (var j = 0; j < rects.length; j++) {
+        var r = rects[j];
+        if (r.width < 1 || r.height < 1) continue;
+        var p = Math.min(Math.max(Math.floor((r.left + scrollXNow + 4) / pw), 0), Math.max(totalPageCount - 1, 0));
+        pageWidths[p] = (pageWidths[p] || 0) + r.width;
+        totalW += r.width;
+        if (p < minPage) minPage = p;
+        if (p > maxPage) maxPage = p;
+      }
+    }
+    if (maxPage > minPage && totalW > 0 && currentPageIndex === minPage) {
+      var firstFraction = (pageWidths[minPage] || 0) / totalW;
+      var threshold = Math.min(Math.max(firstFraction, 0.15), 0.90);
+      if (progress >= threshold) {
+        crossPageTurnedForSentence = true;
+        goToPage(maxPage, true);
       }
     }
   };
