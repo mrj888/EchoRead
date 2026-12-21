@@ -449,6 +449,31 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         config.websiteDataStore = .nonPersistent()
 
         let userContent = config.userContentController
+        #if os(iOS)
+        let viewportScript = WKUserScript(
+            source: """
+            (function() {
+              function ensureViewport() {
+                var head = document.head || document.documentElement;
+                if (!head) return;
+                var meta = document.querySelector('meta[name="viewport"]');
+                if (!meta) {
+                  meta = document.createElement('meta');
+                  meta.name = 'viewport';
+                  head.insertBefore(meta, head.firstChild);
+                }
+                meta.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+              }
+              ensureViewport();
+              document.addEventListener('DOMContentLoaded', ensureViewport, { once: true });
+            })();
+            """,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        )
+        userContent.addUserScript(viewportScript)
+        #endif
         let script = WKUserScript(source: Self.readerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
         userContent.addUserScript(script)
         userContent.add(self, contentWorld: .defaultClient, name: "echoSelection")
@@ -712,6 +737,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
   window.__echoApplyStyle = function(cfg) {
     currentCfg = cfg;
+    if (document.head) {
+      var vpMeta = document.querySelector('meta[name="viewport"]');
+      if (!vpMeta) {
+        vpMeta = document.createElement('meta');
+        vpMeta.name = 'viewport';
+        document.head.insertBefore(vpMeta, document.head.firstChild);
+      }
+      if (vpMeta.content.indexOf('width=device-width') === -1) {
+        vpMeta.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
+      }
+    }
     if (!styleEl.parentNode && document.head) document.head.appendChild(styleEl);
 
     var layoutCSS = '';
@@ -823,7 +859,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
     syncSpotlightClasses();
-    setTimeout(recalcPages, 40);
+    setTimeout(function() {
+      if (currentCfg && Math.abs(pageWidth() - vw) > 20) {
+        window.__echoApplyStyle(currentCfg);
+        return;
+      }
+      recalcPages();
+    }, 50);
   };
 
   function unwrapMarks(cls) {
