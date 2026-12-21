@@ -2206,7 +2206,7 @@ public struct BookReaderView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section(L10n.t("字体与字号", "Font & Size")) {
+                Section {
                     // 1. 跨设备人体工学 4 档预设：小 / 标准 / 偏大 / 超大
                     HStack(spacing: 8) {
                         ForEach(ReaderFontSizePreset.allCases) { preset in
@@ -2217,7 +2217,7 @@ public struct BookReaderView: View {
                                 Text(preset.displayName)
                                     .font(.subheadline.weight(isActive ? .semibold : .regular))
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 7)
+                                    .padding(.vertical, 8)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             .fill(isActive ? settings.theme.accent.opacity(0.18) : Color.secondary.opacity(0.08))
@@ -2227,14 +2227,16 @@ public struct BookReaderView: View {
                                             .stroke(isActive ? settings.theme.accent : .clear, lineWidth: 1.2)
                                     )
                                     .foregroundStyle(isActive ? settings.theme.detailColor : settings.theme.textColor)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.borderless)
                         }
                     }
                     .padding(.vertical, 2)
 
                     // 2. 9 档精准刻度微调（A- / 刻度滑轨 / A+）
                     let sizeSteps = ReaderFontSizePreset.steps(compact: isCompactLayout)
+                    let activeIdx = settings.nearestFontSizeStepIndex(compact: isCompactLayout)
                     let stepBinding = Binding<Double>(
                         get: { Double(settings.nearestFontSizeStepIndex(compact: isCompactLayout)) },
                         set: { newIndex in
@@ -2249,10 +2251,16 @@ public struct BookReaderView: View {
                             } label: {
                                 Text("A-")
                                     .font(.subheadline.weight(.medium))
-                                    .frame(width: 34, height: 28)
+                                    .frame(width: 38, height: 30)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.secondary.opacity(0.12))
+                                    )
+                                    .foregroundStyle(activeIdx <= 0 ? settings.theme.textColor.opacity(0.32) : settings.theme.textColor)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(settings.nearestFontSizeStepIndex(compact: isCompactLayout) <= 0)
+                            .buttonStyle(.borderless)
+                            .disabled(activeIdx <= 0)
 
                             Slider(value: stepBinding, in: 0...Double(sizeSteps.count - 1), step: 1)
                                 .tint(settings.theme.accent)
@@ -2262,23 +2270,23 @@ public struct BookReaderView: View {
                             } label: {
                                 Text("A+")
                                     .font(.subheadline.weight(.semibold))
-                                    .frame(width: 34, height: 28)
+                                    .frame(width: 38, height: 30)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.secondary.opacity(0.12))
+                                    )
+                                    .foregroundStyle(activeIdx >= sizeSteps.count - 1 ? settings.theme.textColor.opacity(0.32) : settings.theme.textColor)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.bordered)
-                            .disabled(settings.nearestFontSizeStepIndex(compact: isCompactLayout) >= sizeSteps.count - 1)
-
-                            Text("\(Int(settings.fontSize)) pt")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(width: 38, alignment: .trailing)
+                            .buttonStyle(.borderless)
+                            .disabled(activeIdx >= sizeSteps.count - 1)
                         }
 
-                        // 刻度指示点
+                        // 刻度指示点（与左右按钮等宽对称）
                         HStack {
-                            Spacer().frame(width: 44)
+                            Spacer().frame(width: 48)
                             HStack(spacing: 0) {
                                 ForEach(0..<sizeSteps.count, id: \.self) { idx in
-                                    let activeIdx = settings.nearestFontSizeStepIndex(compact: isCompactLayout)
                                     Circle()
                                         .fill(idx == activeIdx ? settings.theme.detailColor : settings.theme.textColor.opacity(0.22))
                                         .frame(width: idx == activeIdx ? 6 : 4, height: idx == activeIdx ? 6 : 4)
@@ -2287,7 +2295,7 @@ public struct BookReaderView: View {
                                     }
                                 }
                             }
-                            Spacer().frame(width: 88)
+                            Spacer().frame(width: 48)
                         }
                     }
 
@@ -2333,11 +2341,20 @@ public struct BookReaderView: View {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
                                 )
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.borderless)
                         }
                     }
                     .padding(.vertical, 4)
+                } header: {
+                    HStack {
+                        Text(L10n.t("字体与字号", "Font & Size"))
+                        Spacer()
+                        Text("\(Int(settings.fontSize)) pt")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section(L10n.t("书架与阅读配色", "Library & Reader Theme")) {
@@ -2382,8 +2399,9 @@ public struct BookReaderView: View {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .fill(settings.theme == theme ? theme.selectedColor.opacity(0.45) : .clear)
                                 )
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.borderless)
                         }
                     }
                     .padding(.vertical, 4)
