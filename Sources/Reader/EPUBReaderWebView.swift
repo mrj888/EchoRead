@@ -43,6 +43,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let bubbleBgHex: String
     public let bubbleFgHex: String
     public let fontFamilyCSS: String
+    public let fontWeightCSS: Int
     public let fontSize: Double
     public let lineHeight: Double
     public let horizontalPadding: Double
@@ -67,6 +68,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
             self.bubbleFgHex = settings.theme.backgroundHex
         }
         self.fontFamilyCSS = settings.fontFamily.cssFamily
+        self.fontWeightCSS = settings.fontWeight.cssWeight
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
         self.horizontalPadding = settings.horizontalPadding
@@ -133,6 +135,8 @@ public final class EPUBWebBridge: ObservableObject {
             "bubbleBg": style.bubbleBgHex,
             "bubbleFg": style.bubbleFgHex,
             "font": style.fontFamilyCSS,
+            "weight": style.fontWeightCSS,
+            "fontFaceCSS": ReaderFontManager.webFontFaceCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
             "pad": style.horizontalPadding,
@@ -438,7 +442,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
 
     func makeWebView() -> WKWebView {
+        ReaderFontManager.registerBundledFontsIfNeeded()
         let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(EchoReadFontSchemeHandler(), forURLScheme: ReaderFontManager.scheme)
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.websiteDataStore = .nonPersistent()
 
@@ -759,15 +765,26 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         '}';
     }
 
+    if (cfg.fontFaceCSS && !document.getElementById('echo-font-faces')) {
+      var fontEl = document.createElement('style');
+      fontEl.id = 'echo-font-faces';
+      fontEl.textContent = cfg.fontFaceCSS;
+      (document.head || document.documentElement).appendChild(fontEl);
+    }
     styleEl.textContent =
       'html, body {' +
       '  background-color: ' + cfg.bg + ' !important;' +
       '  color: ' + cfg.fg + ' !important;' +
       '  font-family: ' + cfg.font + ' !important;' +
+      '  font-weight: ' + (cfg.weight || 400) + ' !important;' +
       '  font-size: ' + cfg.size + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
       '  letter-spacing: 0.025em;' +
       '  line-break: strict;' +
+      '  -webkit-text-size-adjust: 100% !important;' +
+      '  text-size-adjust: 100% !important;' +
+      '  font-kerning: normal;' +
+      '  font-feature-settings: "palt" 1;' +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: normal;' +
       '}' +
@@ -776,11 +793,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
       '  font-family: inherit !important;' +
+      '  font-weight: inherit;' +
       '  font-size: inherit !important;' +
       '  line-height: inherit !important;' +
       '}' +
+      'b, strong { font-weight: 600 !important; }' +
       'p { margin: ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
+      'h1 { font-size: 1.48em !important; font-weight: 600 !important; }' +
+      'h2 { font-size: 1.28em !important; font-weight: 600 !important; }' +
+      'h3 { font-size: 1.14em !important; font-weight: 500 !important; }' +
+      'h4 { font-size: 1.05em !important; font-weight: 500 !important; }' +
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +

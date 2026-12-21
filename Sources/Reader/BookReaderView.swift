@@ -317,6 +317,7 @@ public struct BookReaderView: View {
             .tint(settings.theme.detailColor)
             .presentationBackground(settings.theme.popupColor)
             .presentationDetents([.medium, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationDragIndicator(.visible)
         }
         #endif
@@ -2206,38 +2207,131 @@ public struct BookReaderView: View {
         NavigationStack {
             Form {
                 Section(L10n.t("字体与字号", "Font & Size")) {
-                    HStack {
-                        Text(L10n.t("字号 \(Int(settings.fontSize)) pt", "Size \(Int(settings.fontSize)) pt"))
-                        Spacer()
-                        Button("A-") { settings.fontSize = max(12, settings.fontSize - 1) }
-                            .buttonStyle(.bordered)
-                        Button("A+") { settings.fontSize = min(36, settings.fontSize + 1) }
-                            .buttonStyle(.bordered)
+                    // 1. 跨设备人体工学 4 档预设：小 / 标准 / 偏大 / 超大
+                    HStack(spacing: 8) {
+                        ForEach(ReaderFontSizePreset.allCases) { preset in
+                            let isActive = settings.activeFontSizePreset(compact: isCompactLayout) == preset
+                            Button {
+                                settings.fontSize = preset.pointSize(compact: isCompactLayout)
+                            } label: {
+                                Text(preset.displayName)
+                                    .font(.subheadline.weight(isActive ? .semibold : .regular))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(isActive ? settings.theme.accent.opacity(0.18) : Color.secondary.opacity(0.08))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(isActive ? settings.theme.accent : .clear, lineWidth: 1.2)
+                                    )
+                                    .foregroundStyle(isActive ? settings.theme.detailColor : settings.theme.textColor)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(settings.theme.accent)
+                    .padding(.vertical, 2)
 
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84))], spacing: 10) {
+                    // 2. 9 档精准刻度微调（A- / 刻度滑轨 / A+）
+                    let sizeSteps = ReaderFontSizePreset.steps(compact: isCompactLayout)
+                    let stepBinding = Binding<Double>(
+                        get: { Double(settings.nearestFontSizeStepIndex(compact: isCompactLayout)) },
+                        set: { newIndex in
+                            let idx = min(max(Int(newIndex.rounded()), 0), sizeSteps.count - 1)
+                            settings.fontSize = sizeSteps[idx]
+                        }
+                    )
+                    VStack(spacing: 6) {
+                        HStack(spacing: 10) {
+                            Button {
+                                settings.stepFontSize(delta: -1, compact: isCompactLayout)
+                            } label: {
+                                Text("A-")
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(width: 34, height: 28)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(settings.nearestFontSizeStepIndex(compact: isCompactLayout) <= 0)
+
+                            Slider(value: stepBinding, in: 0...Double(sizeSteps.count - 1), step: 1)
+                                .tint(settings.theme.accent)
+
+                            Button {
+                                settings.stepFontSize(delta: 1, compact: isCompactLayout)
+                            } label: {
+                                Text("A+")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(width: 34, height: 28)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(settings.nearestFontSizeStepIndex(compact: isCompactLayout) >= sizeSteps.count - 1)
+
+                            Text("\(Int(settings.fontSize)) pt")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 38, alignment: .trailing)
+                        }
+
+                        // 刻度指示点
+                        HStack {
+                            Spacer().frame(width: 44)
+                            HStack(spacing: 0) {
+                                ForEach(0..<sizeSteps.count, id: \.self) { idx in
+                                    let activeIdx = settings.nearestFontSizeStepIndex(compact: isCompactLayout)
+                                    Circle()
+                                        .fill(idx == activeIdx ? settings.theme.detailColor : settings.theme.textColor.opacity(0.22))
+                                        .frame(width: idx == activeIdx ? 6 : 4, height: idx == activeIdx ? 6 : 4)
+                                    if idx < sizeSteps.count - 1 {
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                            }
+                            Spacer().frame(width: 88)
+                        }
+                    }
+
+                    // 3. 字重切换：轻盈 / 标准
+                    HStack {
+                        Text(L10n.t("字重", "Weight"))
+                            .font(.subheadline)
+                        Spacer()
+                        Picker(L10n.t("字重", "Weight"), selection: $settings.fontWeight) {
+                            ForEach(ReaderFontWeight.allCases) { weight in
+                                Text(weight.displayName).tag(weight)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 160)
+                    }
+
+                    // 4. 精选四款字体（内置霞鹜文楷 + Inter，跨端一致）
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(ReaderFontFamily.allCases) { font in
+                            let isSelected = settings.fontFamily == font
                             Button {
                                 settings.fontFamily = font
                             } label: {
-                                VStack(spacing: 4) {
-                                    Text(L10n.t("阅声", "Aa"))
-                                        .font(font.previewFontName.map { .custom($0, size: 17) } ?? .body)
-                                        .foregroundStyle(settings.fontFamily == font ? settings.theme.accent : .primary)
+                                VStack(spacing: 3) {
+                                    Text(font.previewSample)
+                                        .font(font.previewFontName(weight: settings.fontWeight).map { .custom($0, size: 18) } ?? .body)
+                                        .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor)
                                     Text(font.displayName)
+                                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? settings.theme.detailColor : .primary)
+                                    Text(font.subtitle)
                                         .font(.caption2)
-                                        .foregroundStyle(settings.fontFamily == font ? settings.theme.accent : .secondary)
+                                        .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
+                                .padding(.vertical, 9)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(settings.fontFamily == font ? settings.theme.accent.opacity(0.12) : Color.secondary.opacity(0.08))
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(isSelected ? settings.theme.accent.opacity(0.14) : Color.secondary.opacity(0.08))
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(settings.fontFamily == font ? settings.theme.accent : .clear, lineWidth: 1.5)
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
                                 )
                             }
                             .buttonStyle(.plain)

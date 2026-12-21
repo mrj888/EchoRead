@@ -117,42 +117,134 @@ public enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
 }
 
 public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
-    case pingfang
+    case wenkai
     case songti
+    case pingfang
     case kaiti
-    case fangsong
-    case yuanti
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .pingfang: return L10n.t("苹方黑体", "Sans")
-        case .songti: return L10n.t("优雅宋体", "Serif")
-        case .kaiti: return L10n.t("清秀楷体", "Kaiti")
-        case .fangsong: return L10n.t("典雅仿宋", "FangSong")
-        case .yuanti: return L10n.t("圆润圆体", "Rounded")
+        case .wenkai:   return L10n.t("霞鹜文楷", "WenKai")
+        case .songti:   return L10n.t("书卷宋体", "Songti")
+        case .pingfang: return L10n.t("Inter 现代", "Inter Sans")
+        case .kaiti:    return L10n.t("清秀楷体", "Kaiti")
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .wenkai:   return L10n.t("温润书卷", "Literary")
+        case .songti:   return L10n.t("精装印刷", "Editorial")
+        case .pingfang: return L10n.t("清爽混排", "Modern")
+        case .kaiti:    return L10n.t("传统手书", "Classic")
         }
     }
 
     public var cssFamily: String {
         switch self {
-        case .pingfang: return "'PingFang SC', 'Hiragino Sans GB', -apple-system, BlinkMacSystemFont, sans-serif"
-        case .songti: return "'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif"
-        case .kaiti: return "'Kaiti SC', 'STKaiti', 'BiauKai', 'Songti SC', serif"
-        case .fangsong: return "'STFangsong', 'FangSong', 'Songti SC', Georgia, serif"
-        case .yuanti: return "'Yuanti SC', 'STYuanti-SC-Regular', 'PingFang SC', sans-serif"
+        case .wenkai:   return "'LXGW WenKai Lite', 'Kaiti SC', 'STKaiti', 'Songti SC', serif"
+        case .songti:   return "'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif"
+        case .pingfang: return "'Inter', 'PingFang SC', 'Hiragino Sans GB', -apple-system, BlinkMacSystemFont, sans-serif"
+        case .kaiti:    return "'Kaiti SC', 'STKaiti', 'LXGW WenKai Lite', 'Songti SC', serif"
         }
     }
 
-    public var previewFontName: String? {
+    public func previewFontName(weight: ReaderFontWeight) -> String? {
         switch self {
-        case .pingfang: return "PingFangSC-Regular"
-        case .songti: return "Songti SC"
-        case .kaiti: return "Kaiti SC"
-        case .fangsong: return "STFangsong"
-        case .yuanti: return "Yuanti SC"
+        case .wenkai:
+            return "LXGWWenKaiLite-Regular"
+        case .songti:
+            return weight == .light ? "STSongti-SC-Light" : "STSongti-SC-Regular"
+        case .pingfang:
+            return weight == .light ? "PingFangSC-Light" : "PingFangSC-Regular"
+        case .kaiti:
+            return "Kaiti SC"
         }
+    }
+
+    public var previewSample: String {
+        switch self {
+        case .pingfang: return L10n.t("Aa 阅声", "Aa 123")
+        default:        return L10n.t("阅声", "Aa")
+        }
+    }
+
+    static func restored(from raw: String?) -> ReaderFontFamily {
+        switch raw {
+        case "wenkai": return .wenkai
+        case "songti", "fangsong": return .songti
+        case "pingfang", "yuanti": return .pingfang
+        case "kaiti": return .kaiti
+        default: return .wenkai
+        }
+    }
+}
+
+public enum ReaderFontWeight: String, CaseIterable, Identifiable, Sendable {
+    case light
+    case regular
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .light:   return L10n.t("轻盈", "Light")
+        case .regular: return L10n.t("标准", "Regular")
+        }
+    }
+
+    public var cssWeight: Int {
+        switch self {
+        case .light:   return 300
+        case .regular: return 400
+        }
+    }
+}
+
+public enum ReaderFontSizePreset: String, CaseIterable, Identifiable, Sendable {
+    case small
+    case standard
+    case large
+    case xlarge
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .small:    return L10n.t("小", "Small")
+        case .standard: return L10n.t("标准", "Standard")
+        case .large:    return L10n.t("偏大", "Large")
+        case .xlarge:   return L10n.t("超大", "XL")
+        }
+    }
+
+    /// Ergonomic point sizes tuned for viewing distance & screen width:
+    /// - Compact (iPhone ~30cm): 15 / 17 / 20 / 24 pt
+    /// - Regular (iPad & Mac ~50cm): 16 / 19 / 22 / 26 pt
+    public func pointSize(compact: Bool) -> Double {
+        if compact {
+            switch self {
+            case .small:    return 15
+            case .standard: return 17
+            case .large:    return 20
+            case .xlarge:   return 24
+            }
+        } else {
+            switch self {
+            case .small:    return 16
+            case .standard: return 19
+            case .large:    return 22
+            case .xlarge:   return 26
+            }
+        }
+    }
+
+    public static func steps(compact: Bool) -> [Double] {
+        compact
+            ? [14, 15, 16, 17, 18, 20, 22, 24, 28]
+            : [15, 16, 17, 19, 21, 22, 24, 26, 30]
     }
 }
 
@@ -280,6 +372,9 @@ public final class ReaderSettingsStore: ObservableObject {
     @Published public var fontFamily: ReaderFontFamily {
         didSet { UserDefaults.standard.set(fontFamily.rawValue, forKey: "echoread.fontFamily") }
     }
+    @Published public var fontWeight: ReaderFontWeight {
+        didSet { UserDefaults.standard.set(fontWeight.rawValue, forKey: "echoread.fontWeight") }
+    }
     @Published public var horizontalPadding: Double {
         didSet { UserDefaults.standard.set(horizontalPadding, forKey: "echoread.padding") }
     }
@@ -319,14 +414,37 @@ public final class ReaderSettingsStore: ObservableObject {
         pageLayout == .double || turnMode == .paginated
     }
 
+    public func activeFontSizePreset(compact: Bool) -> ReaderFontSizePreset? {
+        ReaderFontSizePreset.allCases.first { abs($0.pointSize(compact: compact) - fontSize) < 0.5 }
+    }
+
+    public func nearestFontSizeStepIndex(compact: Bool) -> Int {
+        let steps = ReaderFontSizePreset.steps(compact: compact)
+        return steps.enumerated().min(by: { abs($0.element - fontSize) < abs($1.element - fontSize) })?.offset ?? 3
+    }
+
+    public func stepFontSize(delta: Int, compact: Bool) {
+        let steps = ReaderFontSizePreset.steps(compact: compact)
+        let current = nearestFontSizeStepIndex(compact: compact)
+        let target = min(max(current + delta, 0), steps.count - 1)
+        fontSize = steps[target]
+    }
+
     private init() {
+        ReaderFontManager.registerBundledFontsIfNeeded()
         let d = UserDefaults.standard
         self.theme = ReaderTheme.restored(from: d.string(forKey: "echoread.theme"))
         let size = d.double(forKey: "echoread.fontSize")
-        self.fontSize = size >= 12 && size <= 36 ? size : 19
+        #if os(iOS)
+        let defaultSize: Double = 17
+        #else
+        let defaultSize: Double = 19
+        #endif
+        self.fontSize = size >= 12 && size <= 36 ? size : defaultSize
         let lh = d.double(forKey: "echoread.lineHeight")
         self.lineHeight = lh >= 1.3 && lh <= 2.4 ? lh : 1.75
-        self.fontFamily = ReaderFontFamily(rawValue: d.string(forKey: "echoread.fontFamily") ?? "") ?? .songti
+        self.fontFamily = ReaderFontFamily.restored(from: d.string(forKey: "echoread.fontFamily"))
+        self.fontWeight = ReaderFontWeight(rawValue: d.string(forKey: "echoread.fontWeight") ?? "") ?? .regular
         let pad = d.double(forKey: "echoread.padding")
         self.horizontalPadding = pad >= 16 && pad <= 120 ? pad : 48
         let pSpacing = d.double(forKey: "echoread.paragraphSpacing")
