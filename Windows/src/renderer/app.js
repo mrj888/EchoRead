@@ -9,12 +9,52 @@ const THEMES = {
 };
 
 const FONTS = {
-  yahei:    { name: '微软雅黑', css: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif' },
-  songti:   { name: '优雅宋体', css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif' },
-  kaiti:    { name: '清秀楷体', css: '"KaiTi", "STKaiti", "Kaiti SC", serif' },
-  fangsong: { name: '典雅仿宋', css: '"FangSong", "STFangsong", "SimSun", serif' },
-  heiti:    { name: '经典黑体', css: '"SimHei", "Microsoft YaHei", sans-serif' }
+  wenkai: { name: '霞鹜文楷', sub: '温润书卷', sample: '阅声', css: '"LXGW WenKai Lite", "KaiTi", "STKaiti", serif' },
+  songti: { name: '书卷宋体', sub: '精装印刷', sample: '阅声', css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif' },
+  inter:  { name: 'Inter 现代', sub: '清爽混排', sample: 'Aa 阅声', css: '"Inter", "Microsoft YaHei UI", "PingFang SC", sans-serif' },
+  kaiti:  { name: '清秀楷体', sub: '传统手书', sample: '阅声', css: '"KaiTi", "STKaiti", "LXGW WenKai Lite", serif' }
 };
+
+const FONT_SIZE_PRESETS = [
+  { key: 'small',    label: '小',   size: 16 },
+  { key: 'standard', label: '标准', size: 19 },
+  { key: 'large',    label: '偏大', size: 22 },
+  { key: 'xlarge',   label: '超大', size: 26 }
+];
+const FONT_SIZE_STEPS = [15, 16, 17, 19, 21, 22, 24, 26, 30];
+
+function resolveFont(key) {
+  if (FONTS[key]) return FONTS[key];
+  if (key === 'yahei' || key === 'heiti') return FONTS.inter;
+  if (key === 'fangsong') return FONTS.songti;
+  return FONTS.wenkai;
+}
+
+const ZH_POLYPHONE_REGEX_RULES = [
+  [/(?<![项节题盲书醒夺刺数科类账栏面瞩剧曲耳满在触炫耀悦侧反过入注刮条细纲名篇子品头眉])目的(?!地)/g, '目帝'],
+  [/的确(?!实|定|认|切|凿|证|信|保|立|诊|权)/g, '敌确'],
+  [/(?<![相类近酷])似的/g, '是的']
+];
+const ZH_POLYPHONE_EXACT_RULES = [
+  ['角色', '决色'], ['主角', '主决'], ['配角', '配决'],
+  ['校对', '叫对'], ['校正', '叫正'], ['校准', '叫准'], ['发酵', '发叫'],
+  ['执着', '执卓'], ['沉着', '沉卓'], ['着重', '卓重'], ['着眼', '卓眼'],
+  ['着手', '卓手'], ['着力', '卓力'], ['着陆', '卓陆'], ['着想', '卓想'],
+  ['尽量', '紧量'], ['尽管', '紧管'], ['尽快', '紧快'], ['尽早', '紧早'], ['尽可能', '紧可能'],
+  ['自给自足', '自己自足'], ['供给', '供己'], ['补给', '补己'],
+  ['血泊', '血坡'], ['湖泊', '湖坡'],
+  ['单薄', '单博'], ['刻薄', '刻博'], ['淡薄', '淡博'], ['微薄', '微博'], ['浅薄', '浅博'], ['厚此薄彼', '厚此博彼'],
+  ['憎恶', '憎务'], ['厌恶', '厌务'], ['好恶', '耗务'], ['可恶', '可务'], ['深恶痛绝', '深务痛绝']
+];
+
+function correctChinesePronunciation(text) {
+  let out = String(text || '');
+  for (const [re, rep] of ZH_POLYPHONE_REGEX_RULES) out = out.replace(re, rep);
+  for (const [target, rep] of ZH_POLYPHONE_EXACT_RULES) {
+    if (out.includes(target)) out = out.split(target).join(rep);
+  }
+  return out;
+}
 
 const HL_COLORS = {
   yellow: { name: '暖麦黄', rgba: 'rgba(216, 181, 101, 0.36)' },
@@ -277,7 +317,7 @@ function isPaginated() {
 function applyReaderSettings() {
   const s = db.settings;
   const theme = THEMES[s.theme] || THEMES.malt;
-  const font = FONTS[s.fontFamily] || FONTS.songti;
+  const font = resolveFont(s.fontFamily);
   const root = document.documentElement;
   root.style.setProperty('--echo-blue', theme.accent);
   root.style.setProperty('--bg', theme.bg);
@@ -293,6 +333,8 @@ function applyReaderSettings() {
   $('btn-layout-toggle').classList.toggle('active', s.pageLayout === 'double');
 
   art.style.fontFamily = font.css;
+  art.style.fontWeight = s.fontWeight === 'light' ? '300' : '400';
+  art.style.fontFeatureSettings = '"palt" 1';
   art.style.fontSize = `${s.fontSize}px`;
   art.style.lineHeight = String(s.lineHeight);
 
@@ -678,7 +720,8 @@ function speakCurrentSentence() {
     highlightSpokenInDOM(sentence);
   }
 
-  const u = new SpeechSynthesisUtterance(sentence);
+  const spokenText = speech.isEnglishBook ? sentence : correctChinesePronunciation(sentence);
+  const u = new SpeechSynthesisUtterance(spokenText);
   const voice = resolveSpeechVoice();
   if (voice) u.voice = voice;
   u.lang = speech.isEnglishBook ? 'en-US' : 'zh-CN';
@@ -1035,24 +1078,85 @@ function showSettingsPanel() {
     // 1. Font & Size at the VERY TOP
     const gFont = document.createElement('div');
     gFont.className = 'settings-group';
-    gFont.innerHTML = `<div class="settings-label">字体与字号</div>`;
+    gFont.innerHTML = `<div class="settings-label" style="display:flex;justify-content:space-between;align-items:center;"><span>字体与字号</span><span id="lbl-size-top" style="font-variant-numeric:tabular-nums;opacity:0.75;">${s.fontSize} pt</span></div>`;
+
+    const presetRow = document.createElement('div');
+    presetRow.className = 'chip-grid';
+    presetRow.style.gridTemplateColumns = 'repeat(4, 1fr)';
+    presetRow.style.marginBottom = '10px';
+    FONT_SIZE_PRESETS.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `chip-btn${Math.abs(s.fontSize - p.size) < 0.5 ? ' active' : ''}`;
+      btn.textContent = p.label;
+      btn.onclick = () => {
+        s.fontSize = p.size;
+        applyReaderSettings();
+        persistDB();
+        showSettingsPanel();
+      };
+      presetRow.appendChild(btn);
+    });
+    gFont.appendChild(presetRow);
+
+    const nearestStepIdx = () => {
+      let best = 0;
+      let bestDiff = Infinity;
+      FONT_SIZE_STEPS.forEach((val, i) => {
+        const d = Math.abs(val - s.fontSize);
+        if (d < bestDiff) { bestDiff = d; best = i; }
+      });
+      return best;
+    };
     const sizeRow = document.createElement('div');
     sizeRow.className = 'slider-row';
-    sizeRow.innerHTML = `<span>字号 <b id="lbl-size">${s.fontSize}</b> pt</span><input type="range" min="12" max="36" step="1" value="${s.fontSize}" />`;
-    sizeRow.querySelector('input').oninput = (e) => {
-      s.fontSize = Number(e.target.value);
-      sizeRow.querySelector('#lbl-size').textContent = s.fontSize;
+    sizeRow.style.gap = '8px';
+    sizeRow.innerHTML = `<button type="button" id="btn-font-dec" class="chip-btn" style="padding:4px 10px;">A-</button><input id="rng-font-step" type="range" min="0" max="${FONT_SIZE_STEPS.length - 1}" step="1" value="${nearestStepIdx()}" style="flex:1;" /><button type="button" id="btn-font-inc" class="chip-btn" style="padding:4px 10px;">A+</button>`;
+    const syncSize = (idx) => {
+      const clamped = Math.max(0, Math.min(FONT_SIZE_STEPS.length - 1, idx));
+      s.fontSize = FONT_SIZE_STEPS[clamped];
+      applyReaderSettings();
+      persistDB();
+      showSettingsPanel();
+    };
+    sizeRow.querySelector('#btn-font-dec').onclick = () => syncSize(nearestStepIdx() - 1);
+    sizeRow.querySelector('#btn-font-inc').onclick = () => syncSize(nearestStepIdx() + 1);
+    sizeRow.querySelector('#rng-font-step').oninput = (e) => {
+      const idx = Number(e.target.value);
+      s.fontSize = FONT_SIZE_STEPS[idx];
+      const lbl = gFont.querySelector('#lbl-size-top');
+      if (lbl) lbl.textContent = `${s.fontSize} pt`;
       applyReaderSettings();
       persistDB();
     };
     gFont.appendChild(sizeRow);
 
+    const weightRow = document.createElement('div');
+    weightRow.className = 'chip-grid';
+    weightRow.style.gridTemplateColumns = 'repeat(2, 1fr)';
+    weightRow.style.margin = '10px 0';
+    [['light', '轻盈字重'], ['regular', '标准字重']].forEach(([wKey, wLabel]) => {
+      const active = (s.fontWeight || 'regular') === wKey;
+      const btn = document.createElement('button');
+      btn.className = `chip-btn${active ? ' active' : ''}`;
+      btn.textContent = wLabel;
+      btn.onclick = () => {
+        s.fontWeight = wKey;
+        applyReaderSettings();
+        persistDB();
+        showSettingsPanel();
+      };
+      weightRow.appendChild(btn);
+    });
+    gFont.appendChild(weightRow);
+
     const fontGrid = document.createElement('div');
     fontGrid.className = 'chip-grid';
+    fontGrid.style.gridTemplateColumns = 'repeat(2, 1fr)';
+    const activeFontKey = FONTS[s.fontFamily] ? s.fontFamily : (s.fontFamily === 'yahei' || s.fontFamily === 'heiti' ? 'inter' : s.fontFamily === 'fangsong' ? 'songti' : 'wenkai');
     Object.entries(FONTS).forEach(([key, f]) => {
       const btn = document.createElement('button');
-      btn.className = `chip-btn${s.fontFamily === key ? ' active' : ''}`;
-      btn.innerHTML = `<div style="font-family:${f.css};font-size:16px;margin-bottom:2px;">阅声</div><div>${f.name}</div>`;
+      btn.className = `chip-btn${activeFontKey === key ? ' active' : ''}`;
+      btn.innerHTML = `<div style="font-family:${f.css};font-weight:${s.fontWeight === 'light' ? 300 : 400};font-size:17px;margin-bottom:2px;">${f.sample}</div><div>${f.name}</div><div style="font-size:11px;opacity:0.65;">${f.sub}</div>`;
       btn.onclick = () => {
         s.fontFamily = key;
         applyReaderSettings();
