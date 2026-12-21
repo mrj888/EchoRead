@@ -1033,7 +1033,7 @@ public struct BookReaderView: View {
                                 .font(.caption)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .topLeading)
                                 .foregroundStyle(.secondary)
                         }
                         .contentShape(Rectangle())

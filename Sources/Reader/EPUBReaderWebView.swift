@@ -647,8 +647,40 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   }
 
+  var activePageAnimId = 0;
+
+  function animateScrollToX(targetX, smooth) {
+    if (activePageAnimId) {
+      cancelAnimationFrame(activePageAnimId);
+      activePageAnimId = 0;
+    }
+    var startX = window.scrollX;
+    var delta = targetX - startX;
+    if (!smooth || Math.abs(delta) < 2) {
+      window.scrollTo(targetX, 0);
+      return;
+    }
+    var duration = Math.min(340, Math.max(200, Math.abs(delta) * 0.45));
+    var startTime = performance.now();
+    suppressScrollReportUntil = Date.now() + duration + 140;
+    function step(now) {
+      var t = Math.min(1, (now - startTime) / duration);
+      // Cubic ease-out for silky paper-slide deceleration
+      var eased = 1 - Math.pow(1 - t, 3);
+      var nextX = t >= 1 ? targetX : Math.round(startX + delta * eased);
+      window.scrollTo(nextX, 0);
+      if (t < 1) {
+        activePageAnimId = requestAnimationFrame(step);
+      } else {
+        activePageAnimId = 0;
+        window.scrollTo(targetX, 0);
+      }
+    }
+    activePageAnimId = requestAnimationFrame(step);
+  }
+
   function goToPage(index, smooth, forceBoundary) {
-    recalcPages();
+    if (!activePageAnimId) recalcPages();
     if (index < 0) {
       triggerChapterBoundary(false, !!forceBoundary);
       return;
@@ -660,7 +692,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     boundaryArmedDir = 0;
     currentPageIndex = index;
     var targetX = currentPageIndex * pageWidth();
-    window.scrollTo({ left: targetX, top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    animateScrollToX(targetX, smooth);
     reportPageInfo();
   }
 
@@ -992,11 +1024,14 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (!mark || !autoFollowSpoken) return;
     programmaticScrollUntil = Date.now() + 600;
     if (currentCfg.paginated) {
-      recalcPages();
-      var rect = mark.getBoundingClientRect();
+      if (!activePageAnimId) recalcPages();
+      var pw = pageWidth();
+      var rects = mark.getClientRects();
+      var rect = (rects && rects.length > 0) ? rects[0] : mark.getBoundingClientRect();
       var absLeft = rect.left + window.scrollX;
-      var targetPage = Math.min(Math.max(Math.floor(absLeft / pageWidth()), 0), Math.max(totalPageCount - 1, 0));
-      if (targetPage !== currentPageIndex) {
+      var targetPage = Math.min(Math.max(Math.floor((absLeft + 4) / pw), 0), Math.max(totalPageCount - 1, 0));
+      var expectedX = targetPage * pw;
+      if (targetPage !== currentPageIndex || Math.abs(window.scrollX - expectedX) > 4) {
         goToPage(targetPage, true);
       }
     } else {
@@ -1013,10 +1048,12 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     if (!mark) return;
     programmaticScrollUntil = Date.now() + 600;
     if (currentCfg.paginated) {
-      recalcPages();
-      var rect = mark.getBoundingClientRect();
+      if (!activePageAnimId) recalcPages();
+      var pw = pageWidth();
+      var rects = mark.getClientRects();
+      var rect = (rects && rects.length > 0) ? rects[0] : mark.getBoundingClientRect();
       var absLeft = rect.left + window.scrollX;
-      var targetPage = Math.min(Math.max(Math.floor(absLeft / pageWidth()), 0), Math.max(totalPageCount - 1, 0));
+      var targetPage = Math.min(Math.max(Math.floor((absLeft + 4) / pw), 0), Math.max(totalPageCount - 1, 0));
       goToPage(targetPage, true);
     } else {
       mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
