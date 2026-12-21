@@ -84,6 +84,8 @@ public struct BookReaderView: View {
     @State private var pendingDeleteBookmark: BookmarkRecord?
     @State private var showEditorDeleteConfirm = false
     @State private var reopenAnnotationsAfterEdit = false
+    @State private var quoteCardPayload: QuoteCardPayload?
+    @State private var dictionaryLookupItem: DictionaryLookupItem?
 
     // Search state
     @State private var searchQuery = ""
@@ -282,6 +284,11 @@ public struct BookReaderView: View {
                 persistProgress()
             }
         }
+        .onChange(of: speech.currentWordProgress) { _, progress in
+            if speech.state == .playing && spokenChapterIndex == chapterIndex {
+                webBridge.updateSpokenProgress(progress)
+            }
+        }
         .background(keyboardShortcutsLayer)
         .fileExporter(
             isPresented: $showMarkdownExporter,
@@ -310,6 +317,7 @@ public struct BookReaderView: View {
             .tint(settings.theme.detailColor)
             .presentationBackground(settings.theme.popupColor)
             .presentationDetents([.medium, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationDragIndicator(.visible)
         }
         #endif
@@ -322,6 +330,22 @@ public struct BookReaderView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 #endif
+        }
+        .sheet(item: $quoteCardPayload) { payload in
+            QuoteCardSheet(payload: payload, initialTheme: settings.theme) {
+                quoteCardPayload = nil
+            }
+            .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+            .tint(settings.theme.detailColor)
+            .presentationBackground(settings.theme.popupColor)
+        }
+        .sheet(item: $dictionaryLookupItem) { item in
+            DictionaryLookupSheet(term: item.term, theme: settings.theme) {
+                dictionaryLookupItem = nil
+            }
+            .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+            .tint(settings.theme.detailColor)
+            .presentationBackground(settings.theme.popupColor)
         }
         .onChange(of: showNoteEditor) { _, isPresented in
             #if os(iOS)
@@ -685,6 +709,10 @@ public struct BookReaderView: View {
                         toggleSpeechWithResume()
                     case .saveImage(let src):
                         saveBookImage(from: src)
+                    case .shareQuoteCard(let quote):
+                        openQuoteCard(forQuote: quote)
+                    case .lookupDictionary(let term):
+                        openDictionaryLookup(for: term)
                     }
                 }
             )
@@ -768,6 +796,22 @@ public struct BookReaderView: View {
                         .buttonStyle(.plain)
 
                         Button {
+                            openDictionaryLookup(for: selectedText)
+                        } label: {
+                            Label(L10n.t("查词", "Look Up"), systemImage: "book.closed")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            openQuoteCard(forQuote: selectedText)
+                        } label: {
+                            Label(L10n.t("卡片", "Card"), systemImage: "photo.artframe")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
                             copyToClipboard(selectedText)
                             selectedText = ""
                             webBridge.clearSelection()
@@ -845,6 +889,22 @@ public struct BookReaderView: View {
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     } label: {
                         Label("从这里朗读", systemImage: "play.fill")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        openDictionaryLookup(for: selectedText)
+                    } label: {
+                        Label(L10n.t("查词", "Look Up"), systemImage: "book.closed")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        openQuoteCard(forQuote: selectedText)
+                    } label: {
+                        Label(L10n.t("金句卡片", "Quote Card"), systemImage: "photo.artframe")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -979,7 +1039,7 @@ public struct BookReaderView: View {
                                 .font(.caption)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .topLeading)
                                 .foregroundStyle(.secondary)
                         }
                         .contentShape(Rectangle())
@@ -1263,6 +1323,20 @@ public struct BookReaderView: View {
                     .disabled((Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)) ?? 0) <= 0)
                 }
             }
+
+            Divider().opacity(0.25)
+
+            Toggle(isOn: $settings.speechSpotlightMode) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("聚光灯听读模式", "Spotlight Focus"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(settings.theme.textColor)
+                    Text(L10n.t("朗读时柔和淡化非当前段落，类似歌词聚焦", "Softly dim other paragraphs while listening"))
+                        .font(.caption2)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                }
+            }
+            .tint(settings.theme.detailColor)
         }
         .padding(16)
         .frame(width: 310)
@@ -1836,6 +1910,29 @@ public struct BookReaderView: View {
                                             .lineLimit(1)
                                         Spacer()
                                         if !isSelectingHighlights {
+                                            Button(L10n.t("卡片", "Card")) {
+                                                let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
+                                                let payload = QuoteCardPayload(
+                                                    quote: item.quote,
+                                                    contextBefore: ctx.before,
+                                                    contextAfter: ctx.after,
+                                                    note: item.note,
+                                                    bookTitle: book.title,
+                                                    author: book.author,
+                                                    chapterTitle: item.chapterTitle
+                                                )
+                                                #if os(iOS)
+                                                activePanel = nil
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                                    quoteCardPayload = payload
+                                                }
+                                                #else
+                                                quoteCardPayload = payload
+                                                #endif
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .font(.caption)
+
                                             Button(L10n.t("编辑", "Edit")) {
                                                 editingHighlight = item
                                                 draftNoteText = item.note
@@ -2110,38 +2207,131 @@ public struct BookReaderView: View {
         NavigationStack {
             Form {
                 Section(L10n.t("字体与字号", "Font & Size")) {
-                    HStack {
-                        Text(L10n.t("字号 \(Int(settings.fontSize)) pt", "Size \(Int(settings.fontSize)) pt"))
-                        Spacer()
-                        Button("A-") { settings.fontSize = max(12, settings.fontSize - 1) }
-                            .buttonStyle(.bordered)
-                        Button("A+") { settings.fontSize = min(36, settings.fontSize + 1) }
-                            .buttonStyle(.bordered)
+                    // 1. 跨设备人体工学 4 档预设：小 / 标准 / 偏大 / 超大
+                    HStack(spacing: 8) {
+                        ForEach(ReaderFontSizePreset.allCases) { preset in
+                            let isActive = settings.activeFontSizePreset(compact: isCompactLayout) == preset
+                            Button {
+                                settings.fontSize = preset.pointSize(compact: isCompactLayout)
+                            } label: {
+                                Text(preset.displayName)
+                                    .font(.subheadline.weight(isActive ? .semibold : .regular))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(isActive ? settings.theme.accent.opacity(0.18) : Color.secondary.opacity(0.08))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(isActive ? settings.theme.accent : .clear, lineWidth: 1.2)
+                                    )
+                                    .foregroundStyle(isActive ? settings.theme.detailColor : settings.theme.textColor)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    Slider(value: $settings.fontSize, in: 12...36, step: 1).tint(settings.theme.accent)
+                    .padding(.vertical, 2)
 
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84))], spacing: 10) {
+                    // 2. 9 档精准刻度微调（A- / 刻度滑轨 / A+）
+                    let sizeSteps = ReaderFontSizePreset.steps(compact: isCompactLayout)
+                    let stepBinding = Binding<Double>(
+                        get: { Double(settings.nearestFontSizeStepIndex(compact: isCompactLayout)) },
+                        set: { newIndex in
+                            let idx = min(max(Int(newIndex.rounded()), 0), sizeSteps.count - 1)
+                            settings.fontSize = sizeSteps[idx]
+                        }
+                    )
+                    VStack(spacing: 6) {
+                        HStack(spacing: 10) {
+                            Button {
+                                settings.stepFontSize(delta: -1, compact: isCompactLayout)
+                            } label: {
+                                Text("A-")
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(width: 34, height: 28)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(settings.nearestFontSizeStepIndex(compact: isCompactLayout) <= 0)
+
+                            Slider(value: stepBinding, in: 0...Double(sizeSteps.count - 1), step: 1)
+                                .tint(settings.theme.accent)
+
+                            Button {
+                                settings.stepFontSize(delta: 1, compact: isCompactLayout)
+                            } label: {
+                                Text("A+")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(width: 34, height: 28)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(settings.nearestFontSizeStepIndex(compact: isCompactLayout) >= sizeSteps.count - 1)
+
+                            Text("\(Int(settings.fontSize)) pt")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 38, alignment: .trailing)
+                        }
+
+                        // 刻度指示点
+                        HStack {
+                            Spacer().frame(width: 44)
+                            HStack(spacing: 0) {
+                                ForEach(0..<sizeSteps.count, id: \.self) { idx in
+                                    let activeIdx = settings.nearestFontSizeStepIndex(compact: isCompactLayout)
+                                    Circle()
+                                        .fill(idx == activeIdx ? settings.theme.detailColor : settings.theme.textColor.opacity(0.22))
+                                        .frame(width: idx == activeIdx ? 6 : 4, height: idx == activeIdx ? 6 : 4)
+                                    if idx < sizeSteps.count - 1 {
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                            }
+                            Spacer().frame(width: 88)
+                        }
+                    }
+
+                    // 3. 字重切换：轻盈 / 标准
+                    HStack {
+                        Text(L10n.t("字重", "Weight"))
+                            .font(.subheadline)
+                        Spacer()
+                        Picker(L10n.t("字重", "Weight"), selection: $settings.fontWeight) {
+                            ForEach(ReaderFontWeight.allCases) { weight in
+                                Text(weight.displayName).tag(weight)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 160)
+                    }
+
+                    // 4. 精选四款字体（内置霞鹜文楷 + Inter，跨端一致）
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(ReaderFontFamily.allCases) { font in
+                            let isSelected = settings.fontFamily == font
                             Button {
                                 settings.fontFamily = font
                             } label: {
-                                VStack(spacing: 4) {
-                                    Text(L10n.t("阅声", "Aa"))
-                                        .font(font.previewFontName.map { .custom($0, size: 17) } ?? .body)
-                                        .foregroundStyle(settings.fontFamily == font ? settings.theme.accent : .primary)
+                                VStack(spacing: 3) {
+                                    Text(font.previewSample)
+                                        .font(font.previewFontName(weight: settings.fontWeight).map { .custom($0, size: 18) } ?? .body)
+                                        .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor)
                                     Text(font.displayName)
+                                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? settings.theme.detailColor : .primary)
+                                    Text(font.subtitle)
                                         .font(.caption2)
-                                        .foregroundStyle(settings.fontFamily == font ? settings.theme.accent : .secondary)
+                                        .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
+                                .padding(.vertical, 9)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(settings.fontFamily == font ? settings.theme.accent.opacity(0.12) : Color.secondary.opacity(0.08))
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(isSelected ? settings.theme.accent.opacity(0.14) : Color.secondary.opacity(0.08))
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(settings.fontFamily == font ? settings.theme.accent : .clear, lineWidth: 1.5)
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -2244,6 +2434,8 @@ public struct BookReaderView: View {
                 }
 
                 Section(L10n.t("听书音色", "Speech Voice")) {
+                    Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
+                        .tint(settings.theme.detailColor)
                     Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
                         Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)")).tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in
@@ -2643,6 +2835,83 @@ public struct BookReaderView: View {
             return withNote
         }
         return fuzzyMatches.first
+    }
+
+    private func extractQuoteContext(forQuote quote: String, inChapter targetChapter: Int) -> (before: String, after: String) {
+        let fullText: String
+        if let epub, epub.chapters.indices.contains(targetChapter) {
+            let url = epub.root.appendingPathComponent(epub.chapters[targetChapter].resource)
+            fullText = EPUBProbe.plainText(fromXHTMLAt: url)
+        } else if let pdf, let page = pdf.page(at: pdfPageIndex) {
+            fullText = page.string ?? ""
+        } else {
+            return ("", "")
+        }
+
+        let normNeedle = quote.filter { !$0.isWhitespace }
+        guard normNeedle.count >= 2 else { return ("", "") }
+
+        var normChars: [Character] = []
+        var origIndices: [String.Index] = []
+        normChars.reserveCapacity(fullText.count)
+        origIndices.reserveCapacity(fullText.count)
+
+        var idx = fullText.startIndex
+        while idx < fullText.endIndex {
+            let ch = fullText[idx]
+            if !ch.isWhitespace {
+                normChars.append(ch)
+                origIndices.append(idx)
+            }
+            idx = fullText.index(after: idx)
+        }
+
+        let haystack = String(normChars)
+        guard let range = haystack.range(of: normNeedle) else { return ("", "") }
+        let startPos = haystack.distance(from: haystack.startIndex, to: range.lowerBound)
+        let endPos = haystack.distance(from: haystack.startIndex, to: range.upperBound) - 1
+        guard startPos < origIndices.count, endPos >= 0, endPos < origIndices.count else { return ("", "") }
+
+        let matchStart = origIndices[startPos]
+        let matchEnd = fullText.index(after: origIndices[endPos])
+
+        let beforeRaw = String(fullText[..<matchStart])
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let afterRaw = String(fullText[matchEnd...])
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let beforeSnippet = beforeRaw.count > 72 ? String(beforeRaw.suffix(72)) : beforeRaw
+        let afterSnippet = afterRaw.count > 72 ? String(afterRaw.prefix(72)) : afterRaw
+        return (beforeSnippet, afterSnippet)
+    }
+
+    private func openDictionaryLookup(for text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let term = trimmed.count > 40 ? String(trimmed.prefix(40)) : trimmed
+        dictionaryLookupItem = DictionaryLookupItem(term: term)
+        selectedText = ""
+        webBridge.clearSelection()
+    }
+
+    private func openQuoteCard(forQuote quote: String, note: String? = nil) {
+        let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let resolvedNote = note ?? (findMatchingHighlight(forQuote: trimmed)?.note ?? "")
+        let ctx = extractQuoteContext(forQuote: trimmed, inChapter: chapterIndex)
+        quoteCardPayload = QuoteCardPayload(
+            quote: trimmed,
+            contextBefore: ctx.before,
+            contextAfter: ctx.after,
+            note: resolvedNote,
+            bookTitle: book.title,
+            author: book.author,
+            chapterTitle: currentChapterTitle
+        )
+        selectedText = ""
+        webBridge.clearSelection()
     }
 
     private func openNoteEditor(forQuote quote: String) {

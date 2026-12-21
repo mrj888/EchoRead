@@ -14,6 +14,8 @@ public enum ReaderContextAction: Sendable {
     case chapterBoundary(forward: Bool)
     case toggleSpeech
     case saveImage(String)
+    case shareQuoteCard(String)
+    case lookupDictionary(String)
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -41,6 +43,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let bubbleBgHex: String
     public let bubbleFgHex: String
     public let fontFamilyCSS: String
+    public let fontWeightCSS: Int
     public let fontSize: Double
     public let lineHeight: Double
     public let horizontalPadding: Double
@@ -48,6 +51,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
     public let firstLineIndent: Bool
     public let twoPage: Bool
     public let paginated: Bool
+    public let speechSpotlight: Bool
 
     @MainActor
     public init(settings: ReaderSettingsStore) {
@@ -64,6 +68,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
             self.bubbleFgHex = settings.theme.backgroundHex
         }
         self.fontFamilyCSS = settings.fontFamily.cssFamily
+        self.fontWeightCSS = settings.fontWeight.cssWeight
         self.fontSize = settings.fontSize
         self.lineHeight = settings.lineHeight
         self.horizontalPadding = settings.horizontalPadding
@@ -71,6 +76,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
         self.firstLineIndent = settings.firstLineIndent
         self.twoPage = settings.pageLayout == .double
         self.paginated = settings.effectivePaginated
+        self.speechSpotlight = settings.speechSpotlightMode
     }
 }
 
@@ -103,6 +109,11 @@ public final class EPUBWebBridge: ObservableObject {
         eval("window.__echoJumpToSpoken && window.__echoJumpToSpoken();")
     }
 
+    public func updateSpokenProgress(_ progress: Double) {
+        let clamped = min(max(progress, 0), 1)
+        eval("window.__echoUpdateSpokenProgress && window.__echoUpdateSpokenProgress(\(clamped));")
+    }
+
     fileprivate func applyAll() {
         if let style = currentStyle { applyStyle(style) }
         applyHighlights(currentHighlights)
@@ -124,13 +135,16 @@ public final class EPUBWebBridge: ObservableObject {
             "bubbleBg": style.bubbleBgHex,
             "bubbleFg": style.bubbleFgHex,
             "font": style.fontFamilyCSS,
+            "weight": style.fontWeightCSS,
+            "fontFaceCSS": ReaderFontManager.webFontFaceCSS,
             "size": style.fontSize,
             "lh": style.lineHeight,
             "pad": style.horizontalPadding,
             "pSpacing": style.paragraphSpacing,
             "indent": style.firstLineIndent ? 2 : 0,
             "twoPage": style.twoPage,
-            "paginated": style.paginated
+            "paginated": style.paginated,
+            "spotlight": style.speechSpotlight
         ]
         if let json = jsonString(payload) {
             eval("window.__echoApplyStyle && window.__echoApplyStyle(\(json));")
@@ -265,6 +279,16 @@ private final class EchoReaderWKWebView: WKWebView {
         annotateItem.representedObject = selected
         menu.insertItem(annotateItem, at: insertIndex); insertIndex += 1
 
+        let quoteCardItem = NSMenuItem(title: L10n.t("金句分享卡片…", "Quote Share Card…"), action: #selector(handleShareQuoteCard(_:)), keyEquivalent: "")
+        quoteCardItem.target = self
+        quoteCardItem.representedObject = selected
+        menu.insertItem(quoteCardItem, at: insertIndex); insertIndex += 1
+
+        let lookupItem = NSMenuItem(title: L10n.t("离线查词…", "Look Up…"), action: #selector(handleLookupDictionary(_:)), keyEquivalent: "")
+        lookupItem.target = self
+        lookupItem.representedObject = selected
+        menu.insertItem(lookupItem, at: insertIndex); insertIndex += 1
+
         menu.insertItem(NSMenuItem.separator(), at: insertIndex)
     }
 
@@ -295,6 +319,16 @@ private final class EchoReaderWKWebView: WKWebView {
     @objc private func handleAnnotate(_ sender: NSMenuItem) {
         guard let text = sender.representedObject as? String else { return }
         onContextAction?(.annotate(text))
+    }
+
+    @objc private func handleShareQuoteCard(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onContextAction?(.shareQuoteCard(text))
+    }
+
+    @objc private func handleLookupDictionary(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onContextAction?(.lookupDictionary(text))
     }
 }
 
@@ -408,7 +442,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
 
     func makeWebView() -> WKWebView {
+        ReaderFontManager.registerBundledFontsIfNeeded()
         let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(EchoReadFontSchemeHandler(), forURLScheme: ReaderFontManager.scheme)
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.websiteDataStore = .nonPersistent()
 
@@ -625,8 +661,40 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   }
 
+  var activePageAnimId = 0;
+
+  function animateScrollToX(targetX, smooth) {
+    if (activePageAnimId) {
+      cancelAnimationFrame(activePageAnimId);
+      activePageAnimId = 0;
+    }
+    var startX = window.scrollX;
+    var delta = targetX - startX;
+    if (!smooth || Math.abs(delta) < 2) {
+      window.scrollTo(targetX, 0);
+      return;
+    }
+    var duration = Math.min(340, Math.max(200, Math.abs(delta) * 0.45));
+    var startTime = performance.now();
+    suppressScrollReportUntil = Date.now() + duration + 140;
+    function step(now) {
+      var t = Math.min(1, (now - startTime) / duration);
+      // Cubic ease-out for silky paper-slide deceleration
+      var eased = 1 - Math.pow(1 - t, 3);
+      var nextX = t >= 1 ? targetX : Math.round(startX + delta * eased);
+      window.scrollTo(nextX, 0);
+      if (t < 1) {
+        activePageAnimId = requestAnimationFrame(step);
+      } else {
+        activePageAnimId = 0;
+        window.scrollTo(targetX, 0);
+      }
+    }
+    activePageAnimId = requestAnimationFrame(step);
+  }
+
   function goToPage(index, smooth, forceBoundary) {
-    recalcPages();
+    if (!activePageAnimId) recalcPages();
     if (index < 0) {
       triggerChapterBoundary(false, !!forceBoundary);
       return;
@@ -638,7 +706,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     boundaryArmedDir = 0;
     currentPageIndex = index;
     var targetX = currentPageIndex * pageWidth();
-    window.scrollTo({ left: targetX, top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    animateScrollToX(targetX, smooth);
     reportPageInfo();
   }
 
@@ -697,15 +765,26 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         '}';
     }
 
+    if (cfg.fontFaceCSS && !document.getElementById('echo-font-faces')) {
+      var fontEl = document.createElement('style');
+      fontEl.id = 'echo-font-faces';
+      fontEl.textContent = cfg.fontFaceCSS;
+      (document.head || document.documentElement).appendChild(fontEl);
+    }
     styleEl.textContent =
       'html, body {' +
       '  background-color: ' + cfg.bg + ' !important;' +
       '  color: ' + cfg.fg + ' !important;' +
       '  font-family: ' + cfg.font + ' !important;' +
+      '  font-weight: ' + (cfg.weight || 400) + ' !important;' +
       '  font-size: ' + cfg.size + 'px !important;' +
       '  line-height: ' + cfg.lh + ' !important;' +
       '  letter-spacing: 0.025em;' +
       '  line-break: strict;' +
+      '  -webkit-text-size-adjust: 100% !important;' +
+      '  text-size-adjust: 100% !important;' +
+      '  font-kerning: normal;' +
+      '  font-feature-settings: "palt" 1;' +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: normal;' +
       '}' +
@@ -714,11 +793,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  color: inherit !important;' +
       '  background-color: transparent !important;' +
       '  font-family: inherit !important;' +
+      '  font-weight: inherit;' +
       '  font-size: inherit !important;' +
       '  line-height: inherit !important;' +
       '}' +
+      'b, strong { font-weight: 600 !important; }' +
       'p { margin: ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
+      'h1 { font-size: 1.48em !important; font-weight: 600 !important; }' +
+      'h2 { font-size: 1.28em !important; font-weight: 600 !important; }' +
+      'h3 { font-size: 1.14em !important; font-weight: 500 !important; }' +
+      'h4 { font-size: 1.05em !important; font-weight: 500 !important; }' +
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
@@ -733,8 +818,11 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '#echo-note-tooltip.echo-tip-above::after { bottom: -5px; }' +
       '#echo-note-tooltip.echo-tip-below::after { top: -5px; }' +
       'mark.echo-tts { background: ' + (cfg.selected || (cfg.accent + '30')) + ' !important; border-bottom: 1.5px solid ' + cfg.accent + '; border-radius: 3px; color: inherit !important; }' +
+      'body.echo-spotlight-active p, body.echo-spotlight-active li, body.echo-spotlight-active blockquote, body.echo-spotlight-active h1, body.echo-spotlight-active h2, body.echo-spotlight-active h3, body.echo-spotlight-active h4 { opacity: 0.26; transition: opacity 0.28s ease; }' +
+      'body.echo-spotlight-active .echo-tts-host, body.echo-spotlight-active .echo-tts-host * { opacity: 1 !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
+    syncSpotlightClasses();
     setTimeout(recalcPages, 40);
   };
 
@@ -957,24 +1045,49 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     });
   };
 
+  function syncSpotlightClasses() {
+    if (!document.body) return;
+    document.querySelectorAll('.echo-tts-host').forEach(function(el) {
+      el.classList.remove('echo-tts-host');
+    });
+    var ttsMarks = document.querySelectorAll('mark.echo-tts');
+    if (currentCfg.spotlight && ttsMarks.length > 0) {
+      document.body.classList.add('echo-spotlight-active');
+      ttsMarks.forEach(function(m) {
+        var host = m.closest ? m.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6') : null;
+        if (host) host.classList.add('echo-tts-host');
+      });
+    } else {
+      document.body.classList.remove('echo-spotlight-active');
+    }
+  }
+
+  var crossPageTurnedForSentence = false;
+
   window.__echoHighlightSpoken = function(sentence) {
     unwrapMarks('echo-tts');
+    crossPageTurnedForSentence = false;
     if (!sentence) {
       autoFollowSpoken = true;
+      syncSpotlightClasses();
       return;
     }
     var mark = highlightQuote(sentence, 'echo-tts', null);
     if (!mark && sentence.length > 12) {
       mark = highlightQuote(sentence.slice(0, 12), 'echo-tts', null);
     }
+    syncSpotlightClasses();
     if (!mark || !autoFollowSpoken) return;
     programmaticScrollUntil = Date.now() + 600;
     if (currentCfg.paginated) {
-      recalcPages();
-      var rect = mark.getBoundingClientRect();
+      if (!activePageAnimId) recalcPages();
+      var pw = pageWidth();
+      var rects = mark.getClientRects();
+      var rect = (rects && rects.length > 0) ? rects[0] : mark.getBoundingClientRect();
       var absLeft = rect.left + window.scrollX;
-      var targetPage = Math.min(Math.max(Math.floor(absLeft / pageWidth()), 0), Math.max(totalPageCount - 1, 0));
-      if (targetPage !== currentPageIndex) {
+      var targetPage = Math.min(Math.max(Math.floor((absLeft + 4) / pw), 0), Math.max(totalPageCount - 1, 0));
+      var expectedX = targetPage * pw;
+      if (targetPage !== currentPageIndex || Math.abs(window.scrollX - expectedX) > 4) {
         goToPage(targetPage, true);
       }
     } else {
@@ -985,16 +1098,50 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   };
 
+  window.__echoUpdateSpokenProgress = function(progress) {
+    if (!currentCfg.paginated || !autoFollowSpoken || activePageAnimId || crossPageTurnedForSentence) return;
+    var marks = document.querySelectorAll('mark.echo-tts');
+    if (!marks || marks.length === 0) return;
+    var pw = pageWidth();
+    var scrollXNow = window.scrollX;
+    var pageWidths = {};
+    var minPage = 999999;
+    var maxPage = -1;
+    var totalW = 0;
+    for (var i = 0; i < marks.length; i++) {
+      var rects = marks[i].getClientRects();
+      for (var j = 0; j < rects.length; j++) {
+        var r = rects[j];
+        if (r.width < 1 || r.height < 1) continue;
+        var p = Math.min(Math.max(Math.floor((r.left + scrollXNow + 4) / pw), 0), Math.max(totalPageCount - 1, 0));
+        pageWidths[p] = (pageWidths[p] || 0) + r.width;
+        totalW += r.width;
+        if (p < minPage) minPage = p;
+        if (p > maxPage) maxPage = p;
+      }
+    }
+    if (maxPage > minPage && totalW > 0 && currentPageIndex === minPage) {
+      var firstFraction = (pageWidths[minPage] || 0) / totalW;
+      var threshold = Math.min(Math.max(firstFraction, 0.15), 0.90);
+      if (progress >= threshold) {
+        crossPageTurnedForSentence = true;
+        goToPage(maxPage, true);
+      }
+    }
+  };
+
   window.__echoJumpToSpoken = function() {
     autoFollowSpoken = true;
     var mark = document.querySelector('mark.echo-tts');
     if (!mark) return;
     programmaticScrollUntil = Date.now() + 600;
     if (currentCfg.paginated) {
-      recalcPages();
-      var rect = mark.getBoundingClientRect();
+      if (!activePageAnimId) recalcPages();
+      var pw = pageWidth();
+      var rects = mark.getClientRects();
+      var rect = (rects && rects.length > 0) ? rects[0] : mark.getBoundingClientRect();
       var absLeft = rect.left + window.scrollX;
-      var targetPage = Math.min(Math.max(Math.floor(absLeft / pageWidth()), 0), Math.max(totalPageCount - 1, 0));
+      var targetPage = Math.min(Math.max(Math.floor((absLeft + 4) / pw), 0), Math.max(totalPageCount - 1, 0));
       goToPage(targetPage, true);
     } else {
       mark.scrollIntoView({ behavior: 'smooth', block: 'center' });

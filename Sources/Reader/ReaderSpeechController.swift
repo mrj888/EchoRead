@@ -37,6 +37,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public private(set) var currentSentence: String = ""
     @Published public private(set) var currentIndex: Int = 0
     @Published public private(set) var totalSentences: Int = 0
+    @Published public private(set) var currentWordProgress: Double = 0
     @Published public private(set) var errorMessage: String? = nil
     @Published public var speedMultiplier: Float = 1.0 {
         didSet {
@@ -463,6 +464,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         generation += 1
         let token = generation
+        currentWordProgress = 0
         let wasActive = synthesizer.isSpeaking || synthesizer.isPaused
         activeUtterance = nil
         if wasActive {
@@ -476,7 +478,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         beginBackgroundPlaybackProtection()
         updateNowPlaying(isPlaying: true)
 
-        let utterance = AVSpeechUtterance(string: sentence)
+        let spokenText = isEnglishBook ? sentence : Self.correctChinesePronunciation(sentence)
+        let utterance = AVSpeechUtterance(string: spokenText)
         utterance.voice = resolveVoice(for: sentence)
         utterance.volume = 1.0
         let defaultRate = AVSpeechUtteranceDefaultSpeechRate
@@ -493,6 +496,47 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         } else {
             synthesizer.speak(utterance)
         }
+    }
+
+    private static let chinesePolyphoneRegexRules: [(regex: NSRegularExpression, replacement: String)] = {
+        let patterns: [(String, String)] = [
+            // 仅纠正作为名词的「目的」(mù dì)，避开「项目的 / 盲目的 / 节目的 / 目的地」等边界
+            ("(?<![项节题盲书醒夺刺数科类账栏面瞩剧曲耳满在触炫耀悦侧反过入注刮条细纲名篇子品头眉])目的(?!地)", "目帝"),
+            // 「的确」(dí què)，避开「的确认 / 的确定 / 的确实」
+            ("的确(?!实|定|认|切|凿|证|信|保|立|诊|权)", "敌确"),
+            // 「似的」(shì de)，避开「类似的 / 相似的 / 近似的 / 酷似的」
+            ("(?<![相类近酷])似的", "是的")
+        ]
+        return patterns.compactMap { pattern, replacement in
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+            return (regex, replacement)
+        }
+    }()
+
+    private static let chinesePolyphoneExactRules: [(target: String, replacement: String)] = [
+        ("角色", "决色"), ("主角", "主决"), ("配角", "配决"),
+        ("校对", "叫对"), ("校正", "叫正"), ("校准", "叫准"), ("发酵", "发叫"),
+        ("执着", "执卓"), ("沉着", "沉卓"), ("着重", "卓重"), ("着眼", "卓眼"),
+        ("着手", "卓手"), ("着力", "卓力"), ("着陆", "卓陆"), ("着想", "卓想"),
+        ("尽量", "紧量"), ("尽管", "紧管"), ("尽快", "紧快"), ("尽早", "紧早"), ("尽可能", "紧可能"),
+        ("自给自足", "自己自足"), ("供给", "供己"), ("补给", "补己"),
+        ("血泊", "血坡"), ("湖泊", "湖坡"),
+        ("单薄", "单博"), ("刻薄", "刻博"), ("淡薄", "淡博"), ("微薄", "微博"), ("浅薄", "浅博"), ("厚此薄彼", "厚此博彼"),
+        ("憎恶", "憎务"), ("厌恶", "厌务"), ("好恶", "耗务"), ("可恶", "可务"), ("深恶痛绝", "深务痛绝")
+    ]
+
+    /// 仅用于送给 AVSpeechUtterance 的中文多音字发音纠正：
+    /// 所有替换严格保持等长，确保原文显示、高亮与 willSpeakRangeOfSpeechString 字符偏移完全不变。
+    internal static func correctChinesePronunciation(_ text: String) -> String {
+        var result = text
+        for rule in chinesePolyphoneRegexRules {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = rule.regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: rule.replacement)
+        }
+        for rule in chinesePolyphoneExactRules where result.contains(rule.target) {
+            result = result.replacingOccurrences(of: rule.target, with: rule.replacement)
+        }
+        return result
     }
 
     private static func detectEnglishBook(_ text: String) -> Bool {
@@ -579,6 +623,18 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 } else {
                     self.sleepRemainingSeconds = rem - 1
                 }
+            }
+        }
+    }
+
+    nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        let total = (utterance.speechString as NSString).length
+        guard total > 0 else { return }
+        let ratio = min(max(Double(characterRange.location) / Double(total), 0), 1)
+        Task { @MainActor in
+            guard self.activeUtterance === utterance else { return }
+            if abs(ratio - self.currentWordProgress) >= 0.04 || ratio == 0 {
+                self.currentWordProgress = ratio
             }
         }
     }
