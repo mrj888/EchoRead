@@ -1100,9 +1100,7 @@ public struct BookReaderView: View {
                     .buttonStyle(.plain)
 
                     Button {
-                        if speech.state == .playing || speech.state == .preparing { speech.pause() }
-                        else if speech.state == .paused { speech.resume() }
-                        else { speech.start(text: currentReadableText()) }
+                        toggleSpeechWithResume()
                     } label: {
                         Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 42))
@@ -1167,9 +1165,7 @@ public struct BookReaderView: View {
                     .help(L10n.t("上一句", "Previous Sentence"))
 
                     Button {
-                        if speech.state == .playing || speech.state == .preparing { speech.pause() }
-                        else if speech.state == .paused { speech.resume() }
-                        else { speech.start(text: currentReadableText()) }
+                        toggleSpeechWithResume()
                     } label: {
                         ZStack {
                             Circle()
@@ -2728,9 +2724,64 @@ public struct BookReaderView: View {
         case .paused:
             speech.resume()
         default:
-            spokenChapterIndex = chapterIndex
-            let resumeIdx = (book.lastSpokenChapterIndex == chapterIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
-            speech.start(text: currentReadableText(), startingAtIndex: resumeIdx)
+            if let pdf {
+                spokenChapterIndex = pdfPageIndex
+                let resumeIdx = (book.lastSpokenChapterIndex == pdfPageIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
+                startPDFSpeech(pdf: pdf, pageIndex: pdfPageIndex, resumeIndex: resumeIdx, allowSkipBlank: false)
+            } else {
+                spokenChapterIndex = chapterIndex
+                let resumeIdx = (book.lastSpokenChapterIndex == chapterIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
+                speech.start(text: currentReadableText(), startingAtIndex: resumeIdx)
+            }
+        }
+    }
+
+    private func startPDFSpeech(pdf: PDFDocument, pageIndex: Int, resumeIndex: Int?, allowSkipBlank: Bool) {
+        guard pageIndex >= 0, pageIndex < pdf.pageCount, let page = pdf.page(at: pageIndex) else { return }
+        let embedded = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if embedded.filter({ !$0.isWhitespace && !$0.isNewline }).count >= 12 {
+            speech.start(text: embedded, startingAtIndex: resumeIndex)
+            prefetchNextPDFPageOCR(pdf: pdf, currentPage: pageIndex)
+            return
+        }
+
+        // Scanned / image-only PDF page → 100% offline Apple Vision OCR
+        showToast(L10n.t("正在离线识别第 \(pageIndex + 1) 页文字…", "Recognizing page \(pageIndex + 1) offline…"))
+        let bookHash = book.contentHash
+        Task {
+            let maxAttempts = allowSkipBlank ? min(5, pdf.pageCount - pageIndex) : 1
+            for offset in 0..<maxAttempts {
+                let targetIdx = pageIndex + offset
+                guard let targetPage = pdf.page(at: targetIdx) else { break }
+                let text = await PDFOCRService.shared.extractReadableText(
+                    from: targetPage,
+                    cacheKey: "\(bookHash):\(targetIdx)"
+                )
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    await MainActor.run {
+                        spokenChapterIndex = targetIdx
+                        if pdfPageIndex != targetIdx {
+                            pdfPageIndex = targetIdx
+                        }
+                        speech.nowPlayingChapterTitle = L10n.t("第 \(targetIdx + 1) 页", "Page \(targetIdx + 1)")
+                        speech.start(text: text, startingAtIndex: offset == 0 ? resumeIndex : nil)
+                        prefetchNextPDFPageOCR(pdf: pdf, currentPage: targetIdx)
+                    }
+                    return
+                }
+            }
+            await MainActor.run {
+                speech.start(text: "")
+            }
+        }
+    }
+
+    private func prefetchNextPDFPageOCR(pdf: PDFDocument, currentPage: Int) {
+        let nextIdx = currentPage + 1
+        guard nextIdx < pdf.pageCount, let nextPage = pdf.page(at: nextIdx) else { return }
+        let key = "\(book.contentHash):\(nextIdx)"
+        Task {
+            await PDFOCRService.shared.prefetch(page: nextPage, cacheKey: key)
         }
     }
 
@@ -2809,8 +2860,8 @@ public struct BookReaderView: View {
             if wasViewingSpokenChapter {
                 pdfPageIndex = spokenChapterIndex
             }
-            speech.nowPlayingChapterTitle = "第 \(spokenChapterIndex + 1) 页"
-            speech.start(text: pdf.page(at: spokenChapterIndex)?.string ?? "")
+            speech.nowPlayingChapterTitle = L10n.t("第 \(spokenChapterIndex + 1) 页", "Page \(spokenChapterIndex + 1)")
+            startPDFSpeech(pdf: pdf, pageIndex: spokenChapterIndex, resumeIndex: nil, allowSkipBlank: true)
         }
     }
 
