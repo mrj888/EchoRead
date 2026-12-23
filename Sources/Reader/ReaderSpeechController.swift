@@ -72,6 +72,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private var backgroundActivity: NSObjectProtocol?
     #if os(iOS)
     private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
     #endif
 
     public override init() {
@@ -80,6 +81,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         #if os(iOS)
         synthesizer.usesApplicationAudioSession = true
         installAudioInterruptionObserver()
+        installAudioRouteChangeObserver()
         #endif
         let savedSpeed = UserDefaults.standard.float(forKey: "echoread.speech.speed")
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
@@ -145,6 +147,24 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                     }
                 @unknown default:
                     break
+                }
+            }
+        }
+    }
+
+    private func installAudioRouteChangeObserver() {
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
+            // 飞行模式断蓝牙 / 摘下耳机 / 音频输出切换时，安全暂停并清空底层音频缓冲
+            if reason == .oldDeviceUnavailable || reason == .categoryChange {
+                Task { @MainActor [weak self] in
+                    guard let self, self.state == .playing else { return }
+                    self.pause()
                 }
             }
         }
@@ -346,20 +366,24 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     public func pause() {
-        if state == .playing, synthesizer.pauseSpeaking(at: .immediate) {
-            state = .paused
-            endBackgroundPlaybackProtection(deactivateAudioSession: false)
-            updateNowPlaying(isPlaying: false)
-        }
+        guard state == .playing else { return }
+        // 避开 Apple AVSpeechSynthesizer pauseSpeaking/continueSpeaking 在飞行模式或音频路由切换后复读单字的底层 Bug：
+        // 暂停时直接安全清空底层音频缓冲并保留当前句索引，继续播放时从当前句干净重播。
+        generation += 1
+        activeUtterance = nil
+        synthesizer.stopSpeaking(at: .immediate)
+        state = .paused
+        endBackgroundPlaybackProtection(deactivateAudioSession: false)
+        updateNowPlaying(isPlaying: false)
     }
 
     public func resume() {
         guard state == .paused else { return }
-        beginBackgroundPlaybackProtection()
-        if synthesizer.continueSpeaking() {
-            state = .playing
-            updateNowPlaying(isPlaying: true)
+        guard !segments.isEmpty, currentIndex < segments.count else {
+            state = .idle
+            return
         }
+        speakCurrent()
     }
 
     public func previousSentence() {
