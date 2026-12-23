@@ -741,10 +741,18 @@ public struct BookReaderView: View {
                 }
             )
         } else if let pdf {
-            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex, twoUp: settings.pageLayout == .double, paginated: settings.effectivePaginated)
-                .onChange(of: pdfPageIndex) { _, _ in
-                    persistProgress()
+            InteractivePDFView(
+                document: pdf,
+                pageIndex: $pdfPageIndex,
+                twoUp: settings.pageLayout == .double,
+                paginated: settings.effectivePaginated,
+                onAction: { action in
+                    handlePDFContextAction(action, in: pdf)
                 }
+            )
+            .onChange(of: pdfPageIndex) { _, _ in
+                persistProgress()
+            }
         } else {
             ProgressView("正在加载书籍…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2876,6 +2884,93 @@ public struct BookReaderView: View {
         return ""
     }
 
+    private func handlePDFContextAction(_ action: PDFContextAction, in pdf: PDFDocument) {
+        switch action {
+        case .speakSelection(let snippet, let pageIdx):
+            pdfPageIndex = pageIdx
+            spokenChapterIndex = pageIdx
+            speech.nowPlayingBookTitle = book.title
+            speech.nowPlayingChapterTitle = L10n.t("第 \(pageIdx + 1) 页", "Page \(pageIdx + 1)")
+            let pageText = pdf.page(at: pageIdx)?.string ?? ""
+            if pageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                speech.start(text: snippet)
+            } else {
+                speech.start(text: pageText, startingAtSnippet: snippet)
+            }
+        case .speakPage(let pageIdx):
+            pdfPageIndex = pageIdx
+            spokenChapterIndex = pageIdx
+            speech.nowPlayingBookTitle = book.title
+            speech.nowPlayingChapterTitle = L10n.t("第 \(pageIdx + 1) 页", "Page \(pageIdx + 1)")
+            startPDFSpeech(pdf: pdf, pageIndex: pageIdx, resumeIndex: nil, allowSkipBlank: false)
+        case .addNote(let quote, let pageIdx):
+            pdfPageIndex = pageIdx
+            selectedText = quote
+            editingHighlight = nil
+            draftNoteText = ""
+            draftHighlightColor = .yellow
+            draftHighlightStyle = settings.highlightStyle
+            showNoteEditor = true
+        case .shareQuoteCard(let quote):
+            openQuoteCard(forQuote: quote)
+        case .lookupDictionary(let term):
+            openDictionaryLookup(for: term)
+        case .savePageImage(let pageIdx):
+            savePDFPageAsImage(pdf: pdf, pageIndex: pageIdx)
+        case .copyPageImage(let pageIdx):
+            copyPDFPageAsImage(pdf: pdf, pageIndex: pageIdx)
+        }
+    }
+
+    private func savePDFPageAsImage(pdf: PDFDocument, pageIndex: Int) {
+        #if os(macOS)
+        guard let page = pdf.page(at: pageIndex),
+              let pngData = renderHighResPDFPagePNG(page: page) else {
+            showToast(L10n.t("无法导出当前页图片", "Failed to render page image"))
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = L10n.t("保存当前页为高清图片", "Save Page as PNG")
+        panel.nameFieldStringValue = "\(book.title)-第\(pageIndex + 1)页.png"
+        panel.allowedContentTypes = [.png]
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try pngData.write(to: url, options: .atomic)
+                showToast(L10n.t("已保存第 \(pageIndex + 1) 页图片", "Saved page \(pageIndex + 1) image"))
+            } catch {
+                showToast(L10n.t("保存失败：\(error.localizedDescription)", "Save failed"))
+            }
+        }
+        #endif
+    }
+
+    private func copyPDFPageAsImage(pdf: PDFDocument, pageIndex: Int) {
+        #if os(macOS)
+        guard let page = pdf.page(at: pageIndex),
+              let pngData = renderHighResPDFPagePNG(page: page),
+              let image = NSImage(data: pngData) else {
+            showToast(L10n.t("无法复制当前页图片", "Failed to copy page image"))
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([image])
+        showToast(L10n.t("已复制第 \(pageIndex + 1) 页高清图片", "Copied page \(pageIndex + 1) image"))
+        #endif
+    }
+
+    #if os(macOS)
+    private func renderHighResPDFPagePNG(page: PDFPage) -> Data? {
+        let bounds = page.bounds(for: .mediaBox)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let scale: CGFloat = min(2400 / max(bounds.width, bounds.height), 3.0)
+        let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
+        let image = page.thumbnail(of: size, for: .mediaBox)
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+    #endif
+
     private func computeProgressFraction() -> Double {
         if let epub, !epub.chapters.isEmpty {
             let total = Double(epub.chapters.count)
@@ -3263,12 +3358,134 @@ public struct BookReaderView: View {
 
 // MARK: - Interactive PDF View
 
+private enum PDFContextAction {
+    case speakSelection(snippet: String, pageIndex: Int)
+    case speakPage(pageIndex: Int)
+    case addNote(quote: String, pageIndex: Int)
+    case shareQuoteCard(quote: String)
+    case lookupDictionary(term: String)
+    case savePageImage(pageIndex: Int)
+    case copyPageImage(pageIndex: Int)
+}
+
 #if os(macOS)
+private final class EchoPDFView: PDFView {
+    var onContextAction: ((PDFContextAction) -> Void)?
+    private var contextMenuPageIndex: Int = 0
+    private var contextMenuSelection: String = ""
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let pt = convert(event.locationInWindow, from: nil)
+        let clickedPage = page(for: pt, nearest: true) ?? currentPage
+        let pageIdx = (clickedPage != nil && document != nil) ? document!.index(for: clickedPage!) : 0
+        contextMenuPageIndex = max(0, pageIdx)
+
+        let sel = (currentSelection?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        contextMenuSelection = sel
+
+        if !sel.isEmpty {
+            let speakItem = NSMenuItem(title: L10n.t("从这里朗读", "Speak from Here"), action: #selector(handleSpeakSelection), keyEquivalent: "")
+            speakItem.target = self
+            menu.addItem(speakItem)
+
+            let dictItem = NSMenuItem(title: L10n.t("离线查词…", "Look Up Offline…"), action: #selector(handleLookup), keyEquivalent: "")
+            dictItem.target = self
+            menu.addItem(dictItem)
+
+            let noteItem = NSMenuItem(title: L10n.t("写想法…", "Add Note…"), action: #selector(handleAddNote), keyEquivalent: "")
+            noteItem.target = self
+            menu.addItem(noteItem)
+
+            let cardItem = NSMenuItem(title: L10n.t("分享金句卡片…", "Share Quote Card…"), action: #selector(handleShareCard), keyEquivalent: "")
+            cardItem.target = self
+            menu.addItem(cardItem)
+
+            let copyTextItem = NSMenuItem(title: L10n.t("复制文字", "Copy Text"), action: #selector(handleCopyText), keyEquivalent: "")
+            copyTextItem.target = self
+            menu.addItem(copyTextItem)
+
+            menu.addItem(.separator())
+        }
+
+        let speakPageItem = NSMenuItem(title: L10n.t("朗读第 \(contextMenuPageIndex + 1) 页", "Speak Page \(contextMenuPageIndex + 1)"), action: #selector(handleSpeakPage), keyEquivalent: "")
+        speakPageItem.target = self
+        menu.addItem(speakPageItem)
+
+        let saveImgItem = NSMenuItem(title: L10n.t("保存当前页为高清图片…", "Save Page as PNG…"), action: #selector(handleSavePageImage), keyEquivalent: "")
+        saveImgItem.target = self
+        menu.addItem(saveImgItem)
+
+        let copyImgItem = NSMenuItem(title: L10n.t("复制当前页图片", "Copy Page Image"), action: #selector(handleCopyPageImage), keyEquivalent: "")
+        copyImgItem.target = self
+        menu.addItem(copyImgItem)
+
+        menu.addItem(.separator())
+
+        let zoomInItem = NSMenuItem(title: L10n.t("放大", "Zoom In"), action: #selector(PDFView.zoomIn(_:)), keyEquivalent: "")
+        zoomInItem.target = self
+        menu.addItem(zoomInItem)
+
+        let zoomOutItem = NSMenuItem(title: L10n.t("缩小", "Zoom Out"), action: #selector(PDFView.zoomOut(_:)), keyEquivalent: "")
+        zoomOutItem.target = self
+        menu.addItem(zoomOutItem)
+
+        let fitItem = NSMenuItem(title: L10n.t("自动适应窗口", "Auto Fit"), action: #selector(handleAutoFit), keyEquivalent: "")
+        fitItem.target = self
+        menu.addItem(fitItem)
+
+        return menu
+    }
+
+    @objc private func handleSpeakSelection() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.speakSelection(snippet: contextMenuSelection, pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleLookup() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.lookupDictionary(term: contextMenuSelection))
+    }
+
+    @objc private func handleAddNote() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.addNote(quote: contextMenuSelection, pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleShareCard() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.shareQuoteCard(quote: contextMenuSelection))
+    }
+
+    @objc private func handleCopyText() {
+        guard !contextMenuSelection.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(contextMenuSelection, forType: .string)
+    }
+
+    @objc private func handleSpeakPage() {
+        onContextAction?(.speakPage(pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleSavePageImage() {
+        onContextAction?(.savePageImage(pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleCopyPageImage() {
+        onContextAction?(.copyPageImage(pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleAutoFit() {
+        autoScales = true
+    }
+}
+
 private struct InteractivePDFView: NSViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
     let twoUp: Bool
     let paginated: Bool
+    let onAction: (PDFContextAction) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
 
@@ -3278,16 +3495,18 @@ private struct InteractivePDFView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = EchoPDFView()
         view.autoScales = true
         view.displayMode = desiredDisplayMode
         view.document = document
+        view.onContextAction = onAction
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
         return view
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
+        if let echoView = view as? EchoPDFView { echoView.onContextAction = onAction }
         if view.document !== document { view.document = document }
         if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
@@ -3313,6 +3532,7 @@ private struct InteractivePDFView: UIViewRepresentable {
     @Binding var pageIndex: Int
     let twoUp: Bool
     let paginated: Bool
+    let onAction: (PDFContextAction) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
 
