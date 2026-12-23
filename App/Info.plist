@@ -11,6 +11,10 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/mrj888/EchoRead/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

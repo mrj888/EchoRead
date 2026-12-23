@@ -49,7 +49,83 @@ public struct BackupExportDocument: FileDocument {
     }
 }
 
+public extension Notification.Name {
+    static let echoReadSettingsDidRestore = Notification.Name("app.echoread.settingsDidRestore")
+}
+
+public struct DetectedBackupInfo: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let url: URL
+    public let filename: String
+    public let bookCount: Int
+    public let highlightCount: Int
+    public let bookmarkCount: Int
+    public let hasSettings: Bool
+    public let exportedAt: Date
+    public let fileSignature: String
+}
+
 private struct BackupPayload: Codable {
+    struct SettingsDTO: Codable {
+        var theme: String?
+        var fontSize: Double?
+        var lineHeight: Double?
+        var fontFamily: String?
+        var fontWeight: String?
+        var horizontalPadding: Double?
+        var paragraphSpacing: Double?
+        var firstLineIndent: Bool?
+        var pageLayout: String?
+        var turnMode: String?
+        var highlightStyle: String?
+        var speechSpotlightMode: Bool?
+        var appLanguage: String?
+        var speechSpeed: Double?
+        var speechVoice: String?
+        var quoteSignature: String?
+
+        static func captureFromDefaults() -> SettingsDTO {
+            let d = UserDefaults.standard
+            return SettingsDTO(
+                theme: d.string(forKey: "echoread.theme"),
+                fontSize: d.object(forKey: "echoread.fontSize") != nil ? d.double(forKey: "echoread.fontSize") : nil,
+                lineHeight: d.object(forKey: "echoread.lineHeight") != nil ? d.double(forKey: "echoread.lineHeight") : nil,
+                fontFamily: d.string(forKey: "echoread.fontFamily"),
+                fontWeight: d.string(forKey: "echoread.fontWeight"),
+                horizontalPadding: d.object(forKey: "echoread.padding") != nil ? d.double(forKey: "echoread.padding") : nil,
+                paragraphSpacing: d.object(forKey: "echoread.paragraphSpacing") != nil ? d.double(forKey: "echoread.paragraphSpacing") : nil,
+                firstLineIndent: d.object(forKey: "echoread.firstLineIndent") != nil ? d.bool(forKey: "echoread.firstLineIndent") : nil,
+                pageLayout: d.string(forKey: "echoread.pageLayout"),
+                turnMode: d.string(forKey: "echoread.turnMode"),
+                highlightStyle: d.string(forKey: "echoread.highlightStyle"),
+                speechSpotlightMode: d.object(forKey: "echoread.speechSpotlightMode") != nil ? d.bool(forKey: "echoread.speechSpotlightMode") : nil,
+                appLanguage: d.string(forKey: "echoread.language"),
+                speechSpeed: d.object(forKey: "echoread.speechSpeed") != nil ? d.double(forKey: "echoread.speechSpeed") : nil,
+                speechVoice: d.string(forKey: "echoread.speechVoice"),
+                quoteSignature: d.string(forKey: "echoread.quoteCardSignature")
+            )
+        }
+
+        func applyToDefaults() {
+            let d = UserDefaults.standard
+            if let theme { d.set(theme, forKey: "echoread.theme") }
+            if let fontSize { d.set(fontSize, forKey: "echoread.fontSize") }
+            if let lineHeight { d.set(lineHeight, forKey: "echoread.lineHeight") }
+            if let fontFamily { d.set(fontFamily, forKey: "echoread.fontFamily") }
+            if let fontWeight { d.set(fontWeight, forKey: "echoread.fontWeight") }
+            if let horizontalPadding { d.set(horizontalPadding, forKey: "echoread.padding") }
+            if let paragraphSpacing { d.set(paragraphSpacing, forKey: "echoread.paragraphSpacing") }
+            if let firstLineIndent { d.set(firstLineIndent, forKey: "echoread.firstLineIndent") }
+            if let pageLayout { d.set(pageLayout, forKey: "echoread.pageLayout") }
+            if let turnMode { d.set(turnMode, forKey: "echoread.turnMode") }
+            if let highlightStyle { d.set(highlightStyle, forKey: "echoread.highlightStyle") }
+            if let speechSpotlightMode { d.set(speechSpotlightMode, forKey: "echoread.speechSpotlightMode") }
+            if let appLanguage { d.set(appLanguage, forKey: "echoread.language") }
+            if let speechSpeed { d.set(speechSpeed, forKey: "echoread.speechSpeed") }
+            if let speechVoice { d.set(speechVoice, forKey: "echoread.speechVoice") }
+            if let quoteSignature { d.set(quoteSignature, forKey: "echoread.quoteCardSignature") }
+        }
+    }
     struct BookDTO: Codable {
         var id: UUID
         var title: String
@@ -95,12 +171,13 @@ private struct BackupPayload: Codable {
         var name: String
         var createdAt: Date
     }
-    var version: Int = 1
+    var version: Int = 2
     var exportedAt: Date = Date()
     var books: [BookDTO]
     var highlights: [HighlightDTO]
     var bookmarks: [BookmarkDTO]
     var collections: [CollectionDTO]
+    var settings: SettingsDTO? = nil
 }
 
 public enum BookImportError: LocalizedError {
@@ -388,7 +465,8 @@ public enum BookStore {
             },
             collections: collections.map {
                 BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
-            }
+            },
+            settings: BackupPayload.SettingsDTO.captureFromDefaults()
         )
 
         let encoder = JSONEncoder()
@@ -516,7 +594,229 @@ public enum BookStore {
         }
 
         try context.save()
-        return "已恢复 \(restoredBooks) 本书籍、\(restoredNotes) 条划线/批注"
+        var restoredSettings = false
+        if let settings = payload.settings {
+            settings.applyToDefaults()
+            restoredSettings = true
+            NotificationCenter.default.post(name: .echoReadSettingsDidRestore, object: nil)
+        }
+        let settingsSuffix = restoredSettings ? "与阅读设置" : ""
+        return "已恢复 \(restoredBooks) 本书籍、\(restoredNotes) 条划线/批注\(settingsSuffix)"
+    }
+
+    // MARK: - Single-File Auto Backup & Auto-Detect Restore (`阅声备份.zip`)
+
+    public static let autoBackupFilename = "阅声备份.zip"
+    private static let lastAutoBackupSigKey = "echoread.lastAutoBackupSignature"
+    private static let dismissedBackupSigKey = "echoread.dismissedBackupSignature"
+    private static var autoBackupTask: Task<Void, Never>?
+
+    /// Visible Documents directory (`文件 → 我的 iPhone → 阅声` on iOS; App Documents folder on macOS).
+    public static func autoBackupDirectoryURL() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        return docs
+    }
+
+    public static func autoBackupFileURL() -> URL {
+        autoBackupDirectoryURL().appendingPathComponent(autoBackupFilename)
+    }
+
+    private static func fileSignature(for url: URL) -> String? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(url.lastPathComponent)|\(size)|\(Int64(mtime))"
+    }
+
+    /// Debounced background auto-backup into `Documents/阅声备份.zip`.
+    /// Never overwrites an existing backup when the current library is empty (prevents wiping an external backup copied into a fresh install).
+    public static func scheduleAutoBackup(context: ModelContext, delaySeconds: Double = 2.0) {
+        let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        guard !books.isEmpty else { return }
+
+        guard let snapshot = try? prepareBackupSnapshot(context: context) else { return }
+        autoBackupTask?.cancel()
+        autoBackupTask = Task {
+            if delaySeconds > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
+            }
+            guard !Task.isCancelled else { return }
+            let destURL = autoBackupFileURL()
+            let wrote = await Task.detached(priority: .utility) { () -> Bool in
+                Self.writeBackupSnapshot(snapshot, to: destURL)
+            }.value
+            if wrote, let sig = fileSignature(for: destURL) {
+                UserDefaults.standard.set(sig, forKey: lastAutoBackupSigKey)
+            }
+        }
+    }
+
+    @discardableResult
+    public static func writeAutoBackupNow(context: ModelContext) throws -> URL {
+        let snapshot = try prepareBackupSnapshot(context: context)
+        let destURL = autoBackupFileURL()
+        guard Self.writeBackupSnapshot(snapshot, to: destURL) else {
+            throw BookImportError.unreadableFile
+        }
+        if let sig = fileSignature(for: destURL) {
+            UserDefaults.standard.set(sig, forKey: lastAutoBackupSigKey)
+        }
+        return destURL
+    }
+
+    private struct BackupWriteSnapshot: Sendable {
+        let jsonData: Data
+        let baseDir: URL
+    }
+
+    private static func prepareBackupSnapshot(context: ModelContext) throws -> BackupWriteSnapshot {
+        let base = try baseDirectory()
+        let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        let highlights = (try? context.fetch(FetchDescriptor<HighlightRecord>())) ?? []
+        let bookmarks = (try? context.fetch(FetchDescriptor<BookmarkRecord>())) ?? []
+        let collections = (try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []
+
+        let payload = BackupPayload(
+            books: books.map {
+                BackupPayload.BookDTO(
+                    id: $0.id, title: $0.title, author: $0.author, format: $0.format,
+                    contentHash: $0.contentHash, relativeFilePath: $0.relativeFilePath,
+                    coverRelativePath: $0.coverRelativePath, collectionName: $0.collectionName,
+                    addedAt: $0.addedAt, lastOpenedAt: $0.lastOpenedAt,
+                    progressFraction: $0.progressFraction, currentChapterIndex: $0.currentChapterIndex,
+                    currentScrollOffset: $0.currentScrollOffset, currentPDFPage: $0.currentPDFPage,
+                    totalChapters: $0.totalChapters, readingSeconds: $0.readingSeconds,
+                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex
+                )
+            },
+            highlights: highlights.map {
+                BackupPayload.HighlightDTO(
+                    id: $0.id, bookID: $0.bookID, chapterIndex: $0.chapterIndex,
+                    chapterTitle: $0.chapterTitle, quote: $0.quote, note: $0.note,
+                    color: $0.color, createdAt: $0.createdAt
+                )
+            },
+            bookmarks: bookmarks.map {
+                BackupPayload.BookmarkDTO(
+                    id: $0.id, bookID: $0.bookID, chapterIndex: $0.chapterIndex,
+                    chapterTitle: $0.chapterTitle, excerpt: $0.excerpt,
+                    scrollOffset: $0.scrollOffset, pdfPage: $0.pdfPage, createdAt: $0.createdAt
+                )
+            },
+            collections: collections.map {
+                BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
+            },
+            settings: BackupPayload.SettingsDTO.captureFromDefaults()
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let jsonData = try encoder.encode(payload)
+        return BackupWriteSnapshot(jsonData: jsonData, baseDir: base)
+    }
+
+    nonisolated private static func writeBackupSnapshot(_ snapshot: BackupWriteSnapshot, to destinationURL: URL) -> Bool {
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appendingPathComponent("EchoReadAuto-\(UUID().uuidString)", isDirectory: true)
+        let tempZip = fm.temporaryDirectory.appendingPathComponent("EchoReadAuto-\(UUID().uuidString).zip")
+        defer {
+            try? fm.removeItem(at: staging)
+            try? fm.removeItem(at: tempZip)
+        }
+        do {
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            try snapshot.jsonData.write(to: staging.appendingPathComponent("backup.json"), options: .atomic)
+            for folder in ["Books", "Covers"] {
+                let src = snapshot.baseDir.appendingPathComponent(folder)
+                if fm.fileExists(atPath: src.path) {
+                    try fm.copyItem(at: src, to: staging.appendingPathComponent(folder))
+                }
+            }
+            try BackupArchiver.zipDirectory(at: staging, to: tempZip)
+            try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: destinationURL.path) {
+                _ = try fm.replaceItemAt(destinationURL, withItemAt: tempZip)
+            } else {
+                try fm.moveItem(at: tempZip, to: destinationURL)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Peeks `backup.json` inside any `.zip` file in < 2ms without unpacking book binaries.
+    public static func inspectBackup(at zipURL: URL) -> DetectedBackupInfo? {
+        let scoped = zipURL.startAccessingSecurityScopedResource()
+        defer { if scoped { zipURL.stopAccessingSecurityScopedResource() } }
+
+        guard zipURL.pathExtension.lowercased() == "zip",
+              let jsonData = BackupArchiver.readEntryData("backup.json", from: zipURL),
+              let sig = fileSignature(for: zipURL) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(BackupPayload.self, from: jsonData) else {
+            return nil
+        }
+        return DetectedBackupInfo(
+            id: sig,
+            url: zipURL,
+            filename: zipURL.lastPathComponent,
+            bookCount: payload.books.count,
+            highlightCount: payload.highlights.count,
+            bookmarkCount: payload.bookmarks.count,
+            hasSettings: payload.settings != nil,
+            exportedAt: payload.exportedAt,
+            fileSignature: sig
+        )
+    }
+
+    /// Scans `Documents/` for `阅声备份.zip` (or any valid EchoRead backup `.zip` copied in by the user).
+    public static func detectPendingBackup(context: ModelContext) -> DetectedBackupInfo? {
+        let docs = autoBackupDirectoryURL()
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: docs,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+        let zipFiles = files
+            .filter { $0.pathExtension.lowercased() == "zip" }
+            .sorted { a, b in
+                if a.lastPathComponent == autoBackupFilename { return true }
+                if b.lastPathComponent == autoBackupFilename { return false }
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da > db
+            }
+
+        let localBookCount = (try? context.fetchCount(FetchDescriptor<BookRecord>())) ?? 0
+        let lastOwnSig = UserDefaults.standard.string(forKey: lastAutoBackupSigKey)
+        let dismissedSig = UserDefaults.standard.string(forKey: dismissedBackupSigKey)
+
+        for url in zipFiles {
+            guard let info = inspectBackup(at: url), info.bookCount > 0 else { continue }
+            if info.fileSignature == dismissedSig { continue }
+            // If written by THIS installation and local library already has books, skip prompting.
+            if info.fileSignature == lastOwnSig && localBookCount > 0 { continue }
+            return info
+        }
+        return nil
+    }
+
+    public static func markBackupHandled(_ info: DetectedBackupInfo, restored: Bool) {
+        if restored {
+            UserDefaults.standard.set(info.fileSignature, forKey: lastAutoBackupSigKey)
+            UserDefaults.standard.removeObject(forKey: dismissedBackupSigKey)
+        } else {
+            UserDefaults.standard.set(info.fileSignature, forKey: dismissedBackupSigKey)
+        }
     }
 
     private static func convertDocumentToEPUB(data: Data, ext: String, title: String) throws -> Data {

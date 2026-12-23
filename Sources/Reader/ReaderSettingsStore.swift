@@ -455,6 +455,37 @@ public final class ReaderSettingsStore: ObservableObject {
         self.highlightStyle = HighlightStyle(rawValue: d.string(forKey: "echoread.highlightStyle") ?? "") ?? .marker
         self.speechSpotlightMode = d.bool(forKey: "echoread.speechSpotlightMode")
         self.appLanguage = AppLanguage(rawValue: d.string(forKey: "echoread.language") ?? "") ?? .system
+
+        NotificationCenter.default.addObserver(
+            forName: .echoReadSettingsDidRestore,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.reloadFromDefaults()
+            }
+        }
+    }
+
+    public func reloadFromDefaults() {
+        let d = UserDefaults.standard
+        theme = ReaderTheme.restored(from: d.string(forKey: "echoread.theme"))
+        let size = d.double(forKey: "echoread.fontSize")
+        if size >= 12 && size <= 36 { fontSize = size }
+        let lh = d.double(forKey: "echoread.lineHeight")
+        if lh >= 1.3 && lh <= 2.4 { lineHeight = lh }
+        fontFamily = ReaderFontFamily.restored(from: d.string(forKey: "echoread.fontFamily"))
+        fontWeight = ReaderFontWeight(rawValue: d.string(forKey: "echoread.fontWeight") ?? "") ?? .regular
+        let pad = d.double(forKey: "echoread.padding")
+        if pad >= 16 && pad <= 120 { horizontalPadding = pad }
+        let pSpacing = d.double(forKey: "echoread.paragraphSpacing")
+        if pSpacing >= 0.2 && pSpacing <= 2.0 { paragraphSpacing = pSpacing }
+        firstLineIndent = d.bool(forKey: "echoread.firstLineIndent")
+        pageLayout = ReaderPageLayout(rawValue: d.string(forKey: "echoread.pageLayout") ?? "") ?? .single
+        turnMode = ReaderTurnMode(rawValue: d.string(forKey: "echoread.turnMode") ?? "") ?? .scroll
+        highlightStyle = HighlightStyle(rawValue: d.string(forKey: "echoread.highlightStyle") ?? "") ?? .marker
+        speechSpotlightMode = d.bool(forKey: "echoread.speechSpotlightMode")
+        appLanguage = AppLanguage(rawValue: d.string(forKey: "echoread.language") ?? "") ?? .system
     }
 }
 
