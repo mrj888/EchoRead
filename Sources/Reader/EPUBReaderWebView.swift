@@ -1232,6 +1232,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         pendingRestoreRatio = null;
       }
     }, 260);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function() {
+        if (Date.now() < suppressScrollReportUntil + 600) {
+          applyScrollRatioNow(clamped);
+        }
+      });
+    }
   };
 
   var lastResizeW = window.innerWidth;

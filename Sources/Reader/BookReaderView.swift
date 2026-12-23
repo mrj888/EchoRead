@@ -262,14 +262,38 @@ public struct BookReaderView: View {
             speech.onSentenceChanged = { idx in
                 book.lastSpokenChapterIndex = spokenChapterIndex
                 book.lastSpokenSentenceIndex = idx
+                book.lastOpenedAt = Date()
+                if book.bookFormat == .pdf {
+                    book.currentPDFPage = pdfPageIndex
+                } else {
+                    book.currentChapterIndex = spokenChapterIndex
+                    if speech.totalSentences > 1 && spokenChapterIndex == chapterIndex {
+                        let estimatedRatio = Double(idx) / Double(max(speech.totalSentences - 1, 1))
+                        book.currentScrollOffset = max(scrollRatio, estimatedRatio)
+                    } else {
+                        book.currentScrollOffset = scrollRatio
+                    }
+                }
+                book.progressFraction = computeProgressFraction()
                 try? modelContext.save()
             }
             recomputeChapterEstimate()
         }
         .onReceive(readingTicker) { _ in
             book.readingSeconds += 15
-            try? modelContext.save()
+            persistProgress()
         }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            persistProgress()
+            BookStore.syncLibraryManifestNow(context: modelContext)
+        }
+        #else
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            persistProgress()
+            BookStore.syncLibraryManifestNow(context: modelContext)
+        }
+        #endif
         .onDisappear {
             speech.stop()
             persistProgress()
