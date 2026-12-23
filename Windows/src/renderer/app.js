@@ -47,8 +47,25 @@ const ZH_POLYPHONE_EXACT_RULES = [
   ['憎恶', '憎务'], ['厌恶', '厌务'], ['好恶', '耗务'], ['可恶', '可务'], ['深恶痛绝', '深务痛绝']
 ];
 
-function correctChinesePronunciation(text) {
+function normalizeEmbeddedLatinForSpeech(text) {
   let out = String(text || '');
+  // 1. Fullwidth Latin letters (Ａ-Ｚ, ａ-ｚ) -> ASCII
+  out = out.replace(/[\uFF21-\uFF3A\uFF41-\uFF5A]/g, ch =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)
+  );
+  // 2. Strip diacritics on accented Latin letters (e.g. Sirén -> Siren) without touching CJK
+  out = out.replace(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]+/g, word =>
+    word.normalize('NFD').replace(/[\u0300-\u036F]/g, '')
+  );
+  // 3. Collapse PDF-spaced single letters (e.g. "E n c h a n t e d" -> "Enchanted")
+  out = out.replace(/(?<![A-Za-z])(?:[A-Za-z][ \t]){2,}[A-Za-z](?![A-Za-z])/g, m =>
+    m.replace(/[ \t]+/g, '')
+  );
+  return out;
+}
+
+function correctChinesePronunciation(text) {
+  let out = normalizeEmbeddedLatinForSpeech(text);
   for (const [re, rep] of ZH_POLYPHONE_REGEX_RULES) out = out.replace(re, rep);
   for (const [target, rep] of ZH_POLYPHONE_EXACT_RULES) {
     if (out.includes(target)) out = out.split(target).join(rep);
