@@ -206,12 +206,29 @@ function renderLibrary() {
       <div class="book-meta"><span>${escapeHtml(book.author || '未知')}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
       <div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div>
     `;
-    card.querySelector('.book-card-del').onclick = async (e) => {
+    card.querySelector('.book-card-del').onclick = (e) => {
       e.stopPropagation();
-      if (!confirm(`确定删除《${book.title}》吗？`)) return;
-      await window.echoAPI.deleteBook(book.id);
-      await refreshLibrary();
-      showToast('已删除书籍');
+      openModal('移除书籍', (body) => {
+        body.innerHTML = `
+          <div style="margin-bottom:14px;line-height:1.6;">确定从书架移除《<b>${escapeHtml(book.title)}</b>》吗？</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:18px;user-select:none;">
+            <input type="checkbox" id="chk-del-local-file" />
+            <span>同时删除本地原书文件（不勾选仅从阅声书架移除）</span>
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:10px;">
+            <button type="button" id="btn-del-cancel" class="secondary-btn">取消</button>
+            <button type="button" id="btn-del-confirm" class="primary-btn" style="background:#b84c4c;">确定移除</button>
+          </div>
+        `;
+        body.querySelector('#btn-del-cancel').onclick = () => closeModal();
+        body.querySelector('#btn-del-confirm').onclick = async () => {
+          const deleteLocalFile = Boolean(body.querySelector('#chk-del-local-file').checked);
+          closeModal();
+          await window.echoAPI.deleteBook({ bookId: book.id, deleteLocalFile });
+          await refreshLibrary();
+          showToast(deleteLocalFile ? '已移除书籍并删除本地文件' : '已从书架移除（保留本地原文件）');
+        };
+      });
     };
     card.onclick = () => openBook(book);
     grid.appendChild(card);

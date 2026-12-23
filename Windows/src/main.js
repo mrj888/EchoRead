@@ -308,7 +308,7 @@ async function scanLibraryFolderInPlace() {
   const db = loadDB();
   const knownPaths = new Set((db.books || []).map(b => b.relativeFilePath).filter(Boolean));
   const knownHashes = new Set((db.books || []).map(b => b.hash).filter(Boolean));
-  const ignoredHashes = isCustomLibraryRoot() ? new Set(db.ignoredHashes || []) : new Set();
+  const ignoredHashes = new Set(db.ignoredHashes || []);
   const colSet = new Set(db.collections || ['默认分组']);
   let added = 0;
 
@@ -521,18 +521,24 @@ ipcMain.handle('library:get-book-content', async (_, bookId) => {
   throw new Error('找不到本地书籍内容，请重新导入。');
 });
 
-ipcMain.handle('library:delete-book', (_, bookId) => {
+ipcMain.handle('library:delete-book', (_, payload) => {
+  const bookId = typeof payload === 'string' ? payload : (payload && payload.bookId);
+  const deleteLocalFile = typeof payload === 'object' && payload !== null
+    ? Boolean(payload.deleteLocalFile)
+    : !isCustomLibraryRoot();
   const db = loadDB();
   const target = db.books.find(b => b.id === bookId);
   db.books = db.books.filter(b => b.id !== bookId);
   db.highlights = db.highlights.filter(h => h.bookId !== bookId);
   db.bookmarks = db.bookmarks.filter(b => b.bookId !== bookId);
   const root = libraryRoot();
-  if (isCustomLibraryRoot()) {
-    // 自选外部书库保护：绝不删除用户电脑原文件夹里的电子书文件，仅从书架隐藏
+  if (deleteLocalFile) {
+    if (target && target.relativeFilePath) {
+      fs.rmSync(path.join(root, target.relativeFilePath), { force: true });
+    }
+  } else {
+    // 保留本地原书文件，仅从书架移除并记录忽略，避免自动扫书重新加回
     db.ignoredHashes = Array.from(new Set([...(db.ignoredHashes || []), ...(target && target.hash ? [target.hash] : [])]));
-  } else if (target && target.relativeFilePath) {
-    fs.rmSync(path.join(root, target.relativeFilePath), { force: true });
   }
   saveDB(db);
   if (target && target.coverRelativePath) {

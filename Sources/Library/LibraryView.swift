@@ -398,7 +398,7 @@ public struct LibraryView: View {
                                                     }
                                                     Divider()
                                                     Button(role: .destructive) {
-                                                        BookStore.deleteBook(book, context: modelContext)
+                                                        confirmDeleteBook(book)
                                                     } label: {
                                                         Label(L10n.t("删除书籍", "Delete"), systemImage: "trash")
                                                     }
@@ -699,6 +699,30 @@ public struct LibraryView: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private func confirmDeleteBook(_ book: BookRecord) {
+        #if os(macOS)
+        let alert = NSAlert()
+        alert.messageText = L10n.t("确定移除《\(book.title)》吗？", "Remove \"\(book.title)\"?")
+        alert.informativeText = L10n.t(
+            "默认仅从阅声书架中移除，不删除你的本地原书文件；勾选下方选项可同时删除本地文件。",
+            "By default, only the library entry is removed and your local book file is kept."
+        )
+        alert.alertStyle = .warning
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = L10n.t("同时删除本地原书文件", "Also delete local book file")
+        alert.suppressionButton?.state = .off
+        alert.addButton(withTitle: L10n.t("移除", "Remove"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            let deleteFile = alert.suppressionButton?.state == .on
+            BookStore.deleteBook(book, context: modelContext, deleteLocalFile: deleteFile)
+            showStatus(deleteFile ? L10n.t("已移除书籍并删除本地文件", "Removed book and local file") : L10n.t("已从书架移除（保留本地原文件）", "Removed from library (file kept)"))
+        }
+        #else
+        BookStore.deleteBook(book, context: modelContext)
+        #endif
     }
 
     private func checkForPendingBackup() {

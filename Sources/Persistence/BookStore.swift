@@ -491,17 +491,18 @@ public enum BookStore {
         return doc
     }
 
-    public static func deleteBook(_ record: BookRecord, context: ModelContext) {
+    public static func deleteBook(_ record: BookRecord, context: ModelContext, deleteLocalFile: Bool? = nil) {
         let bookID = record.id
-        if hasCustomLibraryFolder {
-            // 电脑自选外部电子书文件夹保护：绝不删除用户原文件夹里的电子书文件，只从书架隐藏
-            var ignored = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
-            ignored.insert(record.contentHash)
-            UserDefaults.standard.set(Array(ignored), forKey: ignoredHashesKey)
-        } else {
+        let shouldDeleteFile = deleteLocalFile ?? !hasCustomLibraryFolder
+        if shouldDeleteFile {
             if let file = fileURL(for: record.relativeFilePath) {
                 try? FileManager.default.removeItem(at: file)
             }
+        } else {
+            // 保留本地原书文件，仅从书架移除并记录忽略，避免自动扫书重新加回
+            var ignored = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
+            ignored.insert(record.contentHash)
+            UserDefaults.standard.set(Array(ignored), forKey: ignoredHashesKey)
         }
         if let cover = record.coverRelativePath, let coverURL = fileURL(for: cover) {
             try? FileManager.default.removeItem(at: coverURL)
@@ -545,7 +546,7 @@ public enum BookStore {
         let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         var knownPaths = Set(existingBooks.map(\.relativeFilePath))
         var knownHashes = Set(existingBooks.map(\.contentHash))
-        let ignoredHashes = hasCustomLibraryFolder ? Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? []) : []
+        let ignoredHashes = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
         var existingCols = Set(((try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []).map(\.name))
 
         guard let enumerator = fm.enumerator(
