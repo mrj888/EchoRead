@@ -278,6 +278,70 @@ public enum BookStore {
     }
     #endif
 
+    public static func defaultDocumentsDirectoryURL() throws -> URL {
+        let docs = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        return docs
+    }
+
+    /// Migrates `Books/`, `Covers/`, and `library-data.json` from `oldBase` into `newBase`
+    /// so users never have to manually guess which files to move when switching library folders.
+    @discardableResult
+    public static func migrateLibraryContents(from oldBase: URL, to newBase: URL) -> Int {
+        let fm = FileManager.default
+        let oldStd = oldBase.resolvingSymlinksInPath().standardizedFileURL
+        let newStd = newBase.resolvingSymlinksInPath().standardizedFileURL
+        guard oldStd != newStd else { return 0 }
+
+        let oldScoped = oldBase.startAccessingSecurityScopedResource()
+        let newScoped = newBase.startAccessingSecurityScopedResource()
+        defer {
+            if oldScoped { oldBase.stopAccessingSecurityScopedResource() }
+            if newScoped { newBase.stopAccessingSecurityScopedResource() }
+        }
+
+        var movedFiles = 0
+        try? fm.createDirectory(at: newBase, withIntermediateDirectories: true)
+
+        for folder in ["Books", "Covers"] {
+            let srcDir = oldBase.appendingPathComponent(folder, isDirectory: true)
+            let dstDir = newBase.appendingPathComponent(folder, isDirectory: true)
+            guard fm.fileExists(atPath: srcDir.path) else { continue }
+            try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            if let items = try? fm.contentsOfDirectory(at: srcDir, includingPropertiesForKeys: nil) {
+                for item in items {
+                    let target = dstDir.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: target.path) {
+                        do {
+                            try fm.moveItem(at: item, to: target)
+                            movedFiles += 1
+                        } catch {
+                            // Cross-volume fallback: copy then remove
+                            if (try? fm.copyItem(at: item, to: target)) != nil {
+                                try? fm.removeItem(at: item)
+                                movedFiles += 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let oldManifest = oldBase.appendingPathComponent(manifestFilename)
+        let newManifest = newBase.appendingPathComponent(manifestFilename)
+        if fm.fileExists(atPath: oldManifest.path) && !fm.fileExists(atPath: newManifest.path) {
+            if (try? fm.copyItem(at: oldManifest, to: newManifest)) != nil {
+                movedFiles += 1
+            }
+        }
+        return movedFiles
+    }
+
     /// Single visible library folder (zero book duplication, zero background zipping):
     /// - iOS / iPadOS (方案 A): `Documents/` (`文件 → 我的 iPhone / iPad → 阅声`)
     /// - macOS (方案 B + A): user-selected external folder if configured, otherwise App `Documents/`

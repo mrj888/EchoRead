@@ -496,8 +496,7 @@ public struct LibraryView: View {
                         }
                         if BookStore.hasCustomLibraryFolder {
                             Button {
-                                BookStore.clearCustomLibraryFolder()
-                                showStatus(L10n.t("已恢复默认书库文件夹", "Restored default library folder"))
+                                resetToDefaultLibraryFolder()
                             } label: {
                                 Label(L10n.t("恢复默认书库目录", "Reset to Default Folder"), systemImage: "arrow.uturn.backward")
                             }
@@ -673,14 +672,25 @@ public struct LibraryView: View {
         } description: {
             Text("点击下方按钮或直接拖入本地电子书开始阅读。\n支持 EPUB、PDF、MOBI/AZW3、FB2、CBZ、TXT、Markdown、HTML、RTF、DOC/DOCX、ODT。")
         } actions: {
-            Button {
-                showImporter = true
-            } label: {
-                Label("导入本地书籍", systemImage: "square.and.arrow.down")
+            HStack(spacing: 12) {
+                Button {
+                    showImporter = true
+                } label: {
+                    Label(L10n.t("导入本地书籍", "Import Books"), systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(settings.theme.accent)
+                .accessibilityIdentifier("importEmptyButton")
+
+                #if os(macOS)
+                Button {
+                    chooseCustomLibraryFolder()
+                } label: {
+                    Label(L10n.t("指定已有电子书文件夹…", "Choose Book Folder…"), systemImage: "folder.badge.gearshape")
+                }
+                .buttonStyle(.bordered)
+                #endif
             }
-            .buttonStyle(.borderedProminent)
-            .tint(settings.theme.accent)
-            .accessibilityIdentifier("importEmptyButton")
         }
     }
 
@@ -736,17 +746,49 @@ public struct LibraryView: View {
     private func chooseCustomLibraryFolder() {
         let panel = NSOpenPanel()
         panel.title = L10n.t("选择本地电子书文件夹", "Choose Local Book Folder")
-        panel.message = L10n.t("阅声会直接扫描并阅读该文件夹里的书籍，不会拷贝或删除你的原文件。", "EchoRead reads books directly in place without duplicating or deleting your files.")
+        panel.message = L10n.t("阅声会直接扫描并阅读该文件夹里的书籍，无需手动整理或拷贝原文件。", "EchoRead reads books directly in place without duplicating your files.")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let oldBase = try? BookStore.baseDirectory()
+        let isSameDir = oldBase?.resolvingSymlinksInPath().standardizedFileURL == url.resolvingSymlinksInPath().standardizedFileURL
+        var shouldMigrate = false
+
+        if !books.isEmpty, let oldBase, !isSameDir {
+            let alert = NSAlert()
+            alert.messageText = L10n.t("将原书库数据迁移到「\(url.lastPathComponent)」吗？", "Move existing library to \"\(url.lastPathComponent)\"?")
+            alert.informativeText = L10n.t(
+                "阅声会自动把原来的书籍、封面、笔记与阅读设置一并移动到新文件夹，同时扫描新目录里已有的电子书，你无需手动挑选文件。",
+                "EchoRead will automatically move your books, covers, notes, and settings to the new folder and scan any existing books there."
+            )
+            alert.addButton(withTitle: L10n.t("迁移全部数据到新目录（推荐）", "Move Library Here (Recommended)"))
+            alert.addButton(withTitle: L10n.t("仅切换目录（不迁移原文件）", "Switch Folder Only"))
+            alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+            let resp = alert.runModal()
+            if resp == .alertThirdButtonReturn { return }
+            shouldMigrate = (resp == .alertFirstButtonReturn)
+        }
+
         do {
+            if shouldMigrate, let oldBase {
+                BookStore.syncLibraryManifestNow(context: modelContext)
+                _ = BookStore.migrateLibraryContents(from: oldBase, to: url)
+            }
             try BookStore.setCustomLibraryFolder(url)
+            if shouldMigrate {
+                BookStore.syncLibraryManifestNow(context: modelContext)
+            }
             checkForPendingBackup()
             let added = BookStore.scanLibraryFolder(context: modelContext)
-            if added > 0 {
+            if shouldMigrate {
+                showStatus(L10n.t(
+                    "已迁移原书库到「\(url.lastPathComponent)」\(added > 0 ? "，并新增扫描 \(added) 本书" : "")",
+                    "Migrated library to \"\(url.lastPathComponent)\""
+                ))
+            } else if added > 0 {
                 showStatus(L10n.t("已关联「\(url.lastPathComponent)」，扫描上架 \(added) 本书籍", "Linked \"\(url.lastPathComponent)\" (\(added) books)"))
             } else {
                 showStatus(L10n.t("已关联本地书库「\(url.lastPathComponent)」", "Linked library folder \"\(url.lastPathComponent)\""))
@@ -754,6 +796,34 @@ public struct LibraryView: View {
         } catch {
             showStatus(L10n.t("关联文件夹失败：\(error.localizedDescription)", "Failed to link folder: \(error.localizedDescription)"))
         }
+    }
+
+    private func resetToDefaultLibraryFolder() {
+        let oldBase = try? BookStore.baseDirectory()
+        let defaultBase = try? BookStore.defaultDocumentsDirectoryURL()
+        var shouldMigrate = false
+        if !books.isEmpty, let oldBase, let defaultBase,
+           oldBase.resolvingSymlinksInPath().standardizedFileURL != defaultBase.resolvingSymlinksInPath().standardizedFileURL {
+            let alert = NSAlert()
+            alert.messageText = L10n.t("恢复默认书库目录", "Reset to Default Library Folder")
+            alert.informativeText = L10n.t("是否把当前书库里的书籍和笔记也一并迁回默认目录？", "Move your current books and notes back to the default folder?")
+            alert.addButton(withTitle: L10n.t("仅切换回默认目录", "Switch Back Only"))
+            alert.addButton(withTitle: L10n.t("迁回默认目录", "Move Data Back"))
+            alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+            let resp = alert.runModal()
+            if resp == .alertThirdButtonReturn { return }
+            shouldMigrate = (resp == .alertSecondButtonReturn)
+        }
+        if shouldMigrate, let oldBase, let defaultBase {
+            BookStore.syncLibraryManifestNow(context: modelContext)
+            _ = BookStore.migrateLibraryContents(from: oldBase, to: defaultBase)
+        }
+        BookStore.clearCustomLibraryFolder()
+        let added = BookStore.scanLibraryFolder(context: modelContext)
+        showStatus(L10n.t(
+            "已恢复默认书库目录\(added > 0 ? "（扫描到 \(added) 本书）" : "")",
+            "Restored default library folder"
+        ))
     }
     #endif
 

@@ -1334,7 +1334,8 @@ function wireEvents() {
       const res = await window.echoAPI.chooseLibraryFolder();
       if (res && res.changed) {
         await refreshLibrary();
-        showToast(`已关联「${res.folderName}」${res.added ? `，扫描上架 ${res.added} 本书` : ''}`);
+        const prefix = res.migrated ? `已迁移原书库到「${res.folderName}」` : `已关联「${res.folderName}」`;
+        showToast(`${prefix}${res.added ? `，并扫描上架 ${res.added} 本书` : ''}`);
       }
     };
   }

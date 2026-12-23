@@ -430,9 +430,46 @@ ipcMain.handle('library:choose-folder', async () => {
   });
   if (res.canceled || !res.filePaths.length) return { changed: false };
   const chosen = res.filePaths[0];
+  const oldRoot = libraryRoot();
+  const isSame = path.resolve(oldRoot).toLowerCase() === path.resolve(chosen).toLowerCase();
+  const currentDb = loadDB();
+  let migrated = false;
+
+  if (!isSame && currentDb.books && currentDb.books.length > 0) {
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'question',
+      buttons: ['迁移全部数据到新目录（推荐）', '仅切换目录', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      title: '迁移原书库数据',
+      message: `是否将原书库的数据一并移动到「${path.basename(chosen)}」？`,
+      detail: '阅声会自动把原来的书籍、封面、笔记与阅读设置全部迁过去，同时扫描新目录里已有的电子书，无需手动挑选文件。'
+    });
+    if (choice === 2) return { changed: false };
+    if (choice === 0) {
+      saveDB(currentDb);
+      for (const sub of ['Books', 'Covers', '.cache']) {
+        const src = path.join(oldRoot, sub);
+        const dst = path.join(chosen, sub);
+        if (fs.existsSync(src)) {
+          fs.mkdirSync(dst, { recursive: true });
+          fs.cpSync(src, dst, { recursive: true, force: false });
+        }
+      }
+      for (const file of ['db.json', 'library-data.json']) {
+        const src = path.join(oldRoot, file);
+        const dst = path.join(chosen, file);
+        if (fs.existsSync(src) && !fs.existsSync(dst)) {
+          fs.copyFileSync(src, dst);
+        }
+      }
+      migrated = true;
+    }
+  }
+
   writeAppConfig({ ...readAppConfig(), customLibraryRoot: chosen });
   const added = await scanLibraryFolderInPlace();
-  return { changed: true, folderName: path.basename(chosen), added };
+  return { changed: true, migrated, folderName: path.basename(chosen), added };
 });
 
 ipcMain.handle('library:scan-folder', async () => {
