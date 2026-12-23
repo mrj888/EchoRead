@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('echoAPI', {
   exportMarkdown: (payload) => ipcRenderer.invoke('library:export-markdown', payload),
   exportBackup: () => ipcRenderer.invoke('library:export-backup'),
   restoreBackup: () => ipcRenderer.invoke('library:restore-backup'),
+  openLibraryFolder: () => ipcRenderer.invoke('library:open-folder'),
   setPowerBlocker: (active) => ipcRenderer.invoke('speech:set-power-blocker', active),
   saveImage: (dataUrl) => ipcRenderer.invoke('app:save-image', dataUrl),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),

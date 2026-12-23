@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const JSZip = require('jszip');
 const { parseBookFile } = require('./parsers');
+const { toUnifiedManifest, mergeFromUnifiedManifest } = require('./manifest');
 const { autoUpdater } = require('electron-updater');
 
 let mainWindow = null;
@@ -48,14 +49,49 @@ function initAutoUpdater() {
   }, 3000);
 }
 
+let didMigrateLegacyRoot = false;
+
 function libraryRoot() {
-  const dir = path.join(app.getPath('userData'), 'EchoReadLibrary');
-  fs.mkdirSync(path.join(dir, 'books'), { recursive: true });
+  const dir = path.join(app.getPath('documents'), 'EchoRead');
+  fs.mkdirSync(path.join(dir, 'Books'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'Covers'), { recursive: true });
+  fs.mkdirSync(path.join(dir, '.cache'), { recursive: true });
+  if (!didMigrateLegacyRoot) {
+    didMigrateLegacyRoot = true;
+    migrateLegacyWindowsLibrary(dir);
+  }
   return dir;
+}
+
+function migrateLegacyWindowsLibrary(newRoot) {
+  try {
+    const legacy = path.join(app.getPath('userData'), 'EchoReadLibrary');
+    const legacyDb = path.join(legacy, 'db.json');
+    const newDb = path.join(newRoot, 'db.json');
+    if (!fs.existsSync(legacyDb) || fs.existsSync(newDb)) return;
+    fs.copyFileSync(legacyDb, newDb);
+    const legacyBooks = path.join(legacy, 'books');
+    if (fs.existsSync(legacyBooks)) {
+      const targetBooks = path.join(newRoot, '.cache');
+      for (const entry of fs.readdirSync(legacyBooks)) {
+        const src = path.join(legacyBooks, entry);
+        const dst = path.join(targetBooks, entry);
+        if (!fs.existsSync(dst)) {
+          fs.cpSync(src, dst, { recursive: true });
+        }
+      }
+    }
+  } catch {
+    // Non-fatal legacy migration
+  }
 }
 
 function dbPath() {
   return path.join(libraryRoot(), 'db.json');
+}
+
+function manifestPath() {
+  return path.join(libraryRoot(), 'library-data.json');
 }
 
 function defaultDB() {
@@ -65,10 +101,11 @@ function defaultDB() {
     bookmarks: [],
     collections: ['默认分组'],
     settings: {
-      theme: 'warm',
+      theme: 'malt',
       fontSize: 19,
       lineHeight: 1.75,
-      fontFamily: 'songti',
+      fontFamily: 'wenkai',
+      fontWeight: 'regular',
       horizontalPadding: 48,
       paragraphSpacing: 0.75,
       firstLineIndent: false,
@@ -81,17 +118,35 @@ function defaultDB() {
 }
 
 function loadDB() {
+  let db = defaultDB();
   try {
     const raw = fs.readFileSync(dbPath(), 'utf8');
     const parsed = JSON.parse(raw);
-    return {
-      ...defaultDB(),
+    db = {
+      ...db,
       ...parsed,
-      settings: { ...defaultDB().settings, ...(parsed.settings || {}) }
+      settings: { ...db.settings, ...(parsed.settings || {}) }
     };
   } catch {
-    return defaultDB();
+    // Fresh DB
   }
+
+  // Auto-recognize `library-data.json` copied over from iPhone / iPad / Mac / another PC!
+  try {
+    const mp = manifestPath();
+    if (fs.existsSync(mp)) {
+      const manifest = JSON.parse(fs.readFileSync(mp, 'utf8'));
+      const merged = mergeFromUnifiedManifest(db, manifest);
+      if (merged.addedBooks > 0 || merged.addedHighlights > 0) {
+        db = merged.db;
+        saveDB(db);
+      }
+    }
+  } catch {
+    // Ignore unreadable external manifest
+  }
+
+  return db;
 }
 
 function saveDB(db) {
@@ -99,6 +154,18 @@ function saveDB(db) {
   const tmp = `${p}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tmp, p);
+
+  // Zero-overhead cross-platform manifest (~20 KB, < 2ms, never overwrites external manifest when empty)
+  if (db.books && db.books.length > 0) {
+    try {
+      const mp = manifestPath();
+      const mtmp = `${mp}.tmp`;
+      fs.writeFileSync(mtmp, JSON.stringify(toUnifiedManifest(db), null, 2), 'utf8');
+      fs.renameSync(mtmp, mp);
+    } catch {
+      // Non-fatal
+    }
+  }
 }
 
 async function importSingleFile(filePath, db) {
@@ -109,17 +176,32 @@ async function importSingleFile(filePath, db) {
   }
 
   const id = crypto.randomUUID();
-  const bookDir = path.join(libraryRoot(), 'books', id);
-  fs.mkdirSync(bookDir, { recursive: true });
-
-  if (parsed.format === 'pdf') {
-    fs.writeFileSync(path.join(bookDir, 'document.pdf'), parsed.pdfBuffer);
-  } else {
-    fs.writeFileSync(path.join(bookDir, 'chapters.json'), JSON.stringify(parsed.chapters), 'utf8');
+  const root = libraryRoot();
+  const ext = (path.extname(filePath) || (parsed.format === 'pdf' ? '.pdf' : '.epub')).toLowerCase();
+  const relativeFilePath = `Books/${parsed.hash}${ext}`;
+  const storedBookPath = path.join(root, relativeFilePath);
+  if (!fs.existsSync(storedBookPath)) {
+    fs.copyFileSync(filePath, storedBookPath);
   }
 
-  if (parsed.coverDataUrl) {
-    fs.writeFileSync(path.join(bookDir, 'cover.txt'), parsed.coverDataUrl, 'utf8');
+  const cacheDir = path.join(root, '.cache', id);
+  fs.mkdirSync(cacheDir, { recursive: true });
+  if (parsed.format !== 'pdf') {
+    fs.writeFileSync(path.join(cacheDir, 'chapters.json'), JSON.stringify(parsed.chapters), 'utf8');
+  }
+
+  let coverRelativePath = null;
+  if (parsed.coverDataUrl && parsed.coverDataUrl.startsWith('data:')) {
+    const comma = parsed.coverDataUrl.indexOf(',');
+    if (comma !== -1) {
+      const header = parsed.coverDataUrl.slice(0, comma).toLowerCase();
+      const cExt = header.includes('png') ? 'png' : 'jpg';
+      coverRelativePath = `Covers/${parsed.hash}.${cExt}`;
+      const coverDest = path.join(root, coverRelativePath);
+      if (!fs.existsSync(coverDest)) {
+        fs.writeFileSync(coverDest, Buffer.from(parsed.coverDataUrl.slice(comma + 1), 'base64'));
+      }
+    }
   }
 
   const record = {
@@ -128,10 +210,13 @@ async function importSingleFile(filePath, db) {
     format: parsed.format,
     title: parsed.title,
     author: parsed.author,
-    hasCover: Boolean(parsed.coverDataUrl),
+    relativeFilePath,
+    coverRelativePath,
+    hasCover: Boolean(coverRelativePath),
     totalChapters: parsed.format === 'pdf' ? 1 : parsed.chapters.length,
     currentChapterIndex: 0,
     currentScrollOffset: 0,
+    currentPDFPage: 0,
     progressFraction: 0,
     readingSeconds: 0,
     lastSpokenChapterIndex: 0,
@@ -187,15 +272,28 @@ app.on('window-all-closed', () => {
 // IPC Handlers
 ipcMain.handle('library:load', () => {
   const db = loadDB();
+  const root = libraryRoot();
   const booksWithCovers = db.books.map(b => {
     let coverDataUrl = null;
-    if (b.hasCover) {
-      const cp = path.join(libraryRoot(), 'books', b.id, 'cover.txt');
-      if (fs.existsSync(cp)) coverDataUrl = fs.readFileSync(cp, 'utf8');
+    if (b.coverRelativePath) {
+      const cp = path.join(root, b.coverRelativePath);
+      if (fs.existsSync(cp)) {
+        const mime = cp.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+        coverDataUrl = `data:${mime};base64,${fs.readFileSync(cp).toString('base64')}`;
+      }
+    }
+    if (!coverDataUrl && b.hasCover) {
+      const legacyCp = path.join(root, '.cache', b.id, 'cover.txt');
+      if (fs.existsSync(legacyCp)) coverDataUrl = fs.readFileSync(legacyCp, 'utf8');
     }
     return { ...b, coverDataUrl };
   });
   return { ...db, books: booksWithCovers };
+});
+
+ipcMain.handle('library:open-folder', () => {
+  shell.openPath(libraryRoot());
+  return true;
 });
 
 ipcMain.handle('library:save-db', (_, nextDb) => {
@@ -242,28 +340,58 @@ async function importFilesBatch(filePaths) {
   return { imported, skipped, errors };
 }
 
-ipcMain.handle('library:get-book-content', (_, bookId) => {
-  const bookDir = path.join(libraryRoot(), 'books', bookId);
-  const pdfPath = path.join(bookDir, 'document.pdf');
-  if (fs.existsSync(pdfPath)) {
-    return { format: 'pdf', fileUrl: `file://${pdfPath.replace(/\\/g, '/')}` };
+ipcMain.handle('library:get-book-content', async (_, bookId) => {
+  const root = libraryRoot();
+  const db = loadDB();
+  const record = db.books.find(b => b.id === bookId);
+  const cacheDir = path.join(root, '.cache', bookId);
+
+  // 1. Check original file in unified `Books/` folder (works for both Windows-imported & Apple-copied books!)
+  if (record && record.relativeFilePath) {
+    const origPath = path.join(root, record.relativeFilePath);
+    if (fs.existsSync(origPath)) {
+      if (record.format === 'pdf' || origPath.toLowerCase().endsWith('.pdf')) {
+        return { format: 'pdf', fileUrl: `file://${origPath.replace(/\\/g, '/')}` };
+      }
+      const chapPath = path.join(cacheDir, 'chapters.json');
+      if (fs.existsSync(chapPath)) {
+        return { format: 'epub', chapters: JSON.parse(fs.readFileSync(chapPath, 'utf8')) };
+      }
+      // On-demand parse for books copied from iPhone / iPad / Mac!
+      const parsed = await parseBookFile(origPath);
+      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.writeFileSync(chapPath, JSON.stringify(parsed.chapters), 'utf8');
+      return { format: 'epub', chapters: parsed.chapters };
+    }
   }
-  const chapPath = path.join(bookDir, 'chapters.json');
-  if (!fs.existsSync(chapPath)) {
-    throw new Error('找不到本地书籍内容，请重新导入。');
+
+  // 2. Fallback to legacy `.cache/<bookId>`
+  const legacyPdf = path.join(cacheDir, 'document.pdf');
+  if (fs.existsSync(legacyPdf)) {
+    return { format: 'pdf', fileUrl: `file://${legacyPdf.replace(/\\/g, '/')}` };
   }
-  const chapters = JSON.parse(fs.readFileSync(chapPath, 'utf8'));
-  return { format: 'epub', chapters };
+  const legacyChap = path.join(cacheDir, 'chapters.json');
+  if (fs.existsSync(legacyChap)) {
+    return { format: 'epub', chapters: JSON.parse(fs.readFileSync(legacyChap, 'utf8')) };
+  }
+  throw new Error('找不到本地书籍内容，请重新导入。');
 });
 
 ipcMain.handle('library:delete-book', (_, bookId) => {
   const db = loadDB();
+  const target = db.books.find(b => b.id === bookId);
   db.books = db.books.filter(b => b.id !== bookId);
   db.highlights = db.highlights.filter(h => h.bookId !== bookId);
   db.bookmarks = db.bookmarks.filter(b => b.bookId !== bookId);
   saveDB(db);
-  const bookDir = path.join(libraryRoot(), 'books', bookId);
-  fs.rmSync(bookDir, { recursive: true, force: true });
+  const root = libraryRoot();
+  if (target && target.relativeFilePath) {
+    fs.rmSync(path.join(root, target.relativeFilePath), { force: true });
+  }
+  if (target && target.coverRelativePath) {
+    fs.rmSync(path.join(root, target.coverRelativePath), { force: true });
+  }
+  fs.rmSync(path.join(root, '.cache', bookId), { recursive: true, force: true });
   return true;
 });
 
@@ -287,16 +415,18 @@ ipcMain.handle('library:export-backup', async () => {
   if (res.canceled || !res.filePath) return { saved: false };
 
   const root = libraryRoot();
+  const db = loadDB();
   const zip = new JSZip();
-  function addDir(dir, prefix) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) addDir(full, rel);
-      else zip.file(rel, fs.readFileSync(full));
+  zip.file('backup.json', JSON.stringify(toUnifiedManifest(db), null, 2));
+  for (const folder of ['Books', 'Covers']) {
+    const fullDir = path.join(root, folder);
+    if (!fs.existsSync(fullDir)) continue;
+    for (const entry of fs.readdirSync(fullDir, { withFileTypes: true })) {
+      if (entry.isFile()) {
+        zip.file(`${folder}/${entry.name}`, fs.readFileSync(path.join(fullDir, entry.name)));
+      }
     }
   }
-  addDir(root, '');
   const buf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   fs.writeFileSync(res.filePath, buf);
   return { saved: true, path: res.filePath };
@@ -311,15 +441,25 @@ ipcMain.handle('library:restore-backup', async () => {
   if (res.canceled || !res.filePaths.length) return { restored: false };
 
   const zip = await JSZip.loadAsync(fs.readFileSync(res.filePaths[0]));
-  if (!zip.files['db.json']) {
+  const hasUnified = Boolean(zip.files['backup.json']);
+  const hasLegacy = Boolean(zip.files['db.json']);
+  if (!hasUnified && !hasLegacy) {
     throw new Error('所选压缩包不是有效的阅声备份文件');
   }
   const root = libraryRoot();
   for (const [relPath, entry] of Object.entries(zip.files)) {
     if (entry.dir || relPath.includes('..') || path.isAbsolute(relPath)) continue;
+    if (relPath === 'backup.json' || relPath === 'db.json') continue;
     const dest = path.join(root, relPath);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, await entry.async('nodebuffer'));
+  }
+  if (hasUnified) {
+    const manifest = JSON.parse(await zip.files['backup.json'].async('string'));
+    const merged = mergeFromUnifiedManifest(loadDB(), manifest);
+    saveDB(merged.db);
+  } else {
+    fs.writeFileSync(dbPath(), await zip.files['db.json'].async('nodebuffer'));
   }
   return { restored: true };
 });

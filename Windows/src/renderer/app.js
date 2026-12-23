@@ -1311,6 +1311,10 @@ function wireEvents() {
   $('btn-import').onclick = doImport;
   $('btn-import-empty').onclick = doImport;
 
+  const openFolderBtn = $('btn-open-folder');
+  if (openFolderBtn) {
+    openFolderBtn.onclick = () => window.echoAPI.openLibraryFolder();
+  }
   $('btn-backup').onclick = async () => {
     const res = await window.echoAPI.exportBackup();
     if (res.saved) showToast('已导出完整本地备份 (.zip)');
