@@ -2002,7 +2002,12 @@ public struct BookReaderView: View {
                                             selectedHighlightIDs.insert(item.id)
                                         }
                                     } else {
-                                        goToChapter(item.chapterIndex)
+                                        if item.chapterIndex == chapterIndex {
+                                            webBridge.scrollToQuote(item.quote)
+                                        } else {
+                                            webBridge.scrollToQuote(item.quote)
+                                            goToChapter(item.chapterIndex)
+                                        }
                                         activePanel = nil
                                     }
                                 }
