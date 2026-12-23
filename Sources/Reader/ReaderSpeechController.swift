@@ -178,7 +178,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         return "自动优选"
     }
 
+    private static var cachedCuratedVoices: [CuratedVoice]?
+
     public static func curatedVoices() -> [CuratedVoice] {
+        if let cached = cachedCuratedVoices, !cached.isEmpty {
+            return cached
+        }
         let all = AVSpeechSynthesisVoice.speechVoices()
 
         struct Candidate {
@@ -258,10 +263,14 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             items.append(CuratedVoice(id: c.voice.identifier, displayName: label, language: c.voice.language, rank: c.rank))
         }
 
-        return items.sorted { lhs, rhs in
+        let sorted = items.sorted { lhs, rhs in
             if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
             return lhs.displayName < rhs.displayName
         }
+        if !sorted.isEmpty {
+            cachedCuratedVoices = sorted
+        }
+        return sorted
     }
 
     private static func canonicalVoiceKey(voice: AVSpeechSynthesisVoice) -> String {

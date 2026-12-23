@@ -750,6 +750,7 @@ public struct BookReaderView: View {
                 spokenSentence: speech.currentSentence,
                 spokenPageIndex: spokenChapterIndex,
                 sentenceProgressRatio: Double(speech.currentIndex) / Double(max(speech.totalSentences, 1)),
+                spotlightEnabled: settings.speechSpotlightMode,
                 theme: settings.theme,
                 ocrLines: pdfOCRLines,
                 onAction: { action in
@@ -2352,37 +2353,43 @@ public struct BookReaderView: View {
                         .frame(maxWidth: 160)
                     }
 
-                    // 4. 精选四款字体（内置霞鹜文楷 + Inter，跨端一致）
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(ReaderFontFamily.allCases) { font in
-                            let isSelected = settings.fontFamily == font
-                            Button {
-                                settings.fontFamily = font
-                            } label: {
-                                VStack(spacing: 3) {
-                                    Text(font.previewSample)
-                                        .font(font.previewFontName(weight: settings.fontWeight).map { .custom($0, size: 18) } ?? .body)
-                                        .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor)
-                                    Text(font.displayName)
-                                        .font(.caption.weight(isSelected ? .semibold : .regular))
-                                        .foregroundStyle(isSelected ? settings.theme.detailColor : .primary)
-                                    Text(font.subtitle)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                    // 4. 精选四款字体（内置霞鹜文楷 + Inter，跨端一致；静态两行避免 iOS Form 内 LazyVGrid 滚动卡顿）
+                    let allFonts = ReaderFontFamily.allCases
+                    VStack(spacing: 10) {
+                        ForEach([0, 2], id: \.self) { rowStart in
+                            HStack(spacing: 10) {
+                                ForEach(rowStart..<min(rowStart + 2, allFonts.count), id: \.self) { idx in
+                                    let font = allFonts[idx]
+                                    let isSelected = settings.fontFamily == font
+                                    Button {
+                                        settings.fontFamily = font
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            Text(font.previewSample)
+                                                .font(font.previewFontName(weight: settings.fontWeight).map { .custom($0, size: 18) } ?? .body)
+                                                .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor)
+                                            Text(font.displayName)
+                                                .font(.caption.weight(isSelected ? .semibold : .regular))
+                                                .foregroundStyle(isSelected ? settings.theme.detailColor : .primary)
+                                            Text(font.subtitle)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(isSelected ? settings.theme.accent.opacity(0.14) : Color.secondary.opacity(0.08))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.borderless)
                                 }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(isSelected ? settings.theme.accent.opacity(0.14) : Color.secondary.opacity(0.08))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
-                                )
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.borderless)
                         }
                     }
                     .padding(.vertical, 4)
@@ -2397,7 +2404,7 @@ public struct BookReaderView: View {
                 }
 
                 Section(L10n.t("书架与阅读配色", "Library & Reader Theme")) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 64))], spacing: 12) {
+                    HStack(spacing: 6) {
                         ForEach(ReaderTheme.allCases) { theme in
                             Button {
                                 settings.theme = theme
@@ -2430,6 +2437,7 @@ public struct BookReaderView: View {
                                         )
                                     Text(theme.displayName)
                                         .font(.caption)
+                                        .lineLimit(1)
                                         .foregroundStyle(settings.theme == theme ? settings.theme.detailColor : .primary)
                                 }
                                 .padding(.vertical, 6)
@@ -3381,17 +3389,18 @@ private enum PDFContextAction {
 
 // MARK: - PDF Spotlight Geometry & Overlay
 
-private struct PDFSpotlightState: Equatable {
+private struct PDFSpotlightModel: Equatable {
     var isActive: Bool = false
-    var isSpokenPage: Bool = false
-    /// Normalized rects in PDF page space (0...1, origin bottom-left).
-    var normalizedRects: [CGRect] = []
+    var spokenPageIndex: Int = -1
+    var spotlightEnabled: Bool = true
+    /// Raw PDF page-space rects for the spoken sentence on `spokenPageIndex`.
+    var pageRects: [CGRect] = []
     var accentHex: String = "#934E2C"
     var isDark: Bool = false
 }
 
 private enum PDFSpotlightGeometry {
-    static func normalizedLineRects(
+    static func pageLineRects(
         for sentence: String,
         on page: PDFPage,
         progressRatio: Double,
@@ -3399,8 +3408,6 @@ private enum PDFSpotlightGeometry {
     ) -> [CGRect] {
         let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let pageBounds = page.bounds(for: .cropBox)
-        guard pageBounds.width > 1, pageBounds.height > 1 else { return [] }
 
         var rawRects = embeddedSelectionLineRects(for: trimmed, on: page, progressRatio: progressRatio)
         if rawRects.isEmpty && !ocrLines.isEmpty {
@@ -3412,15 +3419,7 @@ private enum PDFSpotlightGeometry {
                 progressRatio: progressRatio
             )
         }
-        return rawRects.compactMap { r in
-            guard r.width > 0.5, r.height > 0.5 else { return nil }
-            let nx = max(0, min(1, (r.minX - pageBounds.minX) / pageBounds.width))
-            let ny = max(0, min(1, (r.minY - pageBounds.minY) / pageBounds.height))
-            let nw = max(0, min(1 - nx, r.width / pageBounds.width))
-            let nh = max(0, min(1 - ny, r.height / pageBounds.height))
-            guard nw > 0.002, nh > 0.002 else { return nil }
-            return CGRect(x: nx, y: ny, width: nw, height: nh)
-        }
+        return rawRects.filter { $0.width > 0.5 && $0.height > 0.5 }
     }
 
     private static func embeddedSelectionLineRects(
@@ -3530,63 +3529,60 @@ private enum PDFSpotlightGeometry {
             ?? CGColor(gray: 0.5, alpha: alpha)
     }
 
-    static func drawSpotlight(
+    static func drawSpotlightInPageSpace(
         in ctx: CGContext,
-        bounds: CGRect,
-        state: PDFSpotlightState,
+        pageBounds: CGRect,
+        rects: [CGRect],
+        isActive: Bool,
+        isSpokenPage: Bool,
+        spotlightEnabled: Bool,
+        accentHex: String,
+        isDark: Bool,
         flipY: Bool
     ) {
-        guard state.isActive, bounds.width > 1, bounds.height > 1 else { return }
+        guard isActive, pageBounds.width > 1, pageBounds.height > 1 else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
 
-        let veilAlpha: CGFloat = state.isDark ? 0.42 : 0.24
-        let siblingVeilAlpha: CGFloat = state.isDark ? 0.34 : 0.16
+        let veilAlpha: CGFloat = isDark ? 0.40 : 0.22
+        let siblingVeilAlpha: CGFloat = isDark ? 0.32 : 0.14
 
-        if state.isSpokenPage && !state.normalizedRects.isEmpty {
-            let viewRects: [CGRect] = state.normalizedRects.map { nr in
-                let y = flipY ? (1.0 - nr.minY - nr.height) * bounds.height : nr.minY * bounds.height
-                let raw = CGRect(
-                    x: nr.minX * bounds.width,
-                    y: y,
-                    width: nr.width * bounds.width,
-                    height: nr.height * bounds.height
-                )
-                return raw.insetBy(dx: -4, dy: -2).intersection(bounds)
+        if isSpokenPage && !rects.isEmpty {
+            let paddedRects = rects.map { $0.insetBy(dx: -3, dy: -1.5).intersection(pageBounds) }
+                .filter { $0.width > 1 && $0.height > 1 }
+            guard !paddedRects.isEmpty else { return }
+
+            if spotlightEnabled {
+                let veilPath = CGMutablePath()
+                veilPath.addRect(pageBounds)
+                for rect in paddedRects {
+                    let radius = min(3.5, min(rect.width, rect.height) * 0.3)
+                    veilPath.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
+                }
+                ctx.addPath(veilPath)
+                ctx.setFillColor(CGColor(gray: 0, alpha: veilAlpha))
+                ctx.fillPath(using: .evenOdd)
             }
 
-            // 1. Even-odd spotlight dim veil: dims the rest of the page, keeps spoken lines bright & crisp.
-            let veilPath = CGMutablePath()
-            veilPath.addRect(bounds)
-            for rect in viewRects where rect.width > 1 && rect.height > 1 {
-                let radius = min(4, rect.height * 0.35)
-                veilPath.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
-            }
-            ctx.addPath(veilPath)
-            ctx.setFillColor(CGColor(gray: 0, alpha: veilAlpha))
-            ctx.fillPath(using: .evenOdd)
-
-            // 2. Soft theme highlight + subtle accent underline on the spoken lines.
-            let tintColor = cgColor(fromHex: state.accentHex, alpha: state.isDark ? 0.22 : 0.15)
-            let lineColor = cgColor(fromHex: state.accentHex, alpha: state.isDark ? 0.65 : 0.55)
-            for rect in viewRects where rect.width > 1 && rect.height > 1 {
-                let radius = min(4, rect.height * 0.35)
+            let tintColor = cgColor(fromHex: accentHex, alpha: isDark ? 0.24 : 0.16)
+            let lineColor = cgColor(fromHex: accentHex, alpha: isDark ? 0.65 : 0.55)
+            for rect in paddedRects {
+                let radius = min(3.5, min(rect.width, rect.height) * 0.3)
                 let boxPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
                 ctx.addPath(boxPath)
                 ctx.setFillColor(tintColor)
                 ctx.fillPath()
 
-                let underlineY = flipY ? rect.maxY - 1.0 : rect.minY + 1.0
+                let underlineY = flipY ? rect.maxY - 0.75 : rect.minY + 0.75
                 ctx.setStrokeColor(lineColor)
-                ctx.setLineWidth(1.5)
+                ctx.setLineWidth(1.2)
                 ctx.move(to: CGPoint(x: rect.minX + 2, y: underlineY))
                 ctx.addLine(to: CGPoint(x: rect.maxX - 2, y: underlineY))
                 ctx.strokePath()
             }
-        } else if !state.isSpokenPage {
-            // In two-page mode, softly dim the sibling page so focus locks onto the spoken page.
+        } else if !isSpokenPage && spotlightEnabled {
             ctx.setFillColor(CGColor(gray: 0, alpha: siblingVeilAlpha))
-            ctx.fill(bounds)
+            ctx.fill(pageBounds)
         }
     }
 }
@@ -3594,8 +3590,34 @@ private enum PDFSpotlightGeometry {
 #if os(macOS)
 private final class EchoPDFView: PDFView {
     var onContextAction: ((PDFContextAction) -> Void)?
+    var spotlightModel = PDFSpotlightModel() {
+        didSet {
+            if spotlightModel != oldValue {
+                needsDisplay = true
+                documentView?.needsDisplay = true
+            }
+        }
+    }
     private var contextMenuPageIndex: Int = 0
     private var contextMenuSelection: String = ""
+
+    override func draw(_ page: PDFPage, to context: CGContext) {
+        super.draw(page, to: context)
+        guard spotlightModel.isActive, let doc = document else { return }
+        let idx = doc.index(for: page)
+        let pageBounds = page.bounds(for: displayBox)
+        PDFSpotlightGeometry.drawSpotlightInPageSpace(
+            in: context,
+            pageBounds: pageBounds,
+            rects: idx == spotlightModel.spokenPageIndex ? spotlightModel.pageRects : [],
+            isActive: true,
+            isSpokenPage: idx == spotlightModel.spokenPageIndex,
+            spotlightEnabled: spotlightModel.spotlightEnabled,
+            accentHex: spotlightModel.accentHex,
+            isDark: spotlightModel.isDark,
+            flipY: false
+        )
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
@@ -3703,24 +3725,6 @@ private final class EchoPDFView: PDFView {
     }
 }
 
-private final class PDFSpotlightOverlayView: NSView {
-    var state = PDFSpotlightState() {
-        didSet {
-            if state != oldValue {
-                needsDisplay = true
-            }
-        }
-    }
-
-    override var isOpaque: Bool { false }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        PDFSpotlightGeometry.drawSpotlight(in: ctx, bounds: bounds, state: state, flipY: false)
-    }
-}
-
 private struct InteractivePDFView: NSViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
@@ -3729,6 +3733,7 @@ private struct InteractivePDFView: NSViewRepresentable {
     let spokenSentence: String
     let spokenPageIndex: Int
     let sentenceProgressRatio: Double
+    let spotlightEnabled: Bool
     let theme: ReaderTheme
     let ocrLines: [PDFOCRService.OCRLine]
     let onAction: (PDFContextAction) -> Void
@@ -3744,112 +3749,84 @@ private struct InteractivePDFView: NSViewRepresentable {
         let view = EchoPDFView()
         view.autoScales = true
         view.displayMode = desiredDisplayMode
-        view.pageOverlayViewProvider = context.coordinator
         view.document = document
         view.onContextAction = onAction
+        if let page = document.page(at: pageIndex) { view.go(to: page) }
         context.coordinator.updateSpotlight(
+            in: view,
             document: document,
             spokenSentence: spokenSentence,
             spokenPageIndex: spokenPageIndex,
             progressRatio: sentenceProgressRatio,
+            spotlightEnabled: spotlightEnabled,
             theme: theme,
             ocrLines: ocrLines
         )
-        if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
         return view
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
-        if let echoView = view as? EchoPDFView { echoView.onContextAction = onAction }
-        if view.pageOverlayViewProvider !== context.coordinator {
-            view.pageOverlayViewProvider = context.coordinator
+        if let echoView = view as? EchoPDFView {
+            echoView.onContextAction = onAction
+            context.coordinator.updateSpotlight(
+                in: echoView,
+                document: document,
+                spokenSentence: spokenSentence,
+                spokenPageIndex: spokenPageIndex,
+                progressRatio: sentenceProgressRatio,
+                spotlightEnabled: spotlightEnabled,
+                theme: theme,
+                ocrLines: ocrLines
+            )
         }
         if view.document !== document { view.document = document }
         if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
             view.go(to: target)
         }
-        context.coordinator.updateSpotlight(
-            document: document,
-            spokenSentence: spokenSentence,
-            spokenPageIndex: spokenPageIndex,
-            progressRatio: sentenceProgressRatio,
-            theme: theme,
-            ocrLines: ocrLines
-        )
     }
 
-    final class Coordinator: NSObject, PDFPageOverlayViewProvider {
+    final class Coordinator: NSObject {
         var pageIndex: Binding<Int>
-        private var overlays: [Int: PDFSpotlightOverlayView] = [:]
         private var lastKey: String = ""
-        private var activeSpokenPageIndex: Int = -1
-        private var activeNormalizedRects: [CGRect] = []
-        private var isSpotlightActive: Bool = false
-        private var accentHex: String = "#934E2C"
-        private var isDark: Bool = false
 
         init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
 
-        func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
-            guard let doc = view.document else { return nil }
-            let idx = doc.index(for: page)
-            let overlay = overlays[idx] ?? PDFSpotlightOverlayView()
-            overlay.state = stateForPage(idx)
-            overlays[idx] = overlay
-            return overlay
-        }
-
-        func pdfView(_ pdfView: PDFView, willEndDisplayingOverlayView overlayView: NSView, for page: PDFPage) {
-            guard let doc = pdfView.document else { return }
-            let idx = doc.index(for: page)
-            if overlays[idx] === overlayView {
-                overlays.removeValue(forKey: idx)
-            }
-        }
-
         func updateSpotlight(
+            in view: EchoPDFView,
             document: PDFDocument,
             spokenSentence: String,
             spokenPageIndex: Int,
             progressRatio: Double,
+            spotlightEnabled: Bool,
             theme: ReaderTheme,
             ocrLines: [PDFOCRService.OCRLine]
         ) {
             let trimmed = spokenSentence.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = "\(spokenPageIndex)|\(trimmed)|\(theme.rawValue)|\(ocrLines.count)"
+            let key = "\(spokenPageIndex)|\(trimmed)|\(spotlightEnabled)|\(theme.rawValue)|\(ocrLines.count)"
             guard key != lastKey else { return }
             lastKey = key
 
-            isSpotlightActive = !trimmed.isEmpty
-            activeSpokenPageIndex = spokenPageIndex
-            accentHex = theme.detailHex
-            isDark = theme.isDark
-
-            if isSpotlightActive, let page = document.page(at: spokenPageIndex) {
-                activeNormalizedRects = PDFSpotlightGeometry.normalizedLineRects(
+            let isActive = !trimmed.isEmpty
+            let rects: [CGRect]
+            if isActive, let page = document.page(at: spokenPageIndex) {
+                rects = PDFSpotlightGeometry.pageLineRects(
                     for: trimmed,
                     on: page,
                     progressRatio: progressRatio,
                     ocrLines: ocrLines
                 )
             } else {
-                activeNormalizedRects = []
+                rects = []
             }
-
-            for (idx, overlay) in overlays {
-                overlay.state = stateForPage(idx)
-            }
-        }
-
-        private func stateForPage(_ idx: Int) -> PDFSpotlightState {
-            PDFSpotlightState(
-                isActive: isSpotlightActive,
-                isSpokenPage: idx == activeSpokenPageIndex,
-                normalizedRects: idx == activeSpokenPageIndex ? activeNormalizedRects : [],
-                accentHex: accentHex,
-                isDark: isDark
+            view.spotlightModel = PDFSpotlightModel(
+                isActive: isActive,
+                spokenPageIndex: spokenPageIndex,
+                spotlightEnabled: spotlightEnabled,
+                pageRects: rects,
+                accentHex: theme.detailHex,
+                isDark: theme.isDark
             )
         }
 
@@ -3863,10 +3840,11 @@ private struct InteractivePDFView: NSViewRepresentable {
     }
 }
 #else
-private final class PDFSpotlightOverlayView: UIView {
-    var state = PDFSpotlightState() {
+private final class PDFSpotlightHostView: UIView {
+    weak var pdfView: PDFView?
+    var model = PDFSpotlightModel() {
         didSet {
-            if state != oldValue {
+            if model != oldValue {
                 setNeedsDisplay()
             }
         }
@@ -3887,9 +3865,56 @@ private final class PDFSpotlightOverlayView: UIView {
     }
 
     override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        PDFSpotlightGeometry.drawSpotlight(in: ctx, bounds: bounds, state: state, flipY: true)
+        guard model.isActive,
+              let pdfView,
+              let doc = pdfView.document,
+              let ctx = UIGraphicsGetCurrentContext() else { return }
+
+        for page in pdfView.visiblePages {
+            let idx = doc.index(for: page)
+            let pageFrame = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
+            let viewRects: [CGRect] = (idx == model.spokenPageIndex)
+                ? model.pageRects.map { pdfView.convert($0, from: page) }
+                : []
+            PDFSpotlightGeometry.drawSpotlightInPageSpace(
+                in: ctx,
+                pageBounds: pageFrame,
+                rects: viewRects,
+                isActive: true,
+                isSpokenPage: idx == model.spokenPageIndex,
+                spotlightEnabled: model.spotlightEnabled,
+                accentHex: model.accentHex,
+                isDark: model.isDark,
+                flipY: true
+            )
+        }
     }
+}
+
+private final class PDFContainerUIView: UIView {
+    let pdfView = PDFView()
+    let spotlightView = PDFSpotlightHostView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        pdfView.translatesAutoresizingMaskIntoConstraints = false
+        spotlightView.translatesAutoresizingMaskIntoConstraints = false
+        spotlightView.pdfView = pdfView
+        addSubview(pdfView)
+        addSubview(spotlightView)
+        NSLayoutConstraint.activate([
+            pdfView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pdfView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pdfView.topAnchor.constraint(equalTo: topAnchor),
+            pdfView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            spotlightView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            spotlightView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            spotlightView.topAnchor.constraint(equalTo: topAnchor),
+            spotlightView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 private struct InteractivePDFView: UIViewRepresentable {
@@ -3900,6 +3925,7 @@ private struct InteractivePDFView: UIViewRepresentable {
     let spokenSentence: String
     let spokenPageIndex: Int
     let sentenceProgressRatio: Double
+    let spotlightEnabled: Bool
     let theme: ReaderTheme
     let ocrLines: [PDFOCRService.OCRLine]
     let onAction: (PDFContextAction) -> Void
@@ -3911,29 +3937,32 @@ private struct InteractivePDFView: UIViewRepresentable {
         return paginated ? .singlePage : .singlePageContinuous
     }
 
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+    func makeUIView(context: Context) -> PDFContainerUIView {
+        let container = PDFContainerUIView()
+        let view = container.pdfView
         view.autoScales = true
         view.displayMode = desiredDisplayMode
-        view.pageOverlayViewProvider = context.coordinator
         view.document = document
+        if let page = document.page(at: pageIndex) { view.go(to: page) }
+        context.coordinator.spotlightView = container.spotlightView
         context.coordinator.updateSpotlight(
             document: document,
             spokenSentence: spokenSentence,
             spokenPageIndex: spokenPageIndex,
             progressRatio: sentenceProgressRatio,
+            spotlightEnabled: spotlightEnabled,
             theme: theme,
             ocrLines: ocrLines
         )
-        if let page = document.page(at: pageIndex) { view.go(to: page) }
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
-        return view
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.viewportChanged(_:)), name: .PDFViewScaleChanged, object: view)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.viewportChanged(_:)), name: .PDFViewVisiblePagesChanged, object: view)
+        return container
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {
-        if view.pageOverlayViewProvider !== context.coordinator {
-            view.pageOverlayViewProvider = context.coordinator
-        }
+    func updateUIView(_ container: PDFContainerUIView, context: Context) {
+        let view = container.pdfView
+        context.coordinator.spotlightView = container.spotlightView
         if view.document !== document { view.document = document }
         if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
@@ -3944,81 +3973,52 @@ private struct InteractivePDFView: UIViewRepresentable {
             spokenSentence: spokenSentence,
             spokenPageIndex: spokenPageIndex,
             progressRatio: sentenceProgressRatio,
+            spotlightEnabled: spotlightEnabled,
             theme: theme,
             ocrLines: ocrLines
         )
     }
 
-    final class Coordinator: NSObject, PDFPageOverlayViewProvider {
+    final class Coordinator: NSObject {
         var pageIndex: Binding<Int>
-        private var overlays: [Int: PDFSpotlightOverlayView] = [:]
+        weak var spotlightView: PDFSpotlightHostView?
         private var lastKey: String = ""
-        private var activeSpokenPageIndex: Int = -1
-        private var activeNormalizedRects: [CGRect] = []
-        private var isSpotlightActive: Bool = false
-        private var accentHex: String = "#934E2C"
-        private var isDark: Bool = false
 
         init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
-
-        func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> UIView? {
-            guard let doc = view.document else { return nil }
-            let idx = doc.index(for: page)
-            let overlay = overlays[idx] ?? PDFSpotlightOverlayView()
-            overlay.state = stateForPage(idx)
-            overlays[idx] = overlay
-            return overlay
-        }
-
-        func pdfView(_ pdfView: PDFView, willEndDisplayingOverlayView overlayView: UIView, for page: PDFPage) {
-            guard let doc = pdfView.document else { return }
-            let idx = doc.index(for: page)
-            if overlays[idx] === overlayView {
-                overlays.removeValue(forKey: idx)
-            }
-        }
 
         func updateSpotlight(
             document: PDFDocument,
             spokenSentence: String,
             spokenPageIndex: Int,
             progressRatio: Double,
+            spotlightEnabled: Bool,
             theme: ReaderTheme,
             ocrLines: [PDFOCRService.OCRLine]
         ) {
             let trimmed = spokenSentence.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = "\(spokenPageIndex)|\(trimmed)|\(theme.rawValue)|\(ocrLines.count)"
+            let key = "\(spokenPageIndex)|\(trimmed)|\(spotlightEnabled)|\(theme.rawValue)|\(ocrLines.count)"
             guard key != lastKey else { return }
             lastKey = key
 
-            isSpotlightActive = !trimmed.isEmpty
-            activeSpokenPageIndex = spokenPageIndex
-            accentHex = theme.detailHex
-            isDark = theme.isDark
-
-            if isSpotlightActive, let page = document.page(at: spokenPageIndex) {
-                activeNormalizedRects = PDFSpotlightGeometry.normalizedLineRects(
+            let isActive = !trimmed.isEmpty
+            let rects: [CGRect]
+            if isActive, let page = document.page(at: spokenPageIndex) {
+                rects = PDFSpotlightGeometry.pageLineRects(
                     for: trimmed,
                     on: page,
                     progressRatio: progressRatio,
                     ocrLines: ocrLines
                 )
             } else {
-                activeNormalizedRects = []
+                rects = []
             }
-
-            for (idx, overlay) in overlays {
-                overlay.state = stateForPage(idx)
-            }
-        }
-
-        private func stateForPage(_ idx: Int) -> PDFSpotlightState {
-            PDFSpotlightState(
-                isActive: isSpotlightActive,
-                isSpokenPage: idx == activeSpokenPageIndex,
-                normalizedRects: idx == activeSpokenPageIndex ? activeNormalizedRects : [],
-                accentHex: accentHex,
-                isDark: isDark
+            spotlightView?.model = PDFSpotlightModel(
+                isActive: isActive,
+                spokenPageIndex: spokenPageIndex,
+                spotlightEnabled: spotlightEnabled,
+                pageRects: rects,
+                accentHex: theme.detailHex,
+                isDark: theme.isDark
             )
         }
 
@@ -4027,6 +4027,13 @@ private struct InteractivePDFView: UIViewRepresentable {
             let idx = doc.index(for: page)
             DispatchQueue.main.async {
                 if self.pageIndex.wrappedValue != idx { self.pageIndex.wrappedValue = idx }
+                self.spotlightView?.setNeedsDisplay()
+            }
+        }
+
+        @objc func viewportChanged(_ note: Notification) {
+            DispatchQueue.main.async {
+                self.spotlightView?.setNeedsDisplay()
             }
         }
     }
