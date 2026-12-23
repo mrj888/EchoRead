@@ -253,13 +253,21 @@ public struct LibraryView: View {
                                 Text(L10n.t("发现新版本 v\(release.version)", "Update Available: v\(release.version)"))
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                Text(L10n.t("点击立即前往下载最新安装包", "Tap to download the latest release"))
+                                Text(
+                                    updater.externalUpdateCheck != nil
+                                        ? L10n.t("点击立即在应用内自动更新", "Click to update in-app automatically")
+                                        : L10n.t("点击立即前往下载最新安装包", "Tap to download the latest release")
+                                )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button(L10n.t("立即更新", "Update")) {
-                                openURL(release.downloadURL)
+                                if let external = updater.externalUpdateCheck {
+                                    external()
+                                } else {
+                                    openURL(release.downloadURL)
+                                }
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(settings.theme.accent)
