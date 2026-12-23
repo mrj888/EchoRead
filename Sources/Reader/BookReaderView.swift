@@ -74,6 +74,7 @@ public struct BookReaderView: View {
     @State private var currentPageInChapter: Int = 1
     @State private var totalPagesInChapter: Int = 1
     @State private var spokenChapterIndex: Int = 0
+    @State private var pdfOCRLines: [PDFOCRService.OCRLine] = []
 
     @State private var highlights: [HighlightRecord] = []
     @State private var bookmarks: [BookmarkRecord] = []
@@ -262,14 +263,38 @@ public struct BookReaderView: View {
             speech.onSentenceChanged = { idx in
                 book.lastSpokenChapterIndex = spokenChapterIndex
                 book.lastSpokenSentenceIndex = idx
+                book.lastOpenedAt = Date()
+                if book.bookFormat == .pdf {
+                    book.currentPDFPage = pdfPageIndex
+                } else {
+                    book.currentChapterIndex = spokenChapterIndex
+                    if speech.totalSentences > 1 && spokenChapterIndex == chapterIndex {
+                        let estimatedRatio = Double(idx) / Double(max(speech.totalSentences - 1, 1))
+                        book.currentScrollOffset = max(scrollRatio, estimatedRatio)
+                    } else {
+                        book.currentScrollOffset = scrollRatio
+                    }
+                }
+                book.progressFraction = computeProgressFraction()
                 try? modelContext.save()
             }
             recomputeChapterEstimate()
         }
         .onReceive(readingTicker) { _ in
             book.readingSeconds += 15
-            try? modelContext.save()
+            persistProgress()
         }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            persistProgress()
+            BookStore.syncLibraryManifestNow(context: modelContext)
+        }
+        #else
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            persistProgress()
+            BookStore.syncLibraryManifestNow(context: modelContext)
+        }
+        #endif
         .onDisappear {
             speech.stop()
             persistProgress()
@@ -717,10 +742,24 @@ public struct BookReaderView: View {
                 }
             )
         } else if let pdf {
-            InteractivePDFView(document: pdf, pageIndex: $pdfPageIndex, twoUp: settings.pageLayout == .double, paginated: settings.effectivePaginated)
-                .onChange(of: pdfPageIndex) { _, _ in
-                    persistProgress()
+            InteractivePDFView(
+                document: pdf,
+                pageIndex: $pdfPageIndex,
+                twoUp: settings.pageLayout == .double,
+                paginated: settings.effectivePaginated,
+                spokenSentence: speech.currentSentence,
+                spokenPageIndex: spokenChapterIndex,
+                sentenceProgressRatio: Double(speech.currentIndex) / Double(max(speech.totalSentences, 1)),
+                spotlightEnabled: settings.speechSpotlightMode,
+                theme: settings.theme,
+                ocrLines: pdfOCRLines,
+                onAction: { action in
+                    handlePDFContextAction(action, in: pdf)
                 }
+            )
+            .onChange(of: pdfPageIndex) { _, _ in
+                persistProgress()
+            }
         } else {
             ProgressView("正在加载书籍…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1076,9 +1115,7 @@ public struct BookReaderView: View {
                     .buttonStyle(.plain)
 
                     Button {
-                        if speech.state == .playing || speech.state == .preparing { speech.pause() }
-                        else if speech.state == .paused { speech.resume() }
-                        else { speech.start(text: currentReadableText()) }
+                        toggleSpeechWithResume()
                     } label: {
                         Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 42))
@@ -1143,9 +1180,7 @@ public struct BookReaderView: View {
                     .help(L10n.t("上一句", "Previous Sentence"))
 
                     Button {
-                        if speech.state == .playing || speech.state == .preparing { speech.pause() }
-                        else if speech.state == .paused { speech.resume() }
-                        else { speech.start(text: currentReadableText()) }
+                        toggleSpeechWithResume()
                     } label: {
                         ZStack {
                             Circle()
@@ -1978,7 +2013,12 @@ public struct BookReaderView: View {
                                             selectedHighlightIDs.insert(item.id)
                                         }
                                     } else {
-                                        goToChapter(item.chapterIndex)
+                                        if item.chapterIndex == chapterIndex {
+                                            webBridge.scrollToQuote(item.quote)
+                                        } else {
+                                            webBridge.scrollToQuote(item.quote)
+                                            goToChapter(item.chapterIndex)
+                                        }
                                         activePanel = nil
                                     }
                                 }
@@ -2313,37 +2353,43 @@ public struct BookReaderView: View {
                         .frame(maxWidth: 160)
                     }
 
-                    // 4. 精选四款字体（内置霞鹜文楷 + Inter，跨端一致）
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(ReaderFontFamily.allCases) { font in
-                            let isSelected = settings.fontFamily == font
-                            Button {
-                                settings.fontFamily = font
-                            } label: {
-                                VStack(spacing: 3) {
-                                    Text(font.previewSample)
-                                        .font(font.previewFontName(weight: settings.fontWeight).map { .custom($0, size: 18) } ?? .body)
-                                        .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor)
-                                    Text(font.displayName)
-                                        .font(.caption.weight(isSelected ? .semibold : .regular))
-                                        .foregroundStyle(isSelected ? settings.theme.detailColor : .primary)
-                                    Text(font.subtitle)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                    // 4. 精选四款字体（内置霞鹜文楷 + Inter，跨端一致；静态两行避免 iOS Form 内 LazyVGrid 滚动卡顿）
+                    let allFonts = ReaderFontFamily.allCases
+                    VStack(spacing: 10) {
+                        ForEach([0, 2], id: \.self) { rowStart in
+                            HStack(spacing: 10) {
+                                ForEach(rowStart..<min(rowStart + 2, allFonts.count), id: \.self) { idx in
+                                    let font = allFonts[idx]
+                                    let isSelected = settings.fontFamily == font
+                                    Button {
+                                        settings.fontFamily = font
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            Text(font.previewSample)
+                                                .font(font.previewFontName(weight: settings.fontWeight).map { .custom($0, size: 18) } ?? .body)
+                                                .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor)
+                                            Text(font.displayName)
+                                                .font(.caption.weight(isSelected ? .semibold : .regular))
+                                                .foregroundStyle(isSelected ? settings.theme.detailColor : .primary)
+                                            Text(font.subtitle)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(isSelected ? settings.theme.accent.opacity(0.14) : Color.secondary.opacity(0.08))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.borderless)
                                 }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(isSelected ? settings.theme.accent.opacity(0.14) : Color.secondary.opacity(0.08))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(isSelected ? settings.theme.accent : .clear, lineWidth: 1.5)
-                                )
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.borderless)
                         }
                     }
                     .padding(.vertical, 4)
@@ -2358,7 +2404,7 @@ public struct BookReaderView: View {
                 }
 
                 Section(L10n.t("书架与阅读配色", "Library & Reader Theme")) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 64))], spacing: 12) {
+                    HStack(spacing: 6) {
                         ForEach(ReaderTheme.allCases) { theme in
                             Button {
                                 settings.theme = theme
@@ -2391,6 +2437,7 @@ public struct BookReaderView: View {
                                         )
                                     Text(theme.displayName)
                                         .font(.caption)
+                                        .lineLimit(1)
                                         .foregroundStyle(settings.theme == theme ? settings.theme.detailColor : .primary)
                                 }
                                 .padding(.vertical, 6)
@@ -2699,9 +2746,69 @@ public struct BookReaderView: View {
         case .paused:
             speech.resume()
         default:
-            spokenChapterIndex = chapterIndex
-            let resumeIdx = (book.lastSpokenChapterIndex == chapterIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
-            speech.start(text: currentReadableText(), startingAtIndex: resumeIdx)
+            if let pdf {
+                spokenChapterIndex = pdfPageIndex
+                let resumeIdx = (book.lastSpokenChapterIndex == pdfPageIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
+                startPDFSpeech(pdf: pdf, pageIndex: pdfPageIndex, resumeIndex: resumeIdx, allowSkipBlank: false)
+            } else {
+                spokenChapterIndex = chapterIndex
+                let resumeIdx = (book.lastSpokenChapterIndex == chapterIndex && book.lastSpokenSentenceIndex > 0) ? book.lastSpokenSentenceIndex : nil
+                speech.start(text: currentReadableText(), startingAtIndex: resumeIdx)
+            }
+        }
+    }
+
+    private func startPDFSpeech(pdf: PDFDocument, pageIndex: Int, resumeIndex: Int?, allowSkipBlank: Bool) {
+        guard pageIndex >= 0, pageIndex < pdf.pageCount, let page = pdf.page(at: pageIndex) else { return }
+        let embedded = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if embedded.filter({ !$0.isWhitespace && !$0.isNewline }).count >= 12 {
+            pdfOCRLines = []
+            speech.start(text: embedded, startingAtIndex: resumeIndex)
+            prefetchNextPDFPageOCR(pdf: pdf, currentPage: pageIndex)
+            return
+        }
+
+        // Scanned / image-only PDF page → 100% offline Apple Vision OCR
+        showToast(L10n.t("正在离线识别第 \(pageIndex + 1) 页文字…", "Recognizing page \(pageIndex + 1) offline…"))
+        let bookHash = book.contentHash
+        Task {
+            let maxAttempts = allowSkipBlank ? min(5, pdf.pageCount - pageIndex) : 1
+            for offset in 0..<maxAttempts {
+                let targetIdx = pageIndex + offset
+                guard let targetPage = pdf.page(at: targetIdx) else { break }
+                let cacheKey = "\(bookHash):\(targetIdx)"
+                let text = await PDFOCRService.shared.extractReadableText(
+                    from: targetPage,
+                    cacheKey: cacheKey
+                )
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let lines = await PDFOCRService.shared.lines(forKey: cacheKey) ?? []
+                    await MainActor.run {
+                        spokenChapterIndex = targetIdx
+                        pdfOCRLines = lines
+                        if pdfPageIndex != targetIdx {
+                            pdfPageIndex = targetIdx
+                        }
+                        speech.nowPlayingChapterTitle = L10n.t("第 \(targetIdx + 1) 页", "Page \(targetIdx + 1)")
+                        speech.start(text: text, startingAtIndex: offset == 0 ? resumeIndex : nil)
+                        prefetchNextPDFPageOCR(pdf: pdf, currentPage: targetIdx)
+                    }
+                    return
+                }
+            }
+            await MainActor.run {
+                pdfOCRLines = []
+                speech.start(text: "")
+            }
+        }
+    }
+
+    private func prefetchNextPDFPageOCR(pdf: PDFDocument, currentPage: Int) {
+        let nextIdx = currentPage + 1
+        guard nextIdx < pdf.pageCount, let nextPage = pdf.page(at: nextIdx) else { return }
+        let key = "\(book.contentHash):\(nextIdx)"
+        Task {
+            await PDFOCRService.shared.prefetch(page: nextPage, cacheKey: key)
         }
     }
 
@@ -2780,8 +2887,8 @@ public struct BookReaderView: View {
             if wasViewingSpokenChapter {
                 pdfPageIndex = spokenChapterIndex
             }
-            speech.nowPlayingChapterTitle = "第 \(spokenChapterIndex + 1) 页"
-            speech.start(text: pdf.page(at: spokenChapterIndex)?.string ?? "")
+            speech.nowPlayingChapterTitle = L10n.t("第 \(spokenChapterIndex + 1) 页", "Page \(spokenChapterIndex + 1)")
+            startPDFSpeech(pdf: pdf, pageIndex: spokenChapterIndex, resumeIndex: nil, allowSkipBlank: true)
         }
     }
 
@@ -2795,6 +2902,93 @@ public struct BookReaderView: View {
         }
         return ""
     }
+
+    private func handlePDFContextAction(_ action: PDFContextAction, in pdf: PDFDocument) {
+        switch action {
+        case .speakSelection(let snippet, let pageIdx):
+            pdfPageIndex = pageIdx
+            spokenChapterIndex = pageIdx
+            speech.nowPlayingBookTitle = book.title
+            speech.nowPlayingChapterTitle = L10n.t("第 \(pageIdx + 1) 页", "Page \(pageIdx + 1)")
+            let pageText = pdf.page(at: pageIdx)?.string ?? ""
+            if pageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                speech.start(text: snippet)
+            } else {
+                speech.start(text: pageText, startingAtSnippet: snippet)
+            }
+        case .speakPage(let pageIdx):
+            pdfPageIndex = pageIdx
+            spokenChapterIndex = pageIdx
+            speech.nowPlayingBookTitle = book.title
+            speech.nowPlayingChapterTitle = L10n.t("第 \(pageIdx + 1) 页", "Page \(pageIdx + 1)")
+            startPDFSpeech(pdf: pdf, pageIndex: pageIdx, resumeIndex: nil, allowSkipBlank: false)
+        case .addNote(let quote, let pageIdx):
+            pdfPageIndex = pageIdx
+            selectedText = quote
+            editingHighlight = nil
+            draftNoteText = ""
+            draftHighlightColor = .yellow
+            draftHighlightStyle = settings.highlightStyle
+            showNoteEditor = true
+        case .shareQuoteCard(let quote):
+            openQuoteCard(forQuote: quote)
+        case .lookupDictionary(let term):
+            openDictionaryLookup(for: term)
+        case .savePageImage(let pageIdx):
+            savePDFPageAsImage(pdf: pdf, pageIndex: pageIdx)
+        case .copyPageImage(let pageIdx):
+            copyPDFPageAsImage(pdf: pdf, pageIndex: pageIdx)
+        }
+    }
+
+    private func savePDFPageAsImage(pdf: PDFDocument, pageIndex: Int) {
+        #if os(macOS)
+        guard let page = pdf.page(at: pageIndex),
+              let pngData = renderHighResPDFPagePNG(page: page) else {
+            showToast(L10n.t("无法导出当前页图片", "Failed to render page image"))
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = L10n.t("保存当前页为高清图片", "Save Page as PNG")
+        panel.nameFieldStringValue = "\(book.title)-第\(pageIndex + 1)页.png"
+        panel.allowedContentTypes = [.png]
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try pngData.write(to: url, options: .atomic)
+                showToast(L10n.t("已保存第 \(pageIndex + 1) 页图片", "Saved page \(pageIndex + 1) image"))
+            } catch {
+                showToast(L10n.t("保存失败：\(error.localizedDescription)", "Save failed"))
+            }
+        }
+        #endif
+    }
+
+    private func copyPDFPageAsImage(pdf: PDFDocument, pageIndex: Int) {
+        #if os(macOS)
+        guard let page = pdf.page(at: pageIndex),
+              let pngData = renderHighResPDFPagePNG(page: page),
+              let image = NSImage(data: pngData) else {
+            showToast(L10n.t("无法复制当前页图片", "Failed to copy page image"))
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([image])
+        showToast(L10n.t("已复制第 \(pageIndex + 1) 页高清图片", "Copied page \(pageIndex + 1) image"))
+        #endif
+    }
+
+    #if os(macOS)
+    private func renderHighResPDFPagePNG(page: PDFPage) -> Data? {
+        let bounds = page.bounds(for: .mediaBox)
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let scale: CGFloat = min(2400 / max(bounds.width, bounds.height), 3.0)
+        let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
+        let image = page.thumbnail(of: size, for: .mediaBox)
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
+    }
+    #endif
 
     private func computeProgressFraction() -> Double {
         if let epub, !epub.chapters.isEmpty {
@@ -3183,12 +3377,366 @@ public struct BookReaderView: View {
 
 // MARK: - Interactive PDF View
 
+private enum PDFContextAction {
+    case speakSelection(snippet: String, pageIndex: Int)
+    case speakPage(pageIndex: Int)
+    case addNote(quote: String, pageIndex: Int)
+    case shareQuoteCard(quote: String)
+    case lookupDictionary(term: String)
+    case savePageImage(pageIndex: Int)
+    case copyPageImage(pageIndex: Int)
+}
+
+// MARK: - PDF Spotlight Geometry & Overlay
+
+private struct PDFSpotlightModel: Equatable {
+    var isActive: Bool = false
+    var spokenPageIndex: Int = -1
+    var spotlightEnabled: Bool = true
+    /// Raw PDF page-space rects for the spoken sentence on `spokenPageIndex`.
+    var pageRects: [CGRect] = []
+    var accentHex: String = "#934E2C"
+    var isDark: Bool = false
+}
+
+private enum PDFSpotlightGeometry {
+    static func pageLineRects(
+        for sentence: String,
+        on page: PDFPage,
+        progressRatio: Double,
+        ocrLines: [PDFOCRService.OCRLine]
+    ) -> [CGRect] {
+        let trimmed = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        var rawRects = embeddedSelectionLineRects(for: trimmed, on: page, progressRatio: progressRatio)
+        if rawRects.isEmpty && !ocrLines.isEmpty {
+            let mediaBounds = page.bounds(for: .mediaBox)
+            rawRects = PDFOCRService.matchingLineRects(
+                for: trimmed,
+                in: ocrLines,
+                pageBounds: mediaBounds,
+                progressRatio: progressRatio
+            )
+        }
+        return rawRects.filter { $0.width > 0.5 && $0.height > 0.5 }
+    }
+
+    private static func embeddedSelectionLineRects(
+        for sentence: String,
+        on page: PDFPage,
+        progressRatio: Double
+    ) -> [CGRect] {
+        guard let pageString = page.string, !pageString.isEmpty else { return [] }
+
+        // Map each non-whitespace character (NFKC-normalized, lowercased) to its UTF-16 range in page.string.
+        var normChars: [Character] = []
+        var utf16Starts: [Int] = []
+        var utf16Ends: [Int] = []
+        normChars.reserveCapacity(pageString.count)
+        utf16Starts.reserveCapacity(pageString.count)
+        utf16Ends.reserveCapacity(pageString.count)
+
+        var utf16Offset = 0
+        for ch in pageString {
+            let chUTF16Len = String(ch).utf16.count
+            if !ch.isWhitespace && !ch.isNewline {
+                let folded = String(ch).precomposedStringWithCompatibilityMapping.lowercased()
+                for fch in folded where !fch.isWhitespace && !fch.isNewline {
+                    normChars.append(fch)
+                    utf16Starts.append(utf16Offset)
+                    utf16Ends.append(utf16Offset + chUTF16Len)
+                }
+            }
+            utf16Offset += chUTF16Len
+        }
+        guard !normChars.isEmpty else { return [] }
+
+        let needle = sentence
+            .precomposedStringWithCompatibilityMapping
+            .lowercased()
+            .filter { !$0.isWhitespace && !$0.isNewline }
+        guard needle.count >= 2 else { return [] }
+
+        let haystack = String(normChars)
+        var startPos: Int?
+        var endPos: Int?
+
+        // 1. Exact full-sentence match (disambiguated by progressRatio if repeated)
+        var candidates: [Range<String.Index>] = []
+        var cursor = haystack.startIndex
+        while cursor < haystack.endIndex,
+              let r = haystack.range(of: needle, range: cursor..<haystack.endIndex) {
+            candidates.append(r)
+            cursor = r.upperBound
+        }
+        if let best = candidates.min(by: { a, b in
+            let total = Double(max(normChars.count, 1))
+            let pa = Double(haystack.distance(from: haystack.startIndex, to: a.lowerBound)) / total
+            let pb = Double(haystack.distance(from: haystack.startIndex, to: b.lowerBound)) / total
+            return abs(pa - progressRatio) < abs(pb - progressRatio)
+        }) {
+            startPos = haystack.distance(from: haystack.startIndex, to: best.lowerBound)
+            endPos = max(startPos!, haystack.distance(from: haystack.startIndex, to: best.upperBound) - 1)
+        }
+
+        // 2. Fallback: prefix + suffix span (handles minor ligature / punctuation drift)
+        if startPos == nil, needle.count >= 10 {
+            let prefix = String(needle.prefix(min(14, needle.count)))
+            if let pr = haystack.range(of: prefix) {
+                let pStart = haystack.distance(from: haystack.startIndex, to: pr.lowerBound)
+                var pEnd = max(pStart, haystack.distance(from: haystack.startIndex, to: pr.upperBound) - 1)
+                let suffix = String(needle.suffix(min(10, needle.count)))
+                if let sr = haystack.range(of: suffix, range: pr.lowerBound..<haystack.endIndex) {
+                    let candidateEnd = haystack.distance(from: haystack.startIndex, to: sr.upperBound) - 1
+                    if candidateEnd - pStart <= needle.count + 40 {
+                        pEnd = candidateEnd
+                    }
+                }
+                startPos = pStart
+                endPos = pEnd
+            }
+        }
+
+        guard let s = startPos, let e = endPos,
+              s >= 0, e >= s, e < utf16Starts.count, e < utf16Ends.count else {
+            return []
+        }
+
+        let loc = utf16Starts[s]
+        let len = max(1, utf16Ends[e] - loc)
+        guard let selection = page.selection(for: NSRange(location: loc, length: len)) else {
+            return []
+        }
+        let lineRects = selection.selectionsByLine()
+            .map { $0.bounds(for: page) }
+            .filter { $0.width > 1 && $0.height > 1 }
+        if !lineRects.isEmpty {
+            return lineRects
+        }
+        let single = selection.bounds(for: page)
+        return (single.width > 1 && single.height > 1) ? [single] : []
+    }
+
+    static func cgColor(fromHex hex: String, alpha: CGFloat) -> CGColor {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var rgb: UInt64 = 0
+        Scanner(string: cleaned).scanHexInt64(&rgb)
+        let r = CGFloat((rgb >> 16) & 0xFF) / 255.0
+        let g = CGFloat((rgb >> 8) & 0xFF) / 255.0
+        let b = CGFloat(rgb & 0xFF) / 255.0
+        return CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [r, g, b, alpha])
+            ?? CGColor(gray: 0.5, alpha: alpha)
+    }
+
+    static func drawSpotlightInPageSpace(
+        in ctx: CGContext,
+        pageBounds: CGRect,
+        rects: [CGRect],
+        isActive: Bool,
+        isSpokenPage: Bool,
+        spotlightEnabled: Bool,
+        accentHex: String,
+        isDark: Bool,
+        flipY: Bool
+    ) {
+        guard isActive, pageBounds.width > 1, pageBounds.height > 1 else { return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+
+        let veilAlpha: CGFloat = isDark ? 0.40 : 0.22
+        let siblingVeilAlpha: CGFloat = isDark ? 0.32 : 0.14
+
+        if isSpokenPage && !rects.isEmpty {
+            let paddedRects = rects.map { $0.insetBy(dx: -3, dy: -1.5).intersection(pageBounds) }
+                .filter { $0.width > 1 && $0.height > 1 }
+            guard !paddedRects.isEmpty else { return }
+
+            if spotlightEnabled {
+                let veilPath = CGMutablePath()
+                veilPath.addRect(pageBounds)
+                for rect in paddedRects {
+                    let radius = min(3.5, min(rect.width, rect.height) * 0.3)
+                    veilPath.addRoundedRect(in: rect, cornerWidth: radius, cornerHeight: radius)
+                }
+                ctx.addPath(veilPath)
+                ctx.setFillColor(CGColor(gray: 0, alpha: veilAlpha))
+                ctx.fillPath(using: .evenOdd)
+            }
+
+            let tintColor = cgColor(fromHex: accentHex, alpha: isDark ? 0.24 : 0.16)
+            let lineColor = cgColor(fromHex: accentHex, alpha: isDark ? 0.65 : 0.55)
+            for rect in paddedRects {
+                let radius = min(3.5, min(rect.width, rect.height) * 0.3)
+                let boxPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+                ctx.addPath(boxPath)
+                ctx.setFillColor(tintColor)
+                ctx.fillPath()
+
+                let underlineY = flipY ? rect.maxY - 0.75 : rect.minY + 0.75
+                ctx.setStrokeColor(lineColor)
+                ctx.setLineWidth(1.2)
+                ctx.move(to: CGPoint(x: rect.minX + 2, y: underlineY))
+                ctx.addLine(to: CGPoint(x: rect.maxX - 2, y: underlineY))
+                ctx.strokePath()
+            }
+        } else if !isSpokenPage && spotlightEnabled {
+            ctx.setFillColor(CGColor(gray: 0, alpha: siblingVeilAlpha))
+            ctx.fill(pageBounds)
+        }
+    }
+}
+
 #if os(macOS)
+private final class EchoPDFView: PDFView {
+    var onContextAction: ((PDFContextAction) -> Void)?
+    var spotlightModel = PDFSpotlightModel() {
+        didSet {
+            if spotlightModel != oldValue {
+                needsDisplay = true
+                documentView?.needsDisplay = true
+            }
+        }
+    }
+    private var contextMenuPageIndex: Int = 0
+    private var contextMenuSelection: String = ""
+
+    override func draw(_ page: PDFPage, to context: CGContext) {
+        super.draw(page, to: context)
+        guard spotlightModel.isActive, let doc = document else { return }
+        let idx = doc.index(for: page)
+        let pageBounds = page.bounds(for: displayBox)
+        PDFSpotlightGeometry.drawSpotlightInPageSpace(
+            in: context,
+            pageBounds: pageBounds,
+            rects: idx == spotlightModel.spokenPageIndex ? spotlightModel.pageRects : [],
+            isActive: true,
+            isSpokenPage: idx == spotlightModel.spokenPageIndex,
+            spotlightEnabled: spotlightModel.spotlightEnabled,
+            accentHex: spotlightModel.accentHex,
+            isDark: spotlightModel.isDark,
+            flipY: false
+        )
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let pt = convert(event.locationInWindow, from: nil)
+        let clickedPage = page(for: pt, nearest: true) ?? currentPage
+        let pageIdx = (clickedPage != nil && document != nil) ? document!.index(for: clickedPage!) : 0
+        contextMenuPageIndex = max(0, pageIdx)
+
+        let sel = (currentSelection?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        contextMenuSelection = sel
+
+        if !sel.isEmpty {
+            let speakItem = NSMenuItem(title: L10n.t("从这里朗读", "Speak from Here"), action: #selector(handleSpeakSelection), keyEquivalent: "")
+            speakItem.target = self
+            menu.addItem(speakItem)
+
+            let dictItem = NSMenuItem(title: L10n.t("离线查词…", "Look Up Offline…"), action: #selector(handleLookup), keyEquivalent: "")
+            dictItem.target = self
+            menu.addItem(dictItem)
+
+            let noteItem = NSMenuItem(title: L10n.t("写想法…", "Add Note…"), action: #selector(handleAddNote), keyEquivalent: "")
+            noteItem.target = self
+            menu.addItem(noteItem)
+
+            let cardItem = NSMenuItem(title: L10n.t("分享金句卡片…", "Share Quote Card…"), action: #selector(handleShareCard), keyEquivalent: "")
+            cardItem.target = self
+            menu.addItem(cardItem)
+
+            let copyTextItem = NSMenuItem(title: L10n.t("复制文字", "Copy Text"), action: #selector(handleCopyText), keyEquivalent: "")
+            copyTextItem.target = self
+            menu.addItem(copyTextItem)
+
+            menu.addItem(.separator())
+        }
+
+        let speakPageItem = NSMenuItem(title: L10n.t("朗读第 \(contextMenuPageIndex + 1) 页", "Speak Page \(contextMenuPageIndex + 1)"), action: #selector(handleSpeakPage), keyEquivalent: "")
+        speakPageItem.target = self
+        menu.addItem(speakPageItem)
+
+        let saveImgItem = NSMenuItem(title: L10n.t("保存当前页为高清图片…", "Save Page as PNG…"), action: #selector(handleSavePageImage), keyEquivalent: "")
+        saveImgItem.target = self
+        menu.addItem(saveImgItem)
+
+        let copyImgItem = NSMenuItem(title: L10n.t("复制当前页图片", "Copy Page Image"), action: #selector(handleCopyPageImage), keyEquivalent: "")
+        copyImgItem.target = self
+        menu.addItem(copyImgItem)
+
+        menu.addItem(.separator())
+
+        let zoomInItem = NSMenuItem(title: L10n.t("放大", "Zoom In"), action: #selector(PDFView.zoomIn(_:)), keyEquivalent: "")
+        zoomInItem.target = self
+        menu.addItem(zoomInItem)
+
+        let zoomOutItem = NSMenuItem(title: L10n.t("缩小", "Zoom Out"), action: #selector(PDFView.zoomOut(_:)), keyEquivalent: "")
+        zoomOutItem.target = self
+        menu.addItem(zoomOutItem)
+
+        let fitItem = NSMenuItem(title: L10n.t("自动适应窗口", "Auto Fit"), action: #selector(handleAutoFit), keyEquivalent: "")
+        fitItem.target = self
+        menu.addItem(fitItem)
+
+        return menu
+    }
+
+    @objc private func handleSpeakSelection() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.speakSelection(snippet: contextMenuSelection, pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleLookup() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.lookupDictionary(term: contextMenuSelection))
+    }
+
+    @objc private func handleAddNote() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.addNote(quote: contextMenuSelection, pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleShareCard() {
+        guard !contextMenuSelection.isEmpty else { return }
+        onContextAction?(.shareQuoteCard(quote: contextMenuSelection))
+    }
+
+    @objc private func handleCopyText() {
+        guard !contextMenuSelection.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(contextMenuSelection, forType: .string)
+    }
+
+    @objc private func handleSpeakPage() {
+        onContextAction?(.speakPage(pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleSavePageImage() {
+        onContextAction?(.savePageImage(pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleCopyPageImage() {
+        onContextAction?(.copyPageImage(pageIndex: contextMenuPageIndex))
+    }
+
+    @objc private func handleAutoFit() {
+        autoScales = true
+    }
+}
+
 private struct InteractivePDFView: NSViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
     let twoUp: Bool
     let paginated: Bool
+    let spokenSentence: String
+    let spokenPageIndex: Int
+    let sentenceProgressRatio: Double
+    let spotlightEnabled: Bool
+    let theme: ReaderTheme
+    let ocrLines: [PDFOCRService.OCRLine]
+    let onAction: (PDFContextAction) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
 
@@ -3198,16 +3746,40 @@ private struct InteractivePDFView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = EchoPDFView()
         view.autoScales = true
         view.displayMode = desiredDisplayMode
         view.document = document
+        view.onContextAction = onAction
         if let page = document.page(at: pageIndex) { view.go(to: page) }
+        context.coordinator.updateSpotlight(
+            in: view,
+            document: document,
+            spokenSentence: spokenSentence,
+            spokenPageIndex: spokenPageIndex,
+            progressRatio: sentenceProgressRatio,
+            spotlightEnabled: spotlightEnabled,
+            theme: theme,
+            ocrLines: ocrLines
+        )
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
         return view
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
+        if let echoView = view as? EchoPDFView {
+            echoView.onContextAction = onAction
+            context.coordinator.updateSpotlight(
+                in: echoView,
+                document: document,
+                spokenSentence: spokenSentence,
+                spokenPageIndex: spokenPageIndex,
+                progressRatio: sentenceProgressRatio,
+                spotlightEnabled: spotlightEnabled,
+                theme: theme,
+                ocrLines: ocrLines
+            )
+        }
         if view.document !== document { view.document = document }
         if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
@@ -3217,7 +3789,47 @@ private struct InteractivePDFView: NSViewRepresentable {
 
     final class Coordinator: NSObject {
         var pageIndex: Binding<Int>
+        private var lastKey: String = ""
+
         init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
+
+        func updateSpotlight(
+            in view: EchoPDFView,
+            document: PDFDocument,
+            spokenSentence: String,
+            spokenPageIndex: Int,
+            progressRatio: Double,
+            spotlightEnabled: Bool,
+            theme: ReaderTheme,
+            ocrLines: [PDFOCRService.OCRLine]
+        ) {
+            let trimmed = spokenSentence.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = "\(spokenPageIndex)|\(trimmed)|\(spotlightEnabled)|\(theme.rawValue)|\(ocrLines.count)"
+            guard key != lastKey else { return }
+            lastKey = key
+
+            let isActive = !trimmed.isEmpty
+            let rects: [CGRect]
+            if isActive, let page = document.page(at: spokenPageIndex) {
+                rects = PDFSpotlightGeometry.pageLineRects(
+                    for: trimmed,
+                    on: page,
+                    progressRatio: progressRatio,
+                    ocrLines: ocrLines
+                )
+            } else {
+                rects = []
+            }
+            view.spotlightModel = PDFSpotlightModel(
+                isActive: isActive,
+                spokenPageIndex: spokenPageIndex,
+                spotlightEnabled: spotlightEnabled,
+                pageRects: rects,
+                accentHex: theme.detailHex,
+                isDark: theme.isDark
+            )
+        }
+
         @objc func pageChanged(_ note: Notification) {
             guard let view = note.object as? PDFView, let doc = view.document, let page = view.currentPage else { return }
             let idx = doc.index(for: page)
@@ -3228,11 +3840,95 @@ private struct InteractivePDFView: NSViewRepresentable {
     }
 }
 #else
+private final class PDFSpotlightHostView: UIView {
+    weak var pdfView: PDFView?
+    var model = PDFSpotlightModel() {
+        didSet {
+            if model != oldValue {
+                setNeedsDisplay()
+            }
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        isOpaque = false
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        isOpaque = false
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard model.isActive,
+              let pdfView,
+              let doc = pdfView.document,
+              let ctx = UIGraphicsGetCurrentContext() else { return }
+
+        for page in pdfView.visiblePages {
+            let idx = doc.index(for: page)
+            let pageFrame = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
+            let viewRects: [CGRect] = (idx == model.spokenPageIndex)
+                ? model.pageRects.map { pdfView.convert($0, from: page) }
+                : []
+            PDFSpotlightGeometry.drawSpotlightInPageSpace(
+                in: ctx,
+                pageBounds: pageFrame,
+                rects: viewRects,
+                isActive: true,
+                isSpokenPage: idx == model.spokenPageIndex,
+                spotlightEnabled: model.spotlightEnabled,
+                accentHex: model.accentHex,
+                isDark: model.isDark,
+                flipY: true
+            )
+        }
+    }
+}
+
+private final class PDFContainerUIView: UIView {
+    let pdfView = PDFView()
+    let spotlightView = PDFSpotlightHostView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        pdfView.translatesAutoresizingMaskIntoConstraints = false
+        spotlightView.translatesAutoresizingMaskIntoConstraints = false
+        spotlightView.pdfView = pdfView
+        addSubview(pdfView)
+        addSubview(spotlightView)
+        NSLayoutConstraint.activate([
+            pdfView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pdfView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pdfView.topAnchor.constraint(equalTo: topAnchor),
+            pdfView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            spotlightView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            spotlightView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            spotlightView.topAnchor.constraint(equalTo: topAnchor),
+            spotlightView.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
 private struct InteractivePDFView: UIViewRepresentable {
     let document: PDFDocument
     @Binding var pageIndex: Int
     let twoUp: Bool
     let paginated: Bool
+    let spokenSentence: String
+    let spokenPageIndex: Int
+    let sentenceProgressRatio: Double
+    let spotlightEnabled: Bool
+    let theme: ReaderTheme
+    let ocrLines: [PDFOCRService.OCRLine]
+    let onAction: (PDFContextAction) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(pageIndex: $pageIndex) }
 
@@ -3241,32 +3937,103 @@ private struct InteractivePDFView: UIViewRepresentable {
         return paginated ? .singlePage : .singlePageContinuous
     }
 
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+    func makeUIView(context: Context) -> PDFContainerUIView {
+        let container = PDFContainerUIView()
+        let view = container.pdfView
         view.autoScales = true
         view.displayMode = desiredDisplayMode
         view.document = document
         if let page = document.page(at: pageIndex) { view.go(to: page) }
+        context.coordinator.spotlightView = container.spotlightView
+        context.coordinator.updateSpotlight(
+            document: document,
+            spokenSentence: spokenSentence,
+            spokenPageIndex: spokenPageIndex,
+            progressRatio: sentenceProgressRatio,
+            spotlightEnabled: spotlightEnabled,
+            theme: theme,
+            ocrLines: ocrLines
+        )
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged(_:)), name: .PDFViewPageChanged, object: view)
-        return view
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.viewportChanged(_:)), name: .PDFViewScaleChanged, object: view)
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.viewportChanged(_:)), name: .PDFViewVisiblePagesChanged, object: view)
+        return container
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {
+    func updateUIView(_ container: PDFContainerUIView, context: Context) {
+        let view = container.pdfView
+        context.coordinator.spotlightView = container.spotlightView
         if view.document !== document { view.document = document }
         if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
             view.go(to: target)
         }
+        context.coordinator.updateSpotlight(
+            document: document,
+            spokenSentence: spokenSentence,
+            spokenPageIndex: spokenPageIndex,
+            progressRatio: sentenceProgressRatio,
+            spotlightEnabled: spotlightEnabled,
+            theme: theme,
+            ocrLines: ocrLines
+        )
     }
 
     final class Coordinator: NSObject {
         var pageIndex: Binding<Int>
+        weak var spotlightView: PDFSpotlightHostView?
+        private var lastKey: String = ""
+
         init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
+
+        func updateSpotlight(
+            document: PDFDocument,
+            spokenSentence: String,
+            spokenPageIndex: Int,
+            progressRatio: Double,
+            spotlightEnabled: Bool,
+            theme: ReaderTheme,
+            ocrLines: [PDFOCRService.OCRLine]
+        ) {
+            let trimmed = spokenSentence.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = "\(spokenPageIndex)|\(trimmed)|\(spotlightEnabled)|\(theme.rawValue)|\(ocrLines.count)"
+            guard key != lastKey else { return }
+            lastKey = key
+
+            let isActive = !trimmed.isEmpty
+            let rects: [CGRect]
+            if isActive, let page = document.page(at: spokenPageIndex) {
+                rects = PDFSpotlightGeometry.pageLineRects(
+                    for: trimmed,
+                    on: page,
+                    progressRatio: progressRatio,
+                    ocrLines: ocrLines
+                )
+            } else {
+                rects = []
+            }
+            spotlightView?.model = PDFSpotlightModel(
+                isActive: isActive,
+                spokenPageIndex: spokenPageIndex,
+                spotlightEnabled: spotlightEnabled,
+                pageRects: rects,
+                accentHex: theme.detailHex,
+                isDark: theme.isDark
+            )
+        }
+
         @objc func pageChanged(_ note: Notification) {
             guard let view = note.object as? PDFView, let doc = view.document, let page = view.currentPage else { return }
             let idx = doc.index(for: page)
             DispatchQueue.main.async {
                 if self.pageIndex.wrappedValue != idx { self.pageIndex.wrappedValue = idx }
+                self.spotlightView?.setNeedsDisplay()
+            }
+        }
+
+        @objc func viewportChanged(_ note: Notification) {
+            DispatchQueue.main.async {
+                self.spotlightView?.setNeedsDisplay()
             }
         }
     }

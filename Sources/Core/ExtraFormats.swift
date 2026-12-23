@@ -179,6 +179,7 @@ public enum MOBIParser {
         }
 
         let maxRecord = min(textRecordCount, numRecords - 1)
+        guard maxRecord >= 1 else { throw ExtraFormatError.invalidFormat }
         var rawText = Data()
         for idx in 1...maxRecord {
             let start = offsets[idx]

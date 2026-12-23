@@ -49,7 +49,83 @@ public struct BackupExportDocument: FileDocument {
     }
 }
 
+public extension Notification.Name {
+    static let echoReadSettingsDidRestore = Notification.Name("app.echoread.settingsDidRestore")
+}
+
+public struct DetectedBackupInfo: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let url: URL
+    public let filename: String
+    public let bookCount: Int
+    public let highlightCount: Int
+    public let bookmarkCount: Int
+    public let hasSettings: Bool
+    public let exportedAt: Date
+    public let fileSignature: String
+}
+
 private struct BackupPayload: Codable {
+    struct SettingsDTO: Codable {
+        var theme: String?
+        var fontSize: Double?
+        var lineHeight: Double?
+        var fontFamily: String?
+        var fontWeight: String?
+        var horizontalPadding: Double?
+        var paragraphSpacing: Double?
+        var firstLineIndent: Bool?
+        var pageLayout: String?
+        var turnMode: String?
+        var highlightStyle: String?
+        var speechSpotlightMode: Bool?
+        var appLanguage: String?
+        var speechSpeed: Double?
+        var speechVoice: String?
+        var quoteSignature: String?
+
+        static func captureFromDefaults() -> SettingsDTO {
+            let d = UserDefaults.standard
+            return SettingsDTO(
+                theme: d.string(forKey: "echoread.theme"),
+                fontSize: d.object(forKey: "echoread.fontSize") != nil ? d.double(forKey: "echoread.fontSize") : nil,
+                lineHeight: d.object(forKey: "echoread.lineHeight") != nil ? d.double(forKey: "echoread.lineHeight") : nil,
+                fontFamily: d.string(forKey: "echoread.fontFamily"),
+                fontWeight: d.string(forKey: "echoread.fontWeight"),
+                horizontalPadding: d.object(forKey: "echoread.padding") != nil ? d.double(forKey: "echoread.padding") : nil,
+                paragraphSpacing: d.object(forKey: "echoread.paragraphSpacing") != nil ? d.double(forKey: "echoread.paragraphSpacing") : nil,
+                firstLineIndent: d.object(forKey: "echoread.firstLineIndent") != nil ? d.bool(forKey: "echoread.firstLineIndent") : nil,
+                pageLayout: d.string(forKey: "echoread.pageLayout"),
+                turnMode: d.string(forKey: "echoread.turnMode"),
+                highlightStyle: d.string(forKey: "echoread.highlightStyle"),
+                speechSpotlightMode: d.object(forKey: "echoread.speechSpotlightMode") != nil ? d.bool(forKey: "echoread.speechSpotlightMode") : nil,
+                appLanguage: d.string(forKey: "echoread.language"),
+                speechSpeed: d.object(forKey: "echoread.speechSpeed") != nil ? d.double(forKey: "echoread.speechSpeed") : nil,
+                speechVoice: d.string(forKey: "echoread.speechVoice"),
+                quoteSignature: d.string(forKey: "echoread.quoteCardSignature")
+            )
+        }
+
+        func applyToDefaults() {
+            let d = UserDefaults.standard
+            if let theme { d.set(theme, forKey: "echoread.theme") }
+            if let fontSize { d.set(fontSize, forKey: "echoread.fontSize") }
+            if let lineHeight { d.set(lineHeight, forKey: "echoread.lineHeight") }
+            if let fontFamily { d.set(fontFamily, forKey: "echoread.fontFamily") }
+            if let fontWeight { d.set(fontWeight, forKey: "echoread.fontWeight") }
+            if let horizontalPadding { d.set(horizontalPadding, forKey: "echoread.padding") }
+            if let paragraphSpacing { d.set(paragraphSpacing, forKey: "echoread.paragraphSpacing") }
+            if let firstLineIndent { d.set(firstLineIndent, forKey: "echoread.firstLineIndent") }
+            if let pageLayout { d.set(pageLayout, forKey: "echoread.pageLayout") }
+            if let turnMode { d.set(turnMode, forKey: "echoread.turnMode") }
+            if let highlightStyle { d.set(highlightStyle, forKey: "echoread.highlightStyle") }
+            if let speechSpotlightMode { d.set(speechSpotlightMode, forKey: "echoread.speechSpotlightMode") }
+            if let appLanguage { d.set(appLanguage, forKey: "echoread.language") }
+            if let speechSpeed { d.set(speechSpeed, forKey: "echoread.speechSpeed") }
+            if let speechVoice { d.set(speechVoice, forKey: "echoread.speechVoice") }
+            if let quoteSignature { d.set(quoteSignature, forKey: "echoread.quoteCardSignature") }
+        }
+    }
     struct BookDTO: Codable {
         var id: UUID
         var title: String
@@ -95,12 +171,13 @@ private struct BackupPayload: Codable {
         var name: String
         var createdAt: Date
     }
-    var version: Int = 1
+    var version: Int = 2
     var exportedAt: Date = Date()
     var books: [BookDTO]
     var highlights: [HighlightDTO]
     var bookmarks: [BookmarkDTO]
     var collections: [CollectionDTO]
+    var settings: SettingsDTO? = nil
 }
 
 public enum BookImportError: LocalizedError {
@@ -124,19 +201,201 @@ public struct ImportedBookResult {
 
 @MainActor
 public enum BookStore {
-    public static func baseDirectory() throws -> URL {
-        let appSupport = try FileManager.default.url(
-            for: .applicationSupportDirectory,
+    private static var didMigrateLegacyStorage = false
+    #if os(macOS)
+    private static let customFolderBookmarkKey = "echoread.customLibraryBookmark"
+    private static let customFolderPathKey = "echoread.customLibraryPath"
+    private static var activeCustomFolderURL: URL?
+    #endif
+    private static let ignoredHashesKey = "echoread.ignoredExternalBookHashes"
+
+    public static var hasCustomLibraryFolder: Bool {
+        #if os(macOS)
+        return resolveCustomLibraryFolder() != nil
+        #else
+        return false
+        #endif
+    }
+
+    public static var customLibraryDisplayName: String? {
+        #if os(macOS)
+        return resolveCustomLibraryFolder()?.lastPathComponent
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(macOS)
+    private static func resolveCustomLibraryFolder() -> URL? {
+        if let active = activeCustomFolderURL, FileManager.default.fileExists(atPath: active.path) {
+            return active
+        }
+        guard let data = UserDefaults.standard.data(forKey: customFolderBookmarkKey) else { return nil }
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else {
+            return nil
+        }
+        if isStale, let refreshed = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(refreshed, forKey: customFolderBookmarkKey)
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        activeCustomFolderURL = url
+        return url
+    }
+
+    public static func setCustomLibraryFolder(_ url: URL) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        let bookmark = try url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        if let previous = activeCustomFolderURL, previous != url {
+            previous.stopAccessingSecurityScopedResource()
+        }
+        if !scoped {
+            _ = url.startAccessingSecurityScopedResource()
+        }
+        activeCustomFolderURL = url
+        UserDefaults.standard.set(bookmark, forKey: customFolderBookmarkKey)
+        UserDefaults.standard.set(url.path, forKey: customFolderPathKey)
+        UserDefaults.standard.removeObject(forKey: ignoredHashesKey)
+    }
+
+    public static func clearCustomLibraryFolder() {
+        if let previous = activeCustomFolderURL {
+            previous.stopAccessingSecurityScopedResource()
+            activeCustomFolderURL = nil
+        }
+        UserDefaults.standard.removeObject(forKey: customFolderBookmarkKey)
+        UserDefaults.standard.removeObject(forKey: customFolderPathKey)
+    }
+    #endif
+
+    public static func defaultDocumentsDirectoryURL() throws -> URL {
+        let docs = try FileManager.default.url(
+            for: .documentDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: true
         )
-        let dir = appSupport.appendingPathComponent("EchoRead", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        return docs
+    }
+
+    /// Migrates `Books/`, `Covers/`, and `library-data.json` from `oldBase` into `newBase`
+    /// so users never have to manually guess which files to move when switching library folders.
+    @discardableResult
+    public static func migrateLibraryContents(from oldBase: URL, to newBase: URL) -> Int {
+        let fm = FileManager.default
+        let oldStd = oldBase.resolvingSymlinksInPath().standardizedFileURL
+        let newStd = newBase.resolvingSymlinksInPath().standardizedFileURL
+        guard oldStd != newStd else { return 0 }
+
+        let oldScoped = oldBase.startAccessingSecurityScopedResource()
+        let newScoped = newBase.startAccessingSecurityScopedResource()
+        defer {
+            if oldScoped { oldBase.stopAccessingSecurityScopedResource() }
+            if newScoped { newBase.stopAccessingSecurityScopedResource() }
+        }
+
+        var movedFiles = 0
+        try? fm.createDirectory(at: newBase, withIntermediateDirectories: true)
+
+        for folder in ["Books", "Covers"] {
+            let srcDir = oldBase.appendingPathComponent(folder, isDirectory: true)
+            let dstDir = newBase.appendingPathComponent(folder, isDirectory: true)
+            guard fm.fileExists(atPath: srcDir.path) else { continue }
+            try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            if let items = try? fm.contentsOfDirectory(at: srcDir, includingPropertiesForKeys: nil) {
+                for item in items {
+                    let target = dstDir.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: target.path) {
+                        do {
+                            try fm.moveItem(at: item, to: target)
+                            movedFiles += 1
+                        } catch {
+                            // Cross-volume fallback: copy then remove
+                            if (try? fm.copyItem(at: item, to: target)) != nil {
+                                try? fm.removeItem(at: item)
+                                movedFiles += 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let oldManifest = oldBase.appendingPathComponent(manifestFilename)
+        let newManifest = newBase.appendingPathComponent(manifestFilename)
+        if fm.fileExists(atPath: oldManifest.path) && !fm.fileExists(atPath: newManifest.path) {
+            if (try? fm.copyItem(at: oldManifest, to: newManifest)) != nil {
+                movedFiles += 1
+            }
+        }
+        return movedFiles
+    }
+
+    /// Single visible library folder (zero book duplication, zero background zipping):
+    /// - iOS / iPadOS (方案 A): `Documents/` (`文件 → 我的 iPhone / iPad → 阅声`)
+    /// - macOS (方案 B + A): user-selected external folder if configured, otherwise App `Documents/`
+    public static func baseDirectory() throws -> URL {
+        #if os(macOS)
+        if let custom = resolveCustomLibraryFolder() {
+            return custom
+        }
+        #endif
+        let docs = try FileManager.default.url(
+            for: .documentDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        if !didMigrateLegacyStorage {
+            didMigrateLegacyStorage = true
+            migrateLegacyAppSupportIfNeeded(into: docs)
+        }
+        return docs
+    }
+
+    private static func migrateLegacyAppSupportIfNeeded(into docsDir: URL) {
+        let fm = FileManager.default
+        guard let appSupport = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else {
+            return
+        }
+        let legacyDir = appSupport.appendingPathComponent("EchoRead", isDirectory: true)
+        guard fm.fileExists(atPath: legacyDir.path) else { return }
+
+        for folder in ["Books", "Covers"] {
+            let srcDir = legacyDir.appendingPathComponent(folder, isDirectory: true)
+            let dstDir = docsDir.appendingPathComponent(folder, isDirectory: true)
+            guard fm.fileExists(atPath: srcDir.path) else { continue }
+            try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            if let items = try? fm.contentsOfDirectory(at: srcDir, includingPropertiesForKeys: nil) {
+                for item in items {
+                    let target = dstDir.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: target.path) {
+                        // Instant atomic APFS rename — zero extra disk space
+                        try? fm.moveItem(at: item, to: target)
+                    }
+                }
+            }
+        }
     }
 
     public static func fileURL(for relativePath: String) -> URL? {
+        if relativePath.hasPrefix(".converted/") {
+            if let caches = try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true) {
+                return caches.appendingPathComponent("EchoRead/\(relativePath)")
+            }
+        }
         guard let base = try? baseDirectory() else { return nil }
         return base.appendingPathComponent(relativePath)
     }
@@ -265,8 +524,13 @@ public enum BookStore {
     }
 
     public static func unpackedEPUBDirectory(for hash: String) throws -> URL {
-        let base = try baseDirectory()
-        let cacheRoot = base.appendingPathComponent("Cache", isDirectory: true)
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let cacheRoot = caches.appendingPathComponent("EchoRead/Unpacked", isDirectory: true)
         try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         return cacheRoot.appendingPathComponent(hash, isDirectory: true)
     }
@@ -291,10 +555,18 @@ public enum BookStore {
         return doc
     }
 
-    public static func deleteBook(_ record: BookRecord, context: ModelContext) {
+    public static func deleteBook(_ record: BookRecord, context: ModelContext, deleteLocalFile: Bool? = nil) {
         let bookID = record.id
-        if let file = fileURL(for: record.relativeFilePath) {
-            try? FileManager.default.removeItem(at: file)
+        let shouldDeleteFile = deleteLocalFile ?? !hasCustomLibraryFolder
+        if shouldDeleteFile {
+            if let file = fileURL(for: record.relativeFilePath) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        } else {
+            // 保留本地原书文件，仅从书架移除并记录忽略，避免自动扫书重新加回
+            var ignored = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
+            ignored.insert(record.contentHash)
+            UserDefaults.standard.set(Array(ignored), forKey: ignoredHashesKey)
         }
         if let cover = record.coverRelativePath, let coverURL = fileURL(for: cover) {
             try? FileManager.default.removeItem(at: coverURL)
@@ -312,6 +584,188 @@ public enum BookStore {
         }
         context.delete(record)
         try? context.save()
+        syncLibraryManifestNow(context: context)
+    }
+
+    // MARK: - Zero-Copy Auto-Scan Library Folder (方案 A on iOS & 方案 B+A on macOS)
+
+    private static let supportedScanExts: Set<String> = [
+        "epub", "pdf", "txt", "md", "markdown", "html", "htm", "webarchive",
+        "rtf", "doc", "docx", "odt", "fb2", "mobi", "prc", "azw", "azw3", "cbz"
+    ]
+    private static let convertibleScanExts: Set<String> = [
+        "txt", "md", "markdown", "html", "htm", "webarchive",
+        "rtf", "doc", "docx", "odt", "fb2", "mobi", "prc", "azw", "azw3", "cbz"
+    ]
+
+    /// Recursively scans `baseDirectory()` for newly placed books (zero duplication!).
+    /// - Native `.epub` / `.pdf` are indexed in place without copying.
+    /// - Subfolder names (other than `Books/`) automatically become book collections.
+    @discardableResult
+    public static func scanLibraryFolder(context: ModelContext) -> Int {
+        guard let base = try? baseDirectory() else { return 0 }
+        let fm = FileManager.default
+        let basePath = base.resolvingSymlinksInPath().standardizedFileURL.path
+
+        let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        var knownPaths = Set(existingBooks.map(\.relativeFilePath))
+        var knownHashes = Set(existingBooks.map(\.contentHash))
+        let ignoredHashes = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
+        var existingCols = Set(((try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []).map(\.name))
+
+        guard let enumerator = fm.enumerator(
+            at: base,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return 0
+        }
+
+        let coversDir = base.appendingPathComponent("Covers", isDirectory: true)
+        var addedCount = 0
+
+        for case let fileURL as URL in enumerator {
+            let name = fileURL.lastPathComponent
+            if name == "Covers" || name == "Cache" || name.hasPrefix(".") {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+                continue
+            }
+            let ext = fileURL.pathExtension.lowercased()
+            guard supportedScanExts.contains(ext) else { continue }
+
+            let resolvedPath = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+            guard resolvedPath.hasPrefix(basePath + "/") else { continue }
+            let relativePath = String(resolvedPath.dropFirst(basePath.count + 1))
+
+            // Fast O(1) skip for already-indexed files
+            if knownPaths.contains(relativePath) { continue }
+
+            guard let rawData = try? Data(contentsOf: fileURL), !rawData.isEmpty else { continue }
+            let hash = SHA256.hash(data: rawData).map { String(format: "%02x", $0) }.joined()
+            if knownHashes.contains(hash) || ignoredHashes.contains(hash) { continue }
+
+            let fallbackTitle = fileURL.deletingPathExtension().lastPathComponent
+            let storedExt: String
+            let finalRelativePath: String
+            let openTargetURL: URL
+
+            if convertibleScanExts.contains(ext) {
+                storedExt = "epub"
+                let convertedData: Data
+                do {
+                    if ext == "cbz" {
+                        convertedData = try convertCBZToEPUB(sourceURL: fileURL, title: fallbackTitle)
+                    } else {
+                        convertedData = try convertDocumentToEPUB(data: rawData, ext: ext, title: fallbackTitle)
+                    }
+                } catch {
+                    continue
+                }
+                guard let caches = try? fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+                    continue
+                }
+                let convDir = caches.appendingPathComponent("EchoRead/.converted", isDirectory: true)
+                try? fm.createDirectory(at: convDir, withIntermediateDirectories: true)
+                let dest = convDir.appendingPathComponent("\(hash).epub")
+                do {
+                    try convertedData.write(to: dest, options: .atomic)
+                } catch {
+                    continue
+                }
+                finalRelativePath = ".converted/\(hash).epub"
+                openTargetURL = dest
+            } else {
+                // Zero-copy in-place registration!
+                storedExt = ext
+                finalRelativePath = relativePath
+                openTargetURL = fileURL
+            }
+
+            try? fm.createDirectory(at: coversDir, withIntermediateDirectories: true)
+            var title = fallbackTitle
+            var author = ""
+            var totalChapters = 0
+            var coverRelativePath: String? = nil
+
+            do {
+                if storedExt == "epub" {
+                    let cacheDir = try unpackedEPUBDirectory(for: hash)
+                    if fm.fileExists(atPath: cacheDir.path) {
+                        try? fm.removeItem(at: cacheDir)
+                    }
+                    let pub = try EPUBProbe.open(openTargetURL, into: cacheDir)
+                    if !pub.title.isEmpty { title = pub.title }
+                    author = pub.creator
+                    totalChapters = pub.chapters.count
+                    if let coverRes = pub.coverResource {
+                        let coverSource = pub.root.appendingPathComponent(coverRes)
+                        if let coverData = try? Data(contentsOf: coverSource) {
+                            let coverExt = coverSource.pathExtension.isEmpty ? "img" : coverSource.pathExtension.lowercased()
+                            let rel = "Covers/\(hash).\(coverExt)"
+                            try? coverData.write(to: base.appendingPathComponent(rel), options: .atomic)
+                            coverRelativePath = rel
+                        }
+                    }
+                } else {
+                    guard let pdf = PDFDocument(url: openTargetURL), !pdf.isLocked else { continue }
+                    if let attrs = pdf.documentAttributes {
+                        if let t = attrs[PDFDocumentAttribute.titleAttribute] as? String, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            title = t.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                        if let a = attrs[PDFDocumentAttribute.authorAttribute] as? String {
+                            author = a.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    }
+                    totalChapters = pdf.pageCount
+                    if let page = pdf.page(at: 0), let pngData = renderPDFCoverPNG(page: page) {
+                        let rel = "Covers/\(hash).png"
+                        try? pngData.write(to: base.appendingPathComponent(rel), options: .atomic)
+                        coverRelativePath = rel
+                    }
+                }
+            } catch {
+                continue
+            }
+
+            // Subfolder auto-mapping → Collection name (skip `Books/`)
+            let pathComponents = relativePath.split(separator: "/").map(String.init)
+            var inferredCollection = ""
+            if pathComponents.count >= 2 {
+                let topFolder = pathComponents[0]
+                if topFolder.lowercased() != "books" && !topFolder.hasPrefix(".") {
+                    inferredCollection = topFolder
+                    if !existingCols.contains(topFolder) {
+                        context.insert(CollectionRecord(name: topFolder))
+                        existingCols.insert(topFolder)
+                    }
+                }
+            }
+
+            let record = BookRecord(
+                title: title,
+                author: author,
+                format: storedExt == "epub" ? .epub : .pdf,
+                contentHash: hash,
+                relativeFilePath: finalRelativePath,
+                coverRelativePath: coverRelativePath,
+                totalChapters: totalChapters
+            )
+            record.collectionName = inferredCollection
+            context.insert(record)
+            knownPaths.insert(relativePath)
+            knownPaths.insert(finalRelativePath)
+            knownHashes.insert(hash)
+            addedCount += 1
+        }
+
+        if addedCount > 0 {
+            try? context.save()
+            syncLibraryManifestNow(context: context)
+        }
+        return addedCount
     }
 
     public static func exportMarkdown(for book: BookRecord, highlights: [HighlightRecord], bookmarks: [BookmarkRecord]) -> String {
@@ -388,7 +842,8 @@ public enum BookStore {
             },
             collections: collections.map {
                 BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
-            }
+            },
+            settings: BackupPayload.SettingsDTO.captureFromDefaults()
         )
 
         let encoder = JSONEncoder()
@@ -440,6 +895,12 @@ public enum BookStore {
             }
         }
 
+        let summary = try applyPayload(payload, context: context)
+        syncLibraryManifestNow(context: context)
+        return summary
+    }
+
+    private static func applyPayload(_ payload: BackupPayload, context: ModelContext) throws -> String {
         let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         var existingByHash = Dictionary(uniqueKeysWithValues: existingBooks.map { ($0.contentHash, $0) })
         var idMap: [UUID: UUID] = [:]
@@ -516,7 +977,195 @@ public enum BookStore {
         }
 
         try context.save()
-        return "已恢复 \(restoredBooks) 本书籍、\(restoredNotes) 条划线/批注"
+        var restoredSettings = false
+        if let settings = payload.settings {
+            settings.applyToDefaults()
+            restoredSettings = true
+            NotificationCenter.default.post(name: .echoReadSettingsDidRestore, object: nil)
+        }
+        let settingsSuffix = restoredSettings ? "与阅读设置" : ""
+        return "已恢复 \(restoredBooks) 本书籍、\(restoredNotes) 条划线/批注\(settingsSuffix)"
+    }
+
+    // MARK: - Zero-Overhead Single-Folder Manifest (`library-data.json`) & Auto-Detect Restore
+
+    public static let manifestFilename = "library-data.json"
+    private static let lastManifestSigKey = "echoread.lastManifestSignature"
+    private static let dismissedBackupSigKey = "echoread.dismissedBackupSignature"
+
+    public static func libraryFolderURL() -> URL {
+        (try? baseDirectory()) ?? FileManager.default.temporaryDirectory
+    }
+
+    public static func manifestFileURL() -> URL {
+        libraryFolderURL().appendingPathComponent(manifestFilename)
+    }
+
+    private static func fileSignature(for url: URL) -> String? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(url.lastPathComponent)|\(size)|\(Int64(mtime))"
+    }
+
+    /// Writes lightweight `library-data.json` (~20 KB, < 2ms, zero book copying/zipping) directly inside the single library folder.
+    /// Never overwrites an existing manifest when local library has 0 books (protects data copied into a fresh install).
+    public static func syncLibraryManifestNow(context: ModelContext) {
+        let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        guard !books.isEmpty else { return }
+        guard let jsonData = try? encodeCurrentPayload(context: context) else { return }
+        let targetURL = manifestFileURL()
+        do {
+            try jsonData.write(to: targetURL, options: .atomic)
+            if let sig = fileSignature(for: targetURL) {
+                UserDefaults.standard.set(sig, forKey: lastManifestSigKey)
+            }
+        } catch {
+            // Non-fatal: SwiftData remains source of truth
+        }
+    }
+
+    private static func encodeCurrentPayload(context: ModelContext) throws -> Data {
+        let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        let highlights = (try? context.fetch(FetchDescriptor<HighlightRecord>())) ?? []
+        let bookmarks = (try? context.fetch(FetchDescriptor<BookmarkRecord>())) ?? []
+        let collections = (try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []
+
+        let payload = BackupPayload(
+            books: books.map {
+                BackupPayload.BookDTO(
+                    id: $0.id, title: $0.title, author: $0.author, format: $0.format,
+                    contentHash: $0.contentHash, relativeFilePath: $0.relativeFilePath,
+                    coverRelativePath: $0.coverRelativePath, collectionName: $0.collectionName,
+                    addedAt: $0.addedAt, lastOpenedAt: $0.lastOpenedAt,
+                    progressFraction: $0.progressFraction, currentChapterIndex: $0.currentChapterIndex,
+                    currentScrollOffset: $0.currentScrollOffset, currentPDFPage: $0.currentPDFPage,
+                    totalChapters: $0.totalChapters, readingSeconds: $0.readingSeconds,
+                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex
+                )
+            },
+            highlights: highlights.map {
+                BackupPayload.HighlightDTO(
+                    id: $0.id, bookID: $0.bookID, chapterIndex: $0.chapterIndex,
+                    chapterTitle: $0.chapterTitle, quote: $0.quote, note: $0.note,
+                    color: $0.color, createdAt: $0.createdAt
+                )
+            },
+            bookmarks: bookmarks.map {
+                BackupPayload.BookmarkDTO(
+                    id: $0.id, bookID: $0.bookID, chapterIndex: $0.chapterIndex,
+                    chapterTitle: $0.chapterTitle, excerpt: $0.excerpt,
+                    scrollOffset: $0.scrollOffset, pdfPage: $0.pdfPage, createdAt: $0.createdAt
+                )
+            },
+            collections: collections.map {
+                BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
+            },
+            settings: BackupPayload.SettingsDTO.captureFromDefaults()
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(payload)
+    }
+
+    /// Restores directly from an in-place `library-data.json` (zero file copying — books are already in `Books/`!)
+    /// OR from a `.zip` backup file.
+    public static func restoreDetectedBackup(_ info: DetectedBackupInfo, context: ModelContext) throws -> String {
+        if info.url.pathExtension.lowercased() == "json" {
+            let scoped = info.url.startAccessingSecurityScopedResource()
+            defer { if scoped { info.url.stopAccessingSecurityScopedResource() } }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let payload = try decoder.decode(BackupPayload.self, from: try Data(contentsOf: info.url))
+            let summary = try applyPayload(payload, context: context)
+            markBackupHandled(info, restored: true)
+            return summary
+        } else {
+            let summary = try restoreBackup(from: info.url, context: context)
+            markBackupHandled(info, restored: true)
+            return summary
+        }
+    }
+
+    /// Peeks `library-data.json` or `backup.json` inside a `.zip` in < 2ms.
+    public static func inspectBackup(at url: URL) -> DetectedBackupInfo? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        let ext = url.pathExtension.lowercased()
+        let jsonData: Data?
+        if ext == "json" {
+            jsonData = try? Data(contentsOf: url)
+        } else if ext == "zip" {
+            jsonData = BackupArchiver.readEntryData("backup.json", from: url)
+        } else {
+            return nil
+        }
+
+        guard let data = jsonData, let sig = fileSignature(for: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(BackupPayload.self, from: data) else { return nil }
+
+        return DetectedBackupInfo(
+            id: sig,
+            url: url,
+            filename: url.lastPathComponent,
+            bookCount: payload.books.count,
+            highlightCount: payload.highlights.count,
+            bookmarkCount: payload.bookmarks.count,
+            hasSettings: payload.settings != nil,
+            exportedAt: payload.exportedAt,
+            fileSignature: sig
+        )
+    }
+
+    /// Automatically detects:
+    /// 1) `library-data.json` copied into the single library folder (`文件 → 我的 iPhone → 阅声` or Mac 书库文件夹)
+    /// 2) Any EchoRead backup `.zip` copied into the folder.
+    public static func detectPendingBackup(context: ModelContext) -> DetectedBackupInfo? {
+        let folder = libraryFolderURL()
+        let localBookCount = (try? context.fetchCount(FetchDescriptor<BookRecord>())) ?? 0
+        let lastOwnSig = UserDefaults.standard.string(forKey: lastManifestSigKey)
+        let dismissedSig = UserDefaults.standard.string(forKey: dismissedBackupSigKey)
+
+        // 1. Check in-place `library-data.json` first (zero-copy single-folder restore!)
+        let manifestURL = manifestFileURL()
+        if FileManager.default.fileExists(atPath: manifestURL.path),
+           let info = inspectBackup(at: manifestURL),
+           info.bookCount > 0,
+           info.fileSignature != dismissedSig,
+           !(info.fileSignature == lastOwnSig && localBookCount > 0) {
+            return info
+        }
+
+        // 2. Also detect any `.zip` backup copied into the folder
+        if let files = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            let zips = files.filter { $0.pathExtension.lowercased() == "zip" }
+            for url in zips {
+                guard let info = inspectBackup(at: url),
+                      info.bookCount > 0,
+                      info.fileSignature != dismissedSig,
+                      !(info.fileSignature == lastOwnSig && localBookCount > 0) else { continue }
+                return info
+            }
+        }
+        return nil
+    }
+
+    public static func markBackupHandled(_ info: DetectedBackupInfo, restored: Bool) {
+        if restored {
+            UserDefaults.standard.set(info.fileSignature, forKey: lastManifestSigKey)
+            UserDefaults.standard.removeObject(forKey: dismissedBackupSigKey)
+        } else {
+            UserDefaults.standard.set(info.fileSignature, forKey: dismissedBackupSigKey)
+        }
     }
 
     private static func convertDocumentToEPUB(data: Data, ext: String, title: String) throws -> Data {
@@ -698,7 +1347,7 @@ public enum BookStore {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
         let chapterPattern = isMarkdown
             ? #"^#{1,2}\s+(.+)$"#
-            : #"^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷集部].*|Chapter\s+[0-9IVXLC]+.*|CHAPTER\s+[0-9IVXLC]+.*)\s*$"#
+            : #"^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷集部篇](?:$|\s+.*|[：:、—\-].*)|Chapter\s+[0-9IVXLC]+.*|CHAPTER\s+[0-9IVXLC]+.*)\s*$"#
         let regex = try? NSRegularExpression(pattern: chapterPattern)
 
         var chapters: [(title: String, paragraphs: [String])] = []

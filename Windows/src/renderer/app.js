@@ -47,8 +47,25 @@ const ZH_POLYPHONE_EXACT_RULES = [
   ['憎恶', '憎务'], ['厌恶', '厌务'], ['好恶', '耗务'], ['可恶', '可务'], ['深恶痛绝', '深务痛绝']
 ];
 
-function correctChinesePronunciation(text) {
+function normalizeEmbeddedLatinForSpeech(text) {
   let out = String(text || '');
+  // 1. Fullwidth Latin letters (Ａ-Ｚ, ａ-ｚ) -> ASCII
+  out = out.replace(/[\uFF21-\uFF3A\uFF41-\uFF5A]/g, ch =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)
+  );
+  // 2. Strip diacritics on accented Latin letters (e.g. Sirén -> Siren) without touching CJK
+  out = out.replace(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]+/g, word =>
+    word.normalize('NFD').replace(/[\u0300-\u036F]/g, '')
+  );
+  // 3. Collapse PDF-spaced single letters (e.g. "E n c h a n t e d" -> "Enchanted")
+  out = out.replace(/(?<![A-Za-z])(?:[A-Za-z][ \t]){2,}[A-Za-z](?![A-Za-z])/g, m =>
+    m.replace(/[ \t]+/g, '')
+  );
+  return out;
+}
+
+function correctChinesePronunciation(text) {
+  let out = normalizeEmbeddedLatinForSpeech(text);
   for (const [re, rep] of ZH_POLYPHONE_REGEX_RULES) out = out.replace(re, rep);
   for (const [target, rep] of ZH_POLYPHONE_EXACT_RULES) {
     if (out.includes(target)) out = out.split(target).join(rep);
@@ -206,12 +223,29 @@ function renderLibrary() {
       <div class="book-meta"><span>${escapeHtml(book.author || '未知')}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
       <div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div>
     `;
-    card.querySelector('.book-card-del').onclick = async (e) => {
+    card.querySelector('.book-card-del').onclick = (e) => {
       e.stopPropagation();
-      if (!confirm(`确定删除《${book.title}》吗？`)) return;
-      await window.echoAPI.deleteBook(book.id);
-      await refreshLibrary();
-      showToast('已删除书籍');
+      openModal('移除书籍', (body) => {
+        body.innerHTML = `
+          <div style="margin-bottom:14px;line-height:1.6;">确定从书架移除《<b>${escapeHtml(book.title)}</b>》吗？</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:18px;user-select:none;">
+            <input type="checkbox" id="chk-del-local-file" />
+            <span>同时删除本地原书文件（不勾选仅从阅声书架移除）</span>
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:10px;">
+            <button type="button" id="btn-del-cancel" class="secondary-btn">取消</button>
+            <button type="button" id="btn-del-confirm" class="primary-btn" style="background:#b84c4c;">确定移除</button>
+          </div>
+        `;
+        body.querySelector('#btn-del-cancel').onclick = () => closeModal();
+        body.querySelector('#btn-del-confirm').onclick = async () => {
+          const deleteLocalFile = Boolean(body.querySelector('#chk-del-local-file').checked);
+          closeModal();
+          await window.echoAPI.deleteBook({ bookId: book.id, deleteLocalFile });
+          await refreshLibrary();
+          showToast(deleteLocalFile ? '已移除书籍并删除本地文件' : '已从书架移除（保留本地原文件）');
+        };
+      });
     };
     card.onclick = () => openBook(book);
     grid.appendChild(card);
@@ -1311,6 +1345,29 @@ function wireEvents() {
   $('btn-import').onclick = doImport;
   $('btn-import-empty').onclick = doImport;
 
+  const chooseFolderBtn = $('btn-choose-folder');
+  if (chooseFolderBtn) {
+    chooseFolderBtn.onclick = async () => {
+      const res = await window.echoAPI.chooseLibraryFolder();
+      if (res && res.changed) {
+        await refreshLibrary();
+        const prefix = res.migrated ? `已迁移原书库到「${res.folderName}」` : `已关联「${res.folderName}」`;
+        showToast(`${prefix}${res.added ? `，并扫描上架 ${res.added} 本书` : ''}`);
+      }
+    };
+  }
+  const openFolderBtn = $('btn-open-folder');
+  if (openFolderBtn) {
+    openFolderBtn.onclick = () => window.echoAPI.openLibraryFolder();
+  }
+  const scanFolderBtn = $('btn-scan-folder');
+  if (scanFolderBtn) {
+    scanFolderBtn.onclick = async () => {
+      const res = await window.echoAPI.scanLibraryFolder();
+      await refreshLibrary();
+      showToast(res && res.added > 0 ? `扫描完成，新增 ${res.added} 本书` : '扫描完成，书库已是最新');
+    };
+  }
   $('btn-backup').onclick = async () => {
     const res = await window.echoAPI.exportBackup();
     if (res.saved) showToast('已导出完整本地备份 (.zip)');

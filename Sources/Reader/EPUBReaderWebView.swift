@@ -87,6 +87,7 @@ public final class EPUBWebBridge: ObservableObject {
     fileprivate var currentHighlights: [HighlightRenderItem] = []
     fileprivate var currentSpokenSentence: String = ""
     fileprivate var pendingScrollRatio: Double?
+    fileprivate var pendingScrollQuote: String?
 
     public init() {}
 
@@ -109,6 +110,15 @@ public final class EPUBWebBridge: ObservableObject {
         eval("window.__echoJumpToSpoken && window.__echoJumpToSpoken();")
     }
 
+    public func scrollToQuote(_ quote: String) {
+        let trimmed = quote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pendingScrollQuote = trimmed
+        if let json = jsonString(trimmed) {
+            eval("window.__echoJumpToQuote && window.__echoJumpToQuote(\(json));")
+        }
+    }
+
     public func updateSpokenProgress(_ progress: Double) {
         let clamped = min(max(progress, 0), 1)
         eval("window.__echoUpdateSpokenProgress && window.__echoUpdateSpokenProgress(\(clamped));")
@@ -118,7 +128,13 @@ public final class EPUBWebBridge: ObservableObject {
         if let style = currentStyle { applyStyle(style) }
         applyHighlights(currentHighlights)
         applySpokenSentence(currentSpokenSentence)
-        if let ratio = pendingScrollRatio {
+        if let quote = pendingScrollQuote {
+            pendingScrollQuote = nil
+            pendingScrollRatio = nil
+            if let json = jsonString(quote) {
+                eval("window.__echoJumpToQuote && window.__echoJumpToQuote(\(json));")
+            }
+        } else if let ratio = pendingScrollRatio {
             pendingScrollRatio = nil
             eval("window.__echoSetScrollRatio && window.__echoSetScrollRatio(\(ratio));")
         }
@@ -843,7 +859,8 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'img, svg { max-width: 100% !important; height: auto !important; display: block; margin: 16px auto; border-radius: 6px; cursor: zoom-in; }' +
       'a { color: ' + cfg.accent + ' !important; text-decoration: none; }' +
       '::selection { background: ' + (cfg.selected || (cfg.accent + '30')) + '; }' +
-      'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; }' +
+      'mark.echo-hl { border-radius: 3px; padding: 1px 0; color: inherit !important; cursor: pointer; transition: box-shadow 0.25s ease; }' +
+      'mark.echo-jump-pulse { box-shadow: 0 0 0 4px ' + cfg.accent + '66 !important; border-radius: 4px; }' +
       'mark.echo-hl-underline { background: transparent !important; border-radius: 0 !important; padding: 0 0 2px 0 !important; border-bottom: 2px solid var(--echo-stroke, #3B7DD8) !important; }' +
       'mark.echo-hl-wavy { background-color: transparent !important; background-repeat: repeat-x !important; background-position: 0 100% !important; background-size: 12px 6px !important; border-radius: 0 !important; padding: 0 0 4px 0 !important; text-decoration: none !important; }' +
       'span.echo-note-badge { display: inline-flex !important; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; vertical-align: middle; position: relative; top: -3px; line-height: 0 !important; border-radius: 999px; color: var(--echo-badge, ' + cfg.accent + ') !important; background-color: ' + (cfg.selected || 'rgba(139,94,60,0.14)') + ' !important; cursor: pointer; user-select: none; -webkit-user-select: none; opacity: 0.92; transition: transform 0.15s ease, opacity 0.15s ease; }' +
@@ -1172,6 +1189,50 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
   };
 
+  window.__echoJumpToQuote = function(quote) {
+    if (!quote) return;
+    function focusTarget() {
+      var marks = Array.prototype.slice.call(document.querySelectorAll('mark.echo-hl'));
+      var normTarget = quote.replace(/\s+/g, '');
+      var targetEl = null;
+      for (var i = 0; i < marks.length; i++) {
+        var dq = (marks[i].dataset.quote || marks[i].getAttribute('data-echo-quote') || marks[i].textContent || '').replace(/\s+/g, '');
+        if (dq === normTarget || (normTarget.length >= 4 && dq.indexOf(normTarget) !== -1) || (dq.length >= 4 && normTarget.indexOf(dq) !== -1)) {
+          targetEl = marks[i];
+          break;
+        }
+      }
+      if (!targetEl && normTarget.length >= 2) {
+        var snippet = normTarget.slice(0, Math.min(normTarget.length, 16));
+        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        var node;
+        while ((node = walker.nextNode())) {
+          if (node.nodeValue && node.nodeValue.replace(/\s+/g, '').indexOf(snippet) !== -1) {
+            targetEl = node.parentElement;
+            break;
+          }
+        }
+      }
+      if (!targetEl) return;
+      recalcPages();
+      if (currentCfg.paginated) {
+        var vw = pageWidth();
+        var rect = targetEl.getBoundingClientRect();
+        var absLeft = rect.left + window.scrollX;
+        var targetPage = Math.max(0, Math.min(totalPageCount - 1, Math.floor(absLeft / vw)));
+        goToPage(targetPage, false);
+      } else {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (targetEl.classList && targetEl.classList.contains('echo-hl')) {
+        targetEl.classList.add('echo-jump-pulse');
+        setTimeout(function() { targetEl.classList.remove('echo-jump-pulse'); }, 1400);
+      }
+    }
+    setTimeout(focusTarget, 80);
+    setTimeout(focusTarget, 260);
+  };
+
   window.__echoJumpToSpoken = function() {
     autoFollowSpoken = true;
     var mark = document.querySelector('mark.echo-tts');
@@ -1232,6 +1293,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         pendingRestoreRatio = null;
       }
     }, 260);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function() {
+        if (Date.now() < suppressScrollReportUntil + 600) {
+          applyScrollRatioNow(clamped);
+        }
+      });
+    }
   };
 
   var lastResizeW = window.innerWidth;

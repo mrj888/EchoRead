@@ -72,6 +72,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private var backgroundActivity: NSObjectProtocol?
     #if os(iOS)
     private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
     #endif
 
     public override init() {
@@ -80,6 +81,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         #if os(iOS)
         synthesizer.usesApplicationAudioSession = true
         installAudioInterruptionObserver()
+        installAudioRouteChangeObserver()
         #endif
         let savedSpeed = UserDefaults.standard.float(forKey: "echoread.speech.speed")
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
@@ -149,6 +151,24 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             }
         }
     }
+
+    private func installAudioRouteChangeObserver() {
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            guard let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
+            // 飞行模式断蓝牙 / 摘下耳机 / 音频输出切换时，安全暂停并清空底层音频缓冲
+            if reason == .oldDeviceUnavailable || reason == .categoryChange {
+                Task { @MainActor [weak self] in
+                    guard let self, self.state == .playing else { return }
+                    self.pause()
+                }
+            }
+        }
+    }
     #endif
 
     public var activeVoiceLabel: String {
@@ -158,7 +178,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         return "自动优选"
     }
 
+    private static var cachedCuratedVoices: [CuratedVoice]?
+
     public static func curatedVoices() -> [CuratedVoice] {
+        if let cached = cachedCuratedVoices, !cached.isEmpty {
+            return cached
+        }
         let all = AVSpeechSynthesisVoice.speechVoices()
 
         struct Candidate {
@@ -238,10 +263,14 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             items.append(CuratedVoice(id: c.voice.identifier, displayName: label, language: c.voice.language, rank: c.rank))
         }
 
-        return items.sorted { lhs, rhs in
+        let sorted = items.sorted { lhs, rhs in
             if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
             return lhs.displayName < rhs.displayName
         }
+        if !sorted.isEmpty {
+            cachedCuratedVoices = sorted
+        }
+        return sorted
     }
 
     private static func canonicalVoiceKey(voice: AVSpeechSynthesisVoice) -> String {
@@ -346,20 +375,24 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     public func pause() {
-        if state == .playing, synthesizer.pauseSpeaking(at: .immediate) {
-            state = .paused
-            endBackgroundPlaybackProtection(deactivateAudioSession: false)
-            updateNowPlaying(isPlaying: false)
-        }
+        guard state == .playing else { return }
+        // 避开 Apple AVSpeechSynthesizer pauseSpeaking/continueSpeaking 在飞行模式或音频路由切换后复读单字的底层 Bug：
+        // 暂停时直接安全清空底层音频缓冲并保留当前句索引，继续播放时从当前句干净重播。
+        generation += 1
+        activeUtterance = nil
+        synthesizer.stopSpeaking(at: .immediate)
+        state = .paused
+        endBackgroundPlaybackProtection(deactivateAudioSession: false)
+        updateNowPlaying(isPlaying: false)
     }
 
     public func resume() {
         guard state == .paused else { return }
-        beginBackgroundPlaybackProtection()
-        if synthesizer.continueSpeaking() {
-            state = .playing
-            updateNowPlaying(isPlaying: true)
+        guard !segments.isEmpty, currentIndex < segments.count else {
+            state = .idle
+            return
         }
+        speakCurrent()
     }
 
     public func previousSentence() {
@@ -525,10 +558,57 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         ("憎恶", "憎务"), ("厌恶", "厌务"), ("好恶", "耗务"), ("可恶", "可务"), ("深恶痛绝", "深务痛绝")
     ]
 
-    /// 仅用于送给 AVSpeechUtterance 的中文多音字发音纠正：
-    /// 所有替换严格保持等长，确保原文显示、高亮与 willSpeakRangeOfSpeechString 字符偏移完全不变。
+    private static let spacedLatinLettersRegex = try? NSRegularExpression(
+        pattern: #"(?<![A-Za-z])(?:[A-Za-z]\s+){2,}[A-Za-z](?![A-Za-z])"#
+    )
+    private static let accentedLatinWordRegex = try? NSRegularExpression(
+        pattern: #"[A-Za-z\u00C0-\u024F]+"#
+    )
+
+    /// 仅用于送给 AVSpeechUtterance 的中文多音字与 PDF 英文断字发音纠正：
+    /// 1. 中文多音字替换严格保持等长；
+    /// 2. 归一化全角英文字母、带重音拉丁字母（如 Sirén -> Siren）及 PDF 误拆开的字母空格（如 E n c h a n t e d -> Enchanted），避免中文语音逐个拼字母。
     internal static func correctChinesePronunciation(_ text: String) -> String {
         var result = text
+        // 1. 全角英文字母 -> 半角 ASCII（等长，防止 TTS 逐个拼字母）
+        var normalizedScalars = String.UnicodeScalarView()
+        normalizedScalars.reserveCapacity(result.unicodeScalars.count)
+        for s in result.unicodeScalars {
+            if (0xFF21...0xFF3A).contains(s.value) || (0xFF41...0xFF5A).contains(s.value) {
+                if let ascii = UnicodeScalar(s.value - 0xFEE0) {
+                    normalizedScalars.append(ascii)
+                    continue
+                }
+            }
+            normalizedScalars.append(s)
+        }
+        result = String(normalizedScalars)
+
+        // 2. 带重音拉丁字母（如 Sirén）去重音为标准拉丁字母，避免中文人声拆开拼读
+        if let re = accentedLatinWordRegex {
+            let matches = re.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let r = Range(m.range, in: result) {
+                    let word = String(result[r])
+                    if word.unicodeScalars.contains(where: { $0.value >= 0x00C0 }),
+                       let stripped = word.applyingTransform(.stripDiacritics, reverse: false) {
+                        result.replaceSubrange(r, with: stripped)
+                    }
+                }
+            }
+        }
+
+        // 3. 修复 PDF 文字层中单个字母间被误插的空格（如 "E n c h a n t e d" -> "Enchanted"）
+        if let re = spacedLatinLettersRegex {
+            let matches = re.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let r = Range(m.range, in: result) {
+                    let compact = result[r].filter { !$0.isWhitespace }
+                    result.replaceSubrange(r, with: compact)
+                }
+            }
+        }
+
         for rule in chinesePolyphoneRegexRules {
             let range = NSRange(result.startIndex..<result.endIndex, in: result)
             result = rule.regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: rule.replacement)

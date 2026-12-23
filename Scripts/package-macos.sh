@@ -22,8 +22,25 @@ ditto "$app" "$staging/EchoRead.app"
 ln -s /Applications "$staging/Applications"
 
 dmg="$output/EchoRead-Mac-Universal.dmg"
-rm -f "$dmg"
-hdiutil create -volname "阅声" -srcfolder "$staging" -ov -format UDZO "$dmg"
+rw_dmg="$output/EchoRead-Mac-Universal-rw.dmg"
+rm -f "$dmg" "$rw_dmg"
+
+if [ -f "$app/Contents/Resources/AppIcon.icns" ]; then
+  cp "$app/Contents/Resources/AppIcon.icns" "$staging/.VolumeIcon.icns"
+  hdiutil create -volname "阅声" -srcfolder "$staging" -ov -format UDRW "$rw_dmg"
+  mnt="$output/dmg-mnt"
+  mkdir -p "$mnt"
+  hdiutil attach -readwrite -noverify -noautoopen -mountpoint "$mnt" "$rw_dmg"
+  SetFile -c icnC "$mnt/.VolumeIcon.icns" 2>/dev/null || true
+  SetFile -a C "$mnt" 2>/dev/null || true
+  sync
+  hdiutil detach "$mnt" -quiet || hdiutil detach "$mnt" -force -quiet
+  rmdir "$mnt" 2>/dev/null || true
+  hdiutil convert "$rw_dmg" -format UDZO -o "$dmg"
+  rm -f "$rw_dmg"
+else
+  hdiutil create -volname "阅声" -srcfolder "$staging" -ov -format UDZO "$dmg"
+fi
 (cd "$output" && shasum -a 256 EchoRead-Mac-Universal.dmg > SHA256SUMS.txt)
 
 # --- Sparkle appcast: in-app auto-update feed (signed enclosure) ---
