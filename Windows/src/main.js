@@ -50,8 +50,41 @@ function initAutoUpdater() {
 }
 
 let didMigrateLegacyRoot = false;
+const SUPPORTED_SCAN_EXTS = new Set([
+  '.epub', '.pdf', '.mobi', '.prc', '.azw', '.azw3', '.fb2', '.cbz',
+  '.txt', '.md', '.markdown', '.html', '.htm', '.rtf', '.docx', '.odt'
+]);
+
+function configPath() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function readAppConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function writeAppConfig(cfg) {
+  const p = configPath();
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, JSON.stringify(cfg, null, 2), 'utf8');
+}
+
+function isCustomLibraryRoot() {
+  const cfg = readAppConfig();
+  return Boolean(cfg.customLibraryRoot && fs.existsSync(cfg.customLibraryRoot));
+}
 
 function libraryRoot() {
+  const cfg = readAppConfig();
+  if (cfg.customLibraryRoot && fs.existsSync(cfg.customLibraryRoot)) {
+    fs.mkdirSync(path.join(cfg.customLibraryRoot, 'Covers'), { recursive: true });
+    fs.mkdirSync(path.join(cfg.customLibraryRoot, '.cache'), { recursive: true });
+    return cfg.customLibraryRoot;
+  }
   const dir = path.join(app.getPath('documents'), 'EchoRead');
   fs.mkdirSync(path.join(dir, 'Books'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'Covers'), { recursive: true });
@@ -270,7 +303,101 @@ app.on('window-all-closed', () => {
 });
 
 // IPC Handlers
-ipcMain.handle('library:load', () => {
+async function scanLibraryFolderInPlace() {
+  const root = libraryRoot();
+  const db = loadDB();
+  const knownPaths = new Set((db.books || []).map(b => b.relativeFilePath).filter(Boolean));
+  const knownHashes = new Set((db.books || []).map(b => b.hash).filter(Boolean));
+  const ignoredHashes = isCustomLibraryRoot() ? new Set(db.ignoredHashes || []) : new Set();
+  const colSet = new Set(db.collections || ['默认分组']);
+  let added = 0;
+
+  function collectFiles(dir, relPrefix) {
+    const results = [];
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return results; }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'Covers' || entry.name === 'Cache') continue;
+      const full = path.join(dir, entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        results.push(...collectFiles(full, rel));
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (SUPPORTED_SCAN_EXTS.has(ext)) results.push({ full, rel });
+      }
+    }
+    return results;
+  }
+
+  const candidates = collectFiles(root, '');
+  for (const { full, rel } of candidates) {
+    if (knownPaths.has(rel)) continue;
+    try {
+      const parsed = await parseBookFile(full);
+      if (knownHashes.has(parsed.hash) || ignoredHashes.has(parsed.hash)) continue;
+      const id = crypto.randomUUID();
+      const cacheDir = path.join(root, '.cache', id);
+      fs.mkdirSync(cacheDir, { recursive: true });
+      if (parsed.format !== 'pdf') {
+        fs.writeFileSync(path.join(cacheDir, 'chapters.json'), JSON.stringify(parsed.chapters), 'utf8');
+      }
+      let coverRelativePath = null;
+      if (parsed.coverDataUrl && parsed.coverDataUrl.startsWith('data:')) {
+        const comma = parsed.coverDataUrl.indexOf(',');
+        if (comma !== -1) {
+          const header = parsed.coverDataUrl.slice(0, comma).toLowerCase();
+          const cExt = header.includes('png') ? 'png' : 'jpg';
+          coverRelativePath = `Covers/${parsed.hash}.${cExt}`;
+          const coverDest = path.join(root, coverRelativePath);
+          if (!fs.existsSync(coverDest)) {
+            fs.writeFileSync(coverDest, Buffer.from(parsed.coverDataUrl.slice(comma + 1), 'base64'));
+          }
+        }
+      }
+      const parts = rel.split('/');
+      let collectionName = '';
+      if (parts.length >= 2 && parts[0].toLowerCase() !== 'books' && !parts[0].startsWith('.')) {
+        collectionName = parts[0];
+        if (!colSet.has(collectionName)) {
+          db.collections.push(collectionName);
+          colSet.add(collectionName);
+        }
+      }
+      db.books.unshift({
+        id,
+        hash: parsed.hash,
+        format: parsed.format,
+        title: parsed.title,
+        author: parsed.author,
+        relativeFilePath: rel,
+        coverRelativePath,
+        hasCover: Boolean(coverRelativePath),
+        totalChapters: parsed.format === 'pdf' ? 1 : parsed.chapters.length,
+        currentChapterIndex: 0,
+        currentScrollOffset: 0,
+        currentPDFPage: 0,
+        progressFraction: 0,
+        readingSeconds: 0,
+        lastSpokenChapterIndex: 0,
+        lastSpokenSentenceIndex: 0,
+        collectionName,
+        addedAt: Date.now(),
+        lastOpenedAt: null
+      });
+      knownPaths.add(rel);
+      knownHashes.add(parsed.hash);
+      added += 1;
+    } catch {
+      // Skip unreadable/corrupt file
+    }
+  }
+  if (added > 0) saveDB(db);
+  return added;
+}
+
+ipcMain.handle('library:load', async () => {
+  await scanLibraryFolderInPlace();
   const db = loadDB();
   const root = libraryRoot();
   const booksWithCovers = db.books.map(b => {
@@ -294,6 +421,23 @@ ipcMain.handle('library:load', () => {
 ipcMain.handle('library:open-folder', () => {
   shell.openPath(libraryRoot());
   return true;
+});
+
+ipcMain.handle('library:choose-folder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择本地电子书文件夹（不会拷贝或删除你的原文件）',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (res.canceled || !res.filePaths.length) return { changed: false };
+  const chosen = res.filePaths[0];
+  writeAppConfig({ ...readAppConfig(), customLibraryRoot: chosen });
+  const added = await scanLibraryFolderInPlace();
+  return { changed: true, folderName: path.basename(chosen), added };
+});
+
+ipcMain.handle('library:scan-folder', async () => {
+  const added = await scanLibraryFolderInPlace();
+  return { added };
 });
 
 ipcMain.handle('library:save-db', (_, nextDb) => {
@@ -383,11 +527,14 @@ ipcMain.handle('library:delete-book', (_, bookId) => {
   db.books = db.books.filter(b => b.id !== bookId);
   db.highlights = db.highlights.filter(h => h.bookId !== bookId);
   db.bookmarks = db.bookmarks.filter(b => b.bookId !== bookId);
-  saveDB(db);
   const root = libraryRoot();
-  if (target && target.relativeFilePath) {
+  if (isCustomLibraryRoot()) {
+    // 自选外部书库保护：绝不删除用户电脑原文件夹里的电子书文件，仅从书架隐藏
+    db.ignoredHashes = Array.from(new Set([...(db.ignoredHashes || []), ...(target && target.hash ? [target.hash] : [])]));
+  } else if (target && target.relativeFilePath) {
     fs.rmSync(path.join(root, target.relativeFilePath), { force: true });
   }
+  saveDB(db);
   if (target && target.coverRelativePath) {
     fs.rmSync(path.join(root, target.coverRelativePath), { force: true });
   }

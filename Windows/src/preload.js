@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('echoAPI', {
   exportBackup: () => ipcRenderer.invoke('library:export-backup'),
   restoreBackup: () => ipcRenderer.invoke('library:restore-backup'),
   openLibraryFolder: () => ipcRenderer.invoke('library:open-folder'),
+  chooseLibraryFolder: () => ipcRenderer.invoke('library:choose-folder'),
+  scanLibraryFolder: () => ipcRenderer.invoke('library:scan-folder'),
   setPowerBlocker: (active) => ipcRenderer.invoke('speech:set-power-blocker', active),
   saveImage: (dataUrl) => ipcRenderer.invoke('app:save-image', dataUrl),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),

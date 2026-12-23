@@ -125,7 +125,10 @@ public struct LibraryView: View {
         }
         .onAppear {
             checkForPendingBackup()
-            if !books.isEmpty {
+            let added = BookStore.scanLibraryFolder(context: modelContext)
+            if added > 0 {
+                showStatus(L10n.t("自动扫描上架了 \(added) 本新书", "Auto-imported \(added) new books"))
+            } else if !books.isEmpty {
                 BookStore.syncLibraryManifestNow(context: modelContext)
             }
         }
@@ -133,6 +136,10 @@ public struct LibraryView: View {
             switch newPhase {
             case .active:
                 checkForPendingBackup()
+                let added = BookStore.scanLibraryFolder(context: modelContext)
+                if added > 0 {
+                    showStatus(L10n.t("自动扫描上架了 \(added) 本新书", "Auto-imported \(added) new books"))
+                }
             case .inactive, .background:
                 BookStore.syncLibraryManifestNow(context: modelContext)
             @unknown default:
@@ -480,13 +487,39 @@ public struct LibraryView: View {
                     Menu {
                         #if os(macOS)
                         Button {
+                            chooseCustomLibraryFolder()
+                        } label: {
+                            let labelText = BookStore.customLibraryDisplayName.map {
+                                L10n.t("更换书库文件夹（当前：\($0)）…", "Change Library Folder (\($0))…")
+                            } ?? L10n.t("指定本地书库文件夹…", "Choose Library Folder…")
+                            Label(labelText, systemImage: "folder.badge.gearshape")
+                        }
+                        if BookStore.hasCustomLibraryFolder {
+                            Button {
+                                BookStore.clearCustomLibraryFolder()
+                                showStatus(L10n.t("已恢复默认书库文件夹", "Restored default library folder"))
+                            } label: {
+                                Label(L10n.t("恢复默认书库目录", "Reset to Default Folder"), systemImage: "arrow.uturn.backward")
+                            }
+                        }
+                        Button {
                             BookStore.syncLibraryManifestNow(context: modelContext)
                             NSWorkspace.shared.open(BookStore.libraryFolderURL())
                         } label: {
                             Label(L10n.t("在访达中打开书库文件夹", "Open Library Folder in Finder"), systemImage: "folder")
                         }
-                        Divider()
                         #endif
+                        Button {
+                            let added = BookStore.scanLibraryFolder(context: modelContext)
+                            if added > 0 {
+                                showStatus(L10n.t("扫描完成，新增 \(added) 本书籍", "Found \(added) new books"))
+                            } else {
+                                showStatus(L10n.t("扫描完成，书库已是最新", "Library is up to date"))
+                            }
+                        } label: {
+                            Label(L10n.t("重新扫描书库文件夹", "Rescan Library Folder"), systemImage: "arrow.clockwise")
+                        }
+                        Divider()
                         Button {
                             do {
                                 let data = try BookStore.createBackupData(context: modelContext)
@@ -674,6 +707,31 @@ public struct LibraryView: View {
             detectedBackup = found
         }
     }
+
+    #if os(macOS)
+    private func chooseCustomLibraryFolder() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("选择本地电子书文件夹", "Choose Local Book Folder")
+        panel.message = L10n.t("阅声会直接扫描并阅读该文件夹里的书籍，不会拷贝或删除你的原文件。", "EchoRead reads books directly in place without duplicating or deleting your files.")
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try BookStore.setCustomLibraryFolder(url)
+            checkForPendingBackup()
+            let added = BookStore.scanLibraryFolder(context: modelContext)
+            if added > 0 {
+                showStatus(L10n.t("已关联「\(url.lastPathComponent)」，扫描上架 \(added) 本书籍", "Linked \"\(url.lastPathComponent)\" (\(added) books)"))
+            } else {
+                showStatus(L10n.t("已关联本地书库「\(url.lastPathComponent)」", "Linked library folder \"\(url.lastPathComponent)\""))
+            }
+        } catch {
+            showStatus(L10n.t("关联文件夹失败：\(error.localizedDescription)", "Failed to link folder: \(error.localizedDescription)"))
+        }
+    }
+    #endif
 
     private func importURLs(_ urls: [URL]) {
         var importedCount = 0

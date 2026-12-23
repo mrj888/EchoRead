@@ -202,12 +202,91 @@ public struct ImportedBookResult {
 @MainActor
 public enum BookStore {
     private static var didMigrateLegacyStorage = false
+    #if os(macOS)
+    private static let customFolderBookmarkKey = "echoread.customLibraryBookmark"
+    private static let customFolderPathKey = "echoread.customLibraryPath"
+    private static var activeCustomFolderURL: URL?
+    #endif
+    private static let ignoredHashesKey = "echoread.ignoredExternalBookHashes"
+
+    public static var hasCustomLibraryFolder: Bool {
+        #if os(macOS)
+        return resolveCustomLibraryFolder() != nil
+        #else
+        return false
+        #endif
+    }
+
+    public static var customLibraryDisplayName: String? {
+        #if os(macOS)
+        return resolveCustomLibraryFolder()?.lastPathComponent
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(macOS)
+    private static func resolveCustomLibraryFolder() -> URL? {
+        if let active = activeCustomFolderURL, FileManager.default.fileExists(atPath: active.path) {
+            return active
+        }
+        guard let data = UserDefaults.standard.data(forKey: customFolderBookmarkKey) else { return nil }
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else {
+            return nil
+        }
+        if isStale, let refreshed = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(refreshed, forKey: customFolderBookmarkKey)
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        activeCustomFolderURL = url
+        return url
+    }
+
+    public static func setCustomLibraryFolder(_ url: URL) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        let bookmark = try url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        )
+        if let previous = activeCustomFolderURL, previous != url {
+            previous.stopAccessingSecurityScopedResource()
+        }
+        if !scoped {
+            _ = url.startAccessingSecurityScopedResource()
+        }
+        activeCustomFolderURL = url
+        UserDefaults.standard.set(bookmark, forKey: customFolderBookmarkKey)
+        UserDefaults.standard.set(url.path, forKey: customFolderPathKey)
+        UserDefaults.standard.removeObject(forKey: ignoredHashesKey)
+    }
+
+    public static func clearCustomLibraryFolder() {
+        if let previous = activeCustomFolderURL {
+            previous.stopAccessingSecurityScopedResource()
+            activeCustomFolderURL = nil
+        }
+        UserDefaults.standard.removeObject(forKey: customFolderBookmarkKey)
+        UserDefaults.standard.removeObject(forKey: customFolderPathKey)
+    }
+    #endif
 
     /// Single visible library folder (zero book duplication, zero background zipping):
-    /// - iOS / iPadOS: `Documents/` (`文件 → 我的 iPhone / iPad → 阅声`)
-    /// - macOS: App `Documents/` folder (accessible in 1 click via「在访达中打开书库文件夹」)
-    /// Contains `Books/`, `Covers/`, and lightweight `library-data.json`.
+    /// - iOS / iPadOS (方案 A): `Documents/` (`文件 → 我的 iPhone / iPad → 阅声`)
+    /// - macOS (方案 B + A): user-selected external folder if configured, otherwise App `Documents/`
     public static func baseDirectory() throws -> URL {
+        #if os(macOS)
+        if let custom = resolveCustomLibraryFolder() {
+            return custom
+        }
+        #endif
         let docs = try FileManager.default.url(
             for: .documentDirectory,
             in: .userDomainMask,
@@ -248,6 +327,11 @@ public enum BookStore {
     }
 
     public static func fileURL(for relativePath: String) -> URL? {
+        if relativePath.hasPrefix(".converted/") {
+            if let caches = try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true) {
+                return caches.appendingPathComponent("EchoRead/\(relativePath)")
+            }
+        }
         guard let base = try? baseDirectory() else { return nil }
         return base.appendingPathComponent(relativePath)
     }
@@ -376,8 +460,13 @@ public enum BookStore {
     }
 
     public static func unpackedEPUBDirectory(for hash: String) throws -> URL {
-        let base = try baseDirectory()
-        let cacheRoot = base.appendingPathComponent("Cache", isDirectory: true)
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let cacheRoot = caches.appendingPathComponent("EchoRead/Unpacked", isDirectory: true)
         try FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         return cacheRoot.appendingPathComponent(hash, isDirectory: true)
     }
@@ -404,8 +493,15 @@ public enum BookStore {
 
     public static func deleteBook(_ record: BookRecord, context: ModelContext) {
         let bookID = record.id
-        if let file = fileURL(for: record.relativeFilePath) {
-            try? FileManager.default.removeItem(at: file)
+        if hasCustomLibraryFolder {
+            // 电脑自选外部电子书文件夹保护：绝不删除用户原文件夹里的电子书文件，只从书架隐藏
+            var ignored = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
+            ignored.insert(record.contentHash)
+            UserDefaults.standard.set(Array(ignored), forKey: ignoredHashesKey)
+        } else {
+            if let file = fileURL(for: record.relativeFilePath) {
+                try? FileManager.default.removeItem(at: file)
+            }
         }
         if let cover = record.coverRelativePath, let coverURL = fileURL(for: cover) {
             try? FileManager.default.removeItem(at: coverURL)
@@ -423,6 +519,188 @@ public enum BookStore {
         }
         context.delete(record)
         try? context.save()
+        syncLibraryManifestNow(context: context)
+    }
+
+    // MARK: - Zero-Copy Auto-Scan Library Folder (方案 A on iOS & 方案 B+A on macOS)
+
+    private static let supportedScanExts: Set<String> = [
+        "epub", "pdf", "txt", "md", "markdown", "html", "htm", "webarchive",
+        "rtf", "doc", "docx", "odt", "fb2", "mobi", "prc", "azw", "azw3", "cbz"
+    ]
+    private static let convertibleScanExts: Set<String> = [
+        "txt", "md", "markdown", "html", "htm", "webarchive",
+        "rtf", "doc", "docx", "odt", "fb2", "mobi", "prc", "azw", "azw3", "cbz"
+    ]
+
+    /// Recursively scans `baseDirectory()` for newly placed books (zero duplication!).
+    /// - Native `.epub` / `.pdf` are indexed in place without copying.
+    /// - Subfolder names (other than `Books/`) automatically become book collections.
+    @discardableResult
+    public static func scanLibraryFolder(context: ModelContext) -> Int {
+        guard let base = try? baseDirectory() else { return 0 }
+        let fm = FileManager.default
+        let basePath = base.resolvingSymlinksInPath().standardizedFileURL.path
+
+        let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
+        var knownPaths = Set(existingBooks.map(\.relativeFilePath))
+        var knownHashes = Set(existingBooks.map(\.contentHash))
+        let ignoredHashes = hasCustomLibraryFolder ? Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? []) : []
+        var existingCols = Set(((try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []).map(\.name))
+
+        guard let enumerator = fm.enumerator(
+            at: base,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return 0
+        }
+
+        let coversDir = base.appendingPathComponent("Covers", isDirectory: true)
+        var addedCount = 0
+
+        for case let fileURL as URL in enumerator {
+            let name = fileURL.lastPathComponent
+            if name == "Covers" || name == "Cache" || name.hasPrefix(".") {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+                continue
+            }
+            let ext = fileURL.pathExtension.lowercased()
+            guard supportedScanExts.contains(ext) else { continue }
+
+            let resolvedPath = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+            guard resolvedPath.hasPrefix(basePath + "/") else { continue }
+            let relativePath = String(resolvedPath.dropFirst(basePath.count + 1))
+
+            // Fast O(1) skip for already-indexed files
+            if knownPaths.contains(relativePath) { continue }
+
+            guard let rawData = try? Data(contentsOf: fileURL), !rawData.isEmpty else { continue }
+            let hash = SHA256.hash(data: rawData).map { String(format: "%02x", $0) }.joined()
+            if knownHashes.contains(hash) || ignoredHashes.contains(hash) { continue }
+
+            let fallbackTitle = fileURL.deletingPathExtension().lastPathComponent
+            let storedExt: String
+            let finalRelativePath: String
+            let openTargetURL: URL
+
+            if convertibleScanExts.contains(ext) {
+                storedExt = "epub"
+                let convertedData: Data
+                do {
+                    if ext == "cbz" {
+                        convertedData = try convertCBZToEPUB(sourceURL: fileURL, title: fallbackTitle)
+                    } else {
+                        convertedData = try convertDocumentToEPUB(data: rawData, ext: ext, title: fallbackTitle)
+                    }
+                } catch {
+                    continue
+                }
+                guard let caches = try? fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else {
+                    continue
+                }
+                let convDir = caches.appendingPathComponent("EchoRead/.converted", isDirectory: true)
+                try? fm.createDirectory(at: convDir, withIntermediateDirectories: true)
+                let dest = convDir.appendingPathComponent("\(hash).epub")
+                do {
+                    try convertedData.write(to: dest, options: .atomic)
+                } catch {
+                    continue
+                }
+                finalRelativePath = ".converted/\(hash).epub"
+                openTargetURL = dest
+            } else {
+                // Zero-copy in-place registration!
+                storedExt = ext
+                finalRelativePath = relativePath
+                openTargetURL = fileURL
+            }
+
+            try? fm.createDirectory(at: coversDir, withIntermediateDirectories: true)
+            var title = fallbackTitle
+            var author = ""
+            var totalChapters = 0
+            var coverRelativePath: String? = nil
+
+            do {
+                if storedExt == "epub" {
+                    let cacheDir = try unpackedEPUBDirectory(for: hash)
+                    if fm.fileExists(atPath: cacheDir.path) {
+                        try? fm.removeItem(at: cacheDir)
+                    }
+                    let pub = try EPUBProbe.open(openTargetURL, into: cacheDir)
+                    if !pub.title.isEmpty { title = pub.title }
+                    author = pub.creator
+                    totalChapters = pub.chapters.count
+                    if let coverRes = pub.coverResource {
+                        let coverSource = pub.root.appendingPathComponent(coverRes)
+                        if let coverData = try? Data(contentsOf: coverSource) {
+                            let coverExt = coverSource.pathExtension.isEmpty ? "img" : coverSource.pathExtension.lowercased()
+                            let rel = "Covers/\(hash).\(coverExt)"
+                            try? coverData.write(to: base.appendingPathComponent(rel), options: .atomic)
+                            coverRelativePath = rel
+                        }
+                    }
+                } else {
+                    guard let pdf = PDFDocument(url: openTargetURL), !pdf.isLocked else { continue }
+                    if let attrs = pdf.documentAttributes {
+                        if let t = attrs[PDFDocumentAttribute.titleAttribute] as? String, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            title = t.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                        if let a = attrs[PDFDocumentAttribute.authorAttribute] as? String {
+                            author = a.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    }
+                    totalChapters = pdf.pageCount
+                    if let page = pdf.page(at: 0), let pngData = renderPDFCoverPNG(page: page) {
+                        let rel = "Covers/\(hash).png"
+                        try? pngData.write(to: base.appendingPathComponent(rel), options: .atomic)
+                        coverRelativePath = rel
+                    }
+                }
+            } catch {
+                continue
+            }
+
+            // Subfolder auto-mapping → Collection name (skip `Books/`)
+            let pathComponents = relativePath.split(separator: "/").map(String.init)
+            var inferredCollection = ""
+            if pathComponents.count >= 2 {
+                let topFolder = pathComponents[0]
+                if topFolder.lowercased() != "books" && !topFolder.hasPrefix(".") {
+                    inferredCollection = topFolder
+                    if !existingCols.contains(topFolder) {
+                        context.insert(CollectionRecord(name: topFolder))
+                        existingCols.insert(topFolder)
+                    }
+                }
+            }
+
+            let record = BookRecord(
+                title: title,
+                author: author,
+                format: storedExt == "epub" ? .epub : .pdf,
+                contentHash: hash,
+                relativeFilePath: finalRelativePath,
+                coverRelativePath: coverRelativePath,
+                totalChapters: totalChapters
+            )
+            record.collectionName = inferredCollection
+            context.insert(record)
+            knownPaths.insert(relativePath)
+            knownPaths.insert(finalRelativePath)
+            knownHashes.insert(hash)
+            addedCount += 1
+        }
+
+        if addedCount > 0 {
+            try? context.save()
+            syncLibraryManifestNow(context: context)
+        }
+        return addedCount
     }
 
     public static func exportMarkdown(for book: BookRecord, highlights: [HighlightRecord], bookmarks: [BookmarkRecord]) -> String {

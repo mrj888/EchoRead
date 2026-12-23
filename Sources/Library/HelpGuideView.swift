@@ -143,13 +143,21 @@ public struct HelpGuideView: View {
             }
             .listRowBackground(Color.clear)
 
-            Section(L10n.t("5. 本地备份、语言与检查更新", "5. Backup, Language & Updates")) {
+            Section(L10n.t("5. 单文件夹书库、自动扫书与换机迁移", "5. Unified Library Folder, Auto-Scan & Migration")) {
+                helpRow(
+                    icon: "folder.badge.gearshape",
+                    title: L10n.t("单文件夹直存 & 自动扫书（零冗余）", "Single Library Folder & Auto-Scan"),
+                    detail: L10n.t(
+                        "手机/iPad 在「文件 → 我的 iPhone → 阅声」中直接放入 16 种电子书即可自动识别上架（子文件夹名自动转为分组）；Mac/Windows 支持在硬盘菜单中「指定本地书库文件夹…」，不拷贝不删除原文件。",
+                        "Drop books directly into the EchoRead folder (Files app on iOS, or any custom folder on Mac/Windows) to auto-index in place without duplicates; subfolders map to collections."
+                    )
+                )
                 helpRow(
                     icon: "externaldrive",
-                    title: L10n.t("书架右上角硬盘图标菜单", "Library Drive Icon Menu"),
+                    title: L10n.t("四端换机自动识别 & 打包备份", "Cross-Device Restore & Backup"),
                     detail: L10n.t(
-                        "点击书架右上角硬盘图标可进行：导出完整本地备份…（生成单个 .zip）、从本地备份恢复…、切换界面语言，以及手动「检查更新」。",
-                        "Open the drive icon menu in the library to Export/Restore a local .zip archive, switch interface language, or Check for Updates."
+                        "书库目录内的 library-data.json 实时保存全部笔记、书签、进度与阅读设置；换机时把整个文件夹拷入新设备，打开阅声自动提示一键恢复。硬盘菜单也支持按需导出/恢复 .zip 备份与检查更新。",
+                        "library-data.json stores all notes, bookmarks, progress, and settings. Copy the folder to a new Mac/iPhone/iPad/Windows device for automatic one-tap restore."
                     )
                 )
             }

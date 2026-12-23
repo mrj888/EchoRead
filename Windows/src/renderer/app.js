@@ -1311,9 +1311,27 @@ function wireEvents() {
   $('btn-import').onclick = doImport;
   $('btn-import-empty').onclick = doImport;
 
+  const chooseFolderBtn = $('btn-choose-folder');
+  if (chooseFolderBtn) {
+    chooseFolderBtn.onclick = async () => {
+      const res = await window.echoAPI.chooseLibraryFolder();
+      if (res && res.changed) {
+        await refreshLibrary();
+        showToast(`已关联「${res.folderName}」${res.added ? `，扫描上架 ${res.added} 本书` : ''}`);
+      }
+    };
+  }
   const openFolderBtn = $('btn-open-folder');
   if (openFolderBtn) {
     openFolderBtn.onclick = () => window.echoAPI.openLibraryFolder();
+  }
+  const scanFolderBtn = $('btn-scan-folder');
+  if (scanFolderBtn) {
+    scanFolderBtn.onclick = async () => {
+      const res = await window.echoAPI.scanLibraryFolder();
+      await refreshLibrary();
+      showToast(res && res.added > 0 ? `扫描完成，新增 ${res.added} 本书` : '扫描完成，书库已是最新');
+    };
   }
   $('btn-backup').onclick = async () => {
     const res = await window.echoAPI.exportBackup();
