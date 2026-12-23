@@ -549,10 +549,57 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         ("憎恶", "憎务"), ("厌恶", "厌务"), ("好恶", "耗务"), ("可恶", "可务"), ("深恶痛绝", "深务痛绝")
     ]
 
-    /// 仅用于送给 AVSpeechUtterance 的中文多音字发音纠正：
-    /// 所有替换严格保持等长，确保原文显示、高亮与 willSpeakRangeOfSpeechString 字符偏移完全不变。
+    private static let spacedLatinLettersRegex = try? NSRegularExpression(
+        pattern: #"(?<![A-Za-z])(?:[A-Za-z]\s+){2,}[A-Za-z](?![A-Za-z])"#
+    )
+    private static let accentedLatinWordRegex = try? NSRegularExpression(
+        pattern: #"[A-Za-z\u00C0-\u024F]+"#
+    )
+
+    /// 仅用于送给 AVSpeechUtterance 的中文多音字与 PDF 英文断字发音纠正：
+    /// 1. 中文多音字替换严格保持等长；
+    /// 2. 归一化全角英文字母、带重音拉丁字母（如 Sirén -> Siren）及 PDF 误拆开的字母空格（如 E n c h a n t e d -> Enchanted），避免中文语音逐个拼字母。
     internal static func correctChinesePronunciation(_ text: String) -> String {
         var result = text
+        // 1. 全角英文字母 -> 半角 ASCII（等长，防止 TTS 逐个拼字母）
+        var normalizedScalars = String.UnicodeScalarView()
+        normalizedScalars.reserveCapacity(result.unicodeScalars.count)
+        for s in result.unicodeScalars {
+            if (0xFF21...0xFF3A).contains(s.value) || (0xFF41...0xFF5A).contains(s.value) {
+                if let ascii = UnicodeScalar(s.value - 0xFEE0) {
+                    normalizedScalars.append(ascii)
+                    continue
+                }
+            }
+            normalizedScalars.append(s)
+        }
+        result = String(normalizedScalars)
+
+        // 2. 带重音拉丁字母（如 Sirén）去重音为标准拉丁字母，避免中文人声拆开拼读
+        if let re = accentedLatinWordRegex {
+            let matches = re.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let r = Range(m.range, in: result) {
+                    let word = String(result[r])
+                    if word.unicodeScalars.contains(where: { $0.value >= 0x00C0 }),
+                       let stripped = word.applyingTransform(.stripDiacritics, reverse: false) {
+                        result.replaceSubrange(r, with: stripped)
+                    }
+                }
+            }
+        }
+
+        // 3. 修复 PDF 文字层中单个字母间被误插的空格（如 "E n c h a n t e d" -> "Enchanted"）
+        if let re = spacedLatinLettersRegex {
+            let matches = re.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let r = Range(m.range, in: result) {
+                    let compact = result[r].filter { !$0.isWhitespace }
+                    result.replaceSubrange(r, with: compact)
+                }
+            }
+        }
+
         for rule in chinesePolyphoneRegexRules {
             let range = NSRange(result.startIndex..<result.endIndex, in: result)
             result = rule.regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: rule.replacement)
