@@ -354,9 +354,16 @@ function parseMOBI(buf, fallbackTitle) {
   }
 
   let encoding = 'utf8';
-  if (rec0.length >= 32 && rec0.subarray(16, 20).toString('ascii') === 'MOBI') {
+  let title = fallbackTitle;
+  if (rec0.length >= 100 && rec0.subarray(16, 20).toString('ascii') === 'MOBI') {
     const encCode = rec0.readUInt32BE(28);
     if (encCode === 1252) encoding = 'latin1';
+    const fullNameOffset = rec0.readUInt32BE(84);
+    const fullNameLen = rec0.readUInt32BE(88);
+    if (fullNameLen > 0 && fullNameOffset >= 0 && fullNameOffset + fullNameLen <= rec0.length) {
+      const parsedName = rec0.subarray(fullNameOffset, fullNameOffset + fullNameLen).toString('utf8').trim();
+      if (parsedName) title = parsedName;
+    }
   }
 
   const chunks = [];
@@ -377,8 +384,8 @@ function parseMOBI(buf, fallbackTitle) {
   const fullBuf = Buffer.concat(chunks);
   const decoded = encoding === 'utf8' ? decodeTextSmart(fullBuf) : iconv.decode(fullBuf, encoding);
   const plain = stripTags(decoded);
-  const chapters = splitPlainTextChapters(plain, fallbackTitle);
-  return { format: 'epub', title: fallbackTitle, author: '未知作者', coverDataUrl: null, chapters };
+  const chapters = splitPlainTextChapters(plain, title);
+  return { format: 'epub', title, author: '未知作者', coverDataUrl: null, chapters };
 }
 
 function parseFB2(buf, fallbackTitle) {
@@ -452,14 +459,15 @@ async function parseODT(buf, fallbackTitle) {
 }
 
 function parseRTF(buf, fallbackTitle) {
-  const raw = buf.toString('latin1');
+  const raw = buf.toString('latin1')
+    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|header|footer)\b[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, '');
   const plain = raw
     .replace(/\\par[d]?/g, '\n')
-    .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\u(-?\d+)\??/g, (_, n) => {
+    .replace(/\\u(-?\d+)(?:\\'[0-9a-fA-F]{2}|\?)?/g, (_, n) => {
       const code = Number(n);
       return String.fromCharCode(code < 0 ? code + 65536 : code);
     })
+    .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/\\[a-z]+-?\d*\s?/gi, '')
     .replace(/[{}]/g, '')
     .trim();
