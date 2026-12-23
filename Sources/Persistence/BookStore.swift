@@ -1347,7 +1347,7 @@ public enum BookStore {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
         let chapterPattern = isMarkdown
             ? #"^#{1,2}\s+(.+)$"#
-            : #"^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷集部].*|Chapter\s+[0-9IVXLC]+.*|CHAPTER\s+[0-9IVXLC]+.*)\s*$"#
+            : #"^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷集部篇](?:$|\s+.*|[：:、—\-].*)|Chapter\s+[0-9IVXLC]+.*|CHAPTER\s+[0-9IVXLC]+.*)\s*$"#
         let regex = try? NSRegularExpression(pattern: chapterPattern)
 
         var chapters: [(title: String, paragraphs: [String])] = []

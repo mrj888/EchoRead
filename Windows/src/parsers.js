@@ -73,7 +73,7 @@ function textToHtml(text) {
 
 function splitPlainTextChapters(text, fallbackTitle) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const headingRe = /^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷部篇节集][\s：:.、-]*.*|Chapter\s+\d+.*|CHAPTER\s+\d+.*|序[言章幕]?|楔子|尾声|番外.*)$/;
+  const headingRe = /^\s*(第[零一二三四五六七八九十百千万0-9]+[章节回卷部篇节集](?:$|\s+.*|[：:.、—\-].*)|Chapter\s+\d+.*|CHAPTER\s+\d+.*|序[言章幕]?|楔子|尾声|番外.*)$/;
   const chapters = [];
   let currentTitle = fallbackTitle || '正文';
   let currentLines = [];
