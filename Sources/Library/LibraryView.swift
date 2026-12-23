@@ -126,7 +126,7 @@ public struct LibraryView: View {
         .onAppear {
             checkForPendingBackup()
             if !books.isEmpty {
-                BookStore.scheduleAutoBackup(context: modelContext, delaySeconds: 3.0)
+                BookStore.syncLibraryManifestNow(context: modelContext)
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -134,14 +134,14 @@ public struct LibraryView: View {
             case .active:
                 checkForPendingBackup()
             case .inactive, .background:
-                BookStore.scheduleAutoBackup(context: modelContext, delaySeconds: 0.2)
+                BookStore.syncLibraryManifestNow(context: modelContext)
             @unknown default:
                 break
             }
         }
         .onChange(of: activeBook?.id) { oldID, newID in
             if oldID != nil && newID == nil {
-                BookStore.scheduleAutoBackup(context: modelContext, delaySeconds: 1.2)
+                BookStore.syncLibraryManifestNow(context: modelContext)
             }
         }
         .onOpenURL { url in
@@ -152,7 +152,7 @@ public struct LibraryView: View {
             }
         }
         .alert(
-            L10n.t("发现本地备份文件", "Local Backup Detected"),
+            L10n.t("发现本地书库数据", "Local Library Data Detected"),
             isPresented: Binding(
                 get: { detectedBackup != nil },
                 set: { if !$0 { detectedBackup = nil } }
@@ -165,8 +165,7 @@ public struct LibraryView: View {
             }
             Button(L10n.t("一键恢复", "Restore Now")) {
                 do {
-                    let summary = try BookStore.restoreBackup(from: info.url, context: modelContext)
-                    BookStore.markBackupHandled(info, restored: true)
+                    let summary = try BookStore.restoreDetectedBackup(info, context: modelContext)
                     showStatus(summary)
                 } catch {
                     showStatus(L10n.t("恢复失败：\(error.localizedDescription)", "Restore failed: \(error.localizedDescription)"))
@@ -479,33 +478,15 @@ public struct LibraryView: View {
                     }
 
                     Menu {
-                        Button {
-                            do {
-                                let url = try BookStore.writeAutoBackupNow(context: modelContext)
-                                #if os(iOS)
-                                showStatus(L10n.t("已更新「\(url.lastPathComponent)」（可在「文件 → 我的 iPhone → 阅声」查看）", "Updated \(url.lastPathComponent) in Files app"))
-                                #else
-                                showStatus(L10n.t("已更新自动备份「\(url.lastPathComponent)」", "Updated \(url.lastPathComponent)"))
-                                #endif
-                            } catch {
-                                showStatus(L10n.t("更新自动备份失败：\(error.localizedDescription)", "Auto-backup failed: \(error.localizedDescription)"))
-                            }
-                        } label: {
-                            Label(L10n.t("立即更新「阅声备份.zip」", "Update Auto-Backup Now"), systemImage: "arrow.clockwise.doc")
-                        }
                         #if os(macOS)
                         Button {
-                            let fileURL = BookStore.autoBackupFileURL()
-                            if FileManager.default.fileExists(atPath: fileURL.path) {
-                                NSWorkspace.shared.activateFileViewerSelecting([fileURL])
-                            } else {
-                                NSWorkspace.shared.open(BookStore.autoBackupDirectoryURL())
-                            }
+                            BookStore.syncLibraryManifestNow(context: modelContext)
+                            NSWorkspace.shared.open(BookStore.libraryFolderURL())
                         } label: {
-                            Label(L10n.t("在访达中打开备份目录", "Reveal Backup in Finder"), systemImage: "folder")
+                            Label(L10n.t("在访达中打开书库文件夹", "Open Library Folder in Finder"), systemImage: "folder")
                         }
-                        #endif
                         Divider()
+                        #endif
                         Button {
                             do {
                                 let data = try BookStore.createBackupData(context: modelContext)
@@ -515,7 +496,7 @@ public struct LibraryView: View {
                                 showStatus(L10n.t("生成备份失败：\(error.localizedDescription)", "Backup failed: \(error.localizedDescription)"))
                             }
                         } label: {
-                            Label(L10n.t("另存完整本地备份…", "Export Local Backup…"), systemImage: "arrow.up.doc")
+                            Label(L10n.t("打包导出 .zip 备份…", "Export .zip Backup…"), systemImage: "arrow.up.doc")
                         }
                         Button {
                             showBackupImporter = true
@@ -701,7 +682,8 @@ public struct LibraryView: View {
         var lastBook: BookRecord?
 
         for url in urls {
-            if url.pathExtension.lowercased() == "zip",
+            let ext = url.pathExtension.lowercased()
+            if (ext == "zip" || ext == "json"),
                let backup = BookStore.inspectBackup(at: url) {
                 detectedBackup = backup
                 continue
@@ -716,7 +698,7 @@ public struct LibraryView: View {
         }
 
         if importedCount > 0 {
-            BookStore.scheduleAutoBackup(context: modelContext, delaySeconds: 1.5)
+            BookStore.syncLibraryManifestNow(context: modelContext)
         }
         if detectedBackup != nil && importedCount == 0 && existingCount == 0 && lastError == nil {
             return

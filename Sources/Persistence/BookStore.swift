@@ -201,16 +201,50 @@ public struct ImportedBookResult {
 
 @MainActor
 public enum BookStore {
+    private static var didMigrateLegacyStorage = false
+
+    /// Single visible library folder (zero book duplication, zero background zipping):
+    /// - iOS / iPadOS: `Documents/` (`文件 → 我的 iPhone / iPad → 阅声`)
+    /// - macOS: App `Documents/` folder (accessible in 1 click via「在访达中打开书库文件夹」)
+    /// Contains `Books/`, `Covers/`, and lightweight `library-data.json`.
     public static func baseDirectory() throws -> URL {
-        let appSupport = try FileManager.default.url(
-            for: .applicationSupportDirectory,
+        let docs = try FileManager.default.url(
+            for: .documentDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: true
         )
-        let dir = appSupport.appendingPathComponent("EchoRead", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        if !didMigrateLegacyStorage {
+            didMigrateLegacyStorage = true
+            migrateLegacyAppSupportIfNeeded(into: docs)
+        }
+        return docs
+    }
+
+    private static func migrateLegacyAppSupportIfNeeded(into docsDir: URL) {
+        let fm = FileManager.default
+        guard let appSupport = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else {
+            return
+        }
+        let legacyDir = appSupport.appendingPathComponent("EchoRead", isDirectory: true)
+        guard fm.fileExists(atPath: legacyDir.path) else { return }
+
+        for folder in ["Books", "Covers"] {
+            let srcDir = legacyDir.appendingPathComponent(folder, isDirectory: true)
+            let dstDir = docsDir.appendingPathComponent(folder, isDirectory: true)
+            guard fm.fileExists(atPath: srcDir.path) else { continue }
+            try? fm.createDirectory(at: dstDir, withIntermediateDirectories: true)
+            if let items = try? fm.contentsOfDirectory(at: srcDir, includingPropertiesForKeys: nil) {
+                for item in items {
+                    let target = dstDir.appendingPathComponent(item.lastPathComponent)
+                    if !fm.fileExists(atPath: target.path) {
+                        // Instant atomic APFS rename — zero extra disk space
+                        try? fm.moveItem(at: item, to: target)
+                    }
+                }
+            }
+        }
     }
 
     public static func fileURL(for relativePath: String) -> URL? {
@@ -518,6 +552,12 @@ public enum BookStore {
             }
         }
 
+        let summary = try applyPayload(payload, context: context)
+        syncLibraryManifestNow(context: context)
+        return summary
+    }
+
+    private static func applyPayload(_ payload: BackupPayload, context: ModelContext) throws -> String {
         let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         var existingByHash = Dictionary(uniqueKeysWithValues: existingBooks.map { ($0.contentHash, $0) })
         var idMap: [UUID: UUID] = [:]
@@ -604,23 +644,18 @@ public enum BookStore {
         return "已恢复 \(restoredBooks) 本书籍、\(restoredNotes) 条划线/批注\(settingsSuffix)"
     }
 
-    // MARK: - Single-File Auto Backup & Auto-Detect Restore (`阅声备份.zip`)
+    // MARK: - Zero-Overhead Single-Folder Manifest (`library-data.json`) & Auto-Detect Restore
 
-    public static let autoBackupFilename = "阅声备份.zip"
-    private static let lastAutoBackupSigKey = "echoread.lastAutoBackupSignature"
+    public static let manifestFilename = "library-data.json"
+    private static let lastManifestSigKey = "echoread.lastManifestSignature"
     private static let dismissedBackupSigKey = "echoread.dismissedBackupSignature"
-    private static var autoBackupTask: Task<Void, Never>?
 
-    /// Visible Documents directory (`文件 → 我的 iPhone → 阅声` on iOS; App Documents folder on macOS).
-    public static func autoBackupDirectoryURL() -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
-        return docs
+    public static func libraryFolderURL() -> URL {
+        (try? baseDirectory()) ?? FileManager.default.temporaryDirectory
     }
 
-    public static func autoBackupFileURL() -> URL {
-        autoBackupDirectoryURL().appendingPathComponent(autoBackupFilename)
+    public static func manifestFileURL() -> URL {
+        libraryFolderURL().appendingPathComponent(manifestFilename)
     }
 
     private static func fileSignature(for url: URL) -> String? {
@@ -630,49 +665,24 @@ public enum BookStore {
         return "\(url.lastPathComponent)|\(size)|\(Int64(mtime))"
     }
 
-    /// Debounced background auto-backup into `Documents/阅声备份.zip`.
-    /// Never overwrites an existing backup when the current library is empty (prevents wiping an external backup copied into a fresh install).
-    public static func scheduleAutoBackup(context: ModelContext, delaySeconds: Double = 2.0) {
+    /// Writes lightweight `library-data.json` (~20 KB, < 2ms, zero book copying/zipping) directly inside the single library folder.
+    /// Never overwrites an existing manifest when local library has 0 books (protects data copied into a fresh install).
+    public static func syncLibraryManifestNow(context: ModelContext) {
         let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         guard !books.isEmpty else { return }
-
-        guard let snapshot = try? prepareBackupSnapshot(context: context) else { return }
-        autoBackupTask?.cancel()
-        autoBackupTask = Task {
-            if delaySeconds > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
+        guard let jsonData = try? encodeCurrentPayload(context: context) else { return }
+        let targetURL = manifestFileURL()
+        do {
+            try jsonData.write(to: targetURL, options: .atomic)
+            if let sig = fileSignature(for: targetURL) {
+                UserDefaults.standard.set(sig, forKey: lastManifestSigKey)
             }
-            guard !Task.isCancelled else { return }
-            let destURL = autoBackupFileURL()
-            let wrote = await Task.detached(priority: .utility) { () -> Bool in
-                Self.writeBackupSnapshot(snapshot, to: destURL)
-            }.value
-            if wrote, let sig = fileSignature(for: destURL) {
-                UserDefaults.standard.set(sig, forKey: lastAutoBackupSigKey)
-            }
+        } catch {
+            // Non-fatal: SwiftData remains source of truth
         }
     }
 
-    @discardableResult
-    public static func writeAutoBackupNow(context: ModelContext) throws -> URL {
-        let snapshot = try prepareBackupSnapshot(context: context)
-        let destURL = autoBackupFileURL()
-        guard Self.writeBackupSnapshot(snapshot, to: destURL) else {
-            throw BookImportError.unreadableFile
-        }
-        if let sig = fileSignature(for: destURL) {
-            UserDefaults.standard.set(sig, forKey: lastAutoBackupSigKey)
-        }
-        return destURL
-    }
-
-    private struct BackupWriteSnapshot: Sendable {
-        let jsonData: Data
-        let baseDir: URL
-    }
-
-    private static func prepareBackupSnapshot(context: ModelContext) throws -> BackupWriteSnapshot {
-        let base = try baseDirectory()
+    private static func encodeCurrentPayload(context: ModelContext) throws -> Data {
         let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         let highlights = (try? context.fetch(FetchDescriptor<HighlightRecord>())) ?? []
         let bookmarks = (try? context.fetch(FetchDescriptor<BookmarkRecord>())) ?? []
@@ -714,59 +724,52 @@ public enum BookStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        let jsonData = try encoder.encode(payload)
-        return BackupWriteSnapshot(jsonData: jsonData, baseDir: base)
+        return try encoder.encode(payload)
     }
 
-    nonisolated private static func writeBackupSnapshot(_ snapshot: BackupWriteSnapshot, to destinationURL: URL) -> Bool {
-        let fm = FileManager.default
-        let staging = fm.temporaryDirectory.appendingPathComponent("EchoReadAuto-\(UUID().uuidString)", isDirectory: true)
-        let tempZip = fm.temporaryDirectory.appendingPathComponent("EchoReadAuto-\(UUID().uuidString).zip")
-        defer {
-            try? fm.removeItem(at: staging)
-            try? fm.removeItem(at: tempZip)
-        }
-        do {
-            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-            try snapshot.jsonData.write(to: staging.appendingPathComponent("backup.json"), options: .atomic)
-            for folder in ["Books", "Covers"] {
-                let src = snapshot.baseDir.appendingPathComponent(folder)
-                if fm.fileExists(atPath: src.path) {
-                    try fm.copyItem(at: src, to: staging.appendingPathComponent(folder))
-                }
-            }
-            try BackupArchiver.zipDirectory(at: staging, to: tempZip)
-            try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fm.fileExists(atPath: destinationURL.path) {
-                _ = try fm.replaceItemAt(destinationURL, withItemAt: tempZip)
-            } else {
-                try fm.moveItem(at: tempZip, to: destinationURL)
-            }
-            return true
-        } catch {
-            return false
+    /// Restores directly from an in-place `library-data.json` (zero file copying — books are already in `Books/`!)
+    /// OR from a `.zip` backup file.
+    public static func restoreDetectedBackup(_ info: DetectedBackupInfo, context: ModelContext) throws -> String {
+        if info.url.pathExtension.lowercased() == "json" {
+            let scoped = info.url.startAccessingSecurityScopedResource()
+            defer { if scoped { info.url.stopAccessingSecurityScopedResource() } }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let payload = try decoder.decode(BackupPayload.self, from: try Data(contentsOf: info.url))
+            let summary = try applyPayload(payload, context: context)
+            markBackupHandled(info, restored: true)
+            return summary
+        } else {
+            let summary = try restoreBackup(from: info.url, context: context)
+            markBackupHandled(info, restored: true)
+            return summary
         }
     }
 
-    /// Peeks `backup.json` inside any `.zip` file in < 2ms without unpacking book binaries.
-    public static func inspectBackup(at zipURL: URL) -> DetectedBackupInfo? {
-        let scoped = zipURL.startAccessingSecurityScopedResource()
-        defer { if scoped { zipURL.stopAccessingSecurityScopedResource() } }
+    /// Peeks `library-data.json` or `backup.json` inside a `.zip` in < 2ms.
+    public static func inspectBackup(at url: URL) -> DetectedBackupInfo? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-        guard zipURL.pathExtension.lowercased() == "zip",
-              let jsonData = BackupArchiver.readEntryData("backup.json", from: zipURL),
-              let sig = fileSignature(for: zipURL) else {
+        let ext = url.pathExtension.lowercased()
+        let jsonData: Data?
+        if ext == "json" {
+            jsonData = try? Data(contentsOf: url)
+        } else if ext == "zip" {
+            jsonData = BackupArchiver.readEntryData("backup.json", from: url)
+        } else {
             return nil
         }
+
+        guard let data = jsonData, let sig = fileSignature(for: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let payload = try? decoder.decode(BackupPayload.self, from: jsonData) else {
-            return nil
-        }
+        guard let payload = try? decoder.decode(BackupPayload.self, from: data) else { return nil }
+
         return DetectedBackupInfo(
             id: sig,
-            url: zipURL,
-            filename: zipURL.lastPathComponent,
+            url: url,
+            filename: url.lastPathComponent,
             bookCount: payload.books.count,
             highlightCount: payload.highlights.count,
             bookmarkCount: payload.bookmarks.count,
@@ -776,43 +779,46 @@ public enum BookStore {
         )
     }
 
-    /// Scans `Documents/` for `阅声备份.zip` (or any valid EchoRead backup `.zip` copied in by the user).
+    /// Automatically detects:
+    /// 1) `library-data.json` copied into the single library folder (`文件 → 我的 iPhone → 阅声` or Mac 书库文件夹)
+    /// 2) Any EchoRead backup `.zip` copied into the folder.
     public static func detectPendingBackup(context: ModelContext) -> DetectedBackupInfo? {
-        let docs = autoBackupDirectoryURL()
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: docs,
-            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return nil
-        }
-        let zipFiles = files
-            .filter { $0.pathExtension.lowercased() == "zip" }
-            .sorted { a, b in
-                if a.lastPathComponent == autoBackupFilename { return true }
-                if b.lastPathComponent == autoBackupFilename { return false }
-                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return da > db
-            }
-
+        let folder = libraryFolderURL()
         let localBookCount = (try? context.fetchCount(FetchDescriptor<BookRecord>())) ?? 0
-        let lastOwnSig = UserDefaults.standard.string(forKey: lastAutoBackupSigKey)
+        let lastOwnSig = UserDefaults.standard.string(forKey: lastManifestSigKey)
         let dismissedSig = UserDefaults.standard.string(forKey: dismissedBackupSigKey)
 
-        for url in zipFiles {
-            guard let info = inspectBackup(at: url), info.bookCount > 0 else { continue }
-            if info.fileSignature == dismissedSig { continue }
-            // If written by THIS installation and local library already has books, skip prompting.
-            if info.fileSignature == lastOwnSig && localBookCount > 0 { continue }
+        // 1. Check in-place `library-data.json` first (zero-copy single-folder restore!)
+        let manifestURL = manifestFileURL()
+        if FileManager.default.fileExists(atPath: manifestURL.path),
+           let info = inspectBackup(at: manifestURL),
+           info.bookCount > 0,
+           info.fileSignature != dismissedSig,
+           !(info.fileSignature == lastOwnSig && localBookCount > 0) {
             return info
+        }
+
+        // 2. Also detect any `.zip` backup copied into the folder
+        if let files = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            let zips = files.filter { $0.pathExtension.lowercased() == "zip" }
+            for url in zips {
+                guard let info = inspectBackup(at: url),
+                      info.bookCount > 0,
+                      info.fileSignature != dismissedSig,
+                      !(info.fileSignature == lastOwnSig && localBookCount > 0) else { continue }
+                return info
+            }
         }
         return nil
     }
 
     public static func markBackupHandled(_ info: DetectedBackupInfo, restored: Bool) {
         if restored {
-            UserDefaults.standard.set(info.fileSignature, forKey: lastAutoBackupSigKey)
+            UserDefaults.standard.set(info.fileSignature, forKey: lastManifestSigKey)
             UserDefaults.standard.removeObject(forKey: dismissedBackupSigKey)
         } else {
             UserDefaults.standard.set(info.fileSignature, forKey: dismissedBackupSigKey)
