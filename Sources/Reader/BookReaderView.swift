@@ -1622,7 +1622,7 @@ public struct BookReaderView: View {
     }
 
     private var formattedReadingDuration: String {
-        let totalMinutes = max(1, Int((book.readingSeconds / 60).rounded()))
+        let totalMinutes = max(1, Int((Double(book.readingSeconds) / 60.0).rounded()))
         let hours = totalMinutes / 60
         let mins = totalMinutes % 60
         if hours > 0 {
