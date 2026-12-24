@@ -1,0 +1,52 @@
+name: EchoRead Android build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/android-v1]
+    paths:
+      - 'Android/**'
+      - 'Sources/Resources/Dict/zh-polyphones.json'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: echoread-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Run unit tests and build Android APK
+        working-directory: Android
+        run: gradle testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p dist-android
+          cp Android/app/build/outputs/apk/release/app-release.apk dist-android/EchoRead-Android-universal.apk
+          ls -lh dist-android/
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoRead-Android-APK
+          path: dist-android/EchoRead-Android-universal.apk
+          retention-days: 30
