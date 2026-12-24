@@ -184,11 +184,51 @@ public struct QuoteCardCanvas: View {
     private let cardWidth: CGFloat = 376
     private static let repoURLString = "https://github.com/mrj888/EchoRead"
 
-    private var minHeight: CGFloat? {
+    private var fixedHeight: CGFloat? {
         switch aspect {
         case .auto: return nil
-        case .portrait: return cardWidth * 4.0 / 3.0
-        case .square: return cardWidth
+        case .portrait: return (cardWidth * 4.0 / 3.0).rounded() // exact 3:4 (376 × 501)
+        case .square: return cardWidth                            // exact 1:1 (376 × 376)
+        }
+    }
+
+    private var quoteFontSize: CGFloat {
+        let len = cleanedQuote.count
+        switch aspect {
+        case .auto:
+            return 19
+        case .portrait:
+            if len > 180 { return 14.5 }
+            if len > 110 { return 16.5 }
+            return 18.5
+        case .square:
+            if len > 120 { return 12.5 }
+            if len > 75 { return 14.0 }
+            if len > 38 { return 15.5 }
+            return 17.5
+        }
+    }
+
+    private var quoteLineSpacing: CGFloat {
+        switch aspect {
+        case .auto: return 11.5
+        case .portrait: return quoteFontSize >= 18 ? 10.5 : 8.5
+        case .square: return quoteFontSize >= 16 ? 8.5 : 6.5
+        }
+    }
+
+    private var shouldRenderContext: Bool {
+        guard showContext else { return false }
+        // In 1:1 square mode, prioritize the hero quote when the quote itself is long
+        if aspect == .square && cleanedQuote.count > 90 { return false }
+        return true
+    }
+
+    private var contextLineLimit: Int? {
+        switch aspect {
+        case .auto: return nil
+        case .portrait: return 2
+        case .square: return 1
         }
     }
 
@@ -276,16 +316,21 @@ public struct QuoteCardCanvas: View {
                             .foregroundStyle(palette.primaryInk.opacity(0.32))
                     }
                 }
-                .padding(.bottom, 22)
+                .padding(.bottom, aspect == .square ? 12 : 22)
+
+                if fixedHeight != nil {
+                    Spacer(minLength: 6)
+                }
 
                 // Faded preceding book context
-                if showContext && !cleanedBefore.isEmpty {
+                if shouldRenderContext && !cleanedBefore.isEmpty {
                     Text(cleanedBefore)
-                        .font(cardFont.font(size: 13.5))
-                        .lineSpacing(8)
+                        .font(cardFont.font(size: aspect == .square ? 12 : 13.5))
+                        .lineSpacing(aspect == .square ? 5 : 8)
                         .tracking(0.5)
                         .foregroundStyle(palette.primaryInk.opacity(0.32))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(contextLineLimit)
+                        .fixedSize(horizontal: false, vertical: contextLineLimit == nil)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .mask(
                             LinearGradient(
@@ -298,26 +343,28 @@ public struct QuoteCardCanvas: View {
                                 endPoint: .bottom
                             )
                         )
-                        .padding(.bottom, 16)
+                        .padding(.bottom, aspect == .square ? 10 : 16)
                 }
 
                 // Pure, unadorned hero quote — delicate weight, spacious leading & letter-spacing
                 Text(cleanedQuote)
-                    .font(cardFont.font(size: 19))
-                    .lineSpacing(11.5)
-                    .tracking(1.0)
+                    .font(cardFont.font(size: quoteFontSize))
+                    .lineSpacing(quoteLineSpacing)
+                    .tracking(aspect == .square ? 0.6 : 1.0)
                     .foregroundStyle(palette.primaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(aspect == .square ? 9 : (aspect == .portrait ? 13 : nil))
+                    .fixedSize(horizontal: false, vertical: fixedHeight == nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 // Faded following book context
-                if showContext && !cleanedAfter.isEmpty {
+                if shouldRenderContext && !cleanedAfter.isEmpty {
                     Text(cleanedAfter)
-                        .font(cardFont.font(size: 13.5))
-                        .lineSpacing(8)
+                        .font(cardFont.font(size: aspect == .square ? 12 : 13.5))
+                        .lineSpacing(aspect == .square ? 5 : 8)
                         .tracking(0.5)
                         .foregroundStyle(palette.primaryInk.opacity(0.32))
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(contextLineLimit)
+                        .fixedSize(horizontal: false, vertical: contextLineLimit == nil)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .mask(
                             LinearGradient(
@@ -330,7 +377,7 @@ public struct QuoteCardCanvas: View {
                                 endPoint: .bottom
                             )
                         )
-                        .padding(.top, 16)
+                        .padding(.top, aspect == .square ? 10 : 16)
                 }
 
                 // Optional personal note
@@ -341,17 +388,18 @@ public struct QuoteCardCanvas: View {
                             .frame(width: 1.5)
                             .padding(.vertical, 2)
                         Text(cleanedNote)
-                            .font(.system(size: 12.5, weight: .regular))
-                            .lineSpacing(6)
+                            .font(.system(size: aspect == .square ? 11.5 : 12.5, weight: .regular))
+                            .lineSpacing(aspect == .square ? 4 : 6)
                             .tracking(0.4)
                             .foregroundStyle(palette.primaryInk.opacity(0.72))
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(aspect == .square ? 2 : (aspect == .portrait ? 3 : nil))
+                            .fixedSize(horizontal: false, vertical: fixedHeight == nil)
                     }
-                    .padding(.top, 22)
+                    .padding(.top, aspect == .square ? 12 : 22)
                 }
 
-                if minHeight != nil {
-                    Spacer(minLength: 26)
+                if fixedHeight != nil {
+                    Spacer(minLength: 10)
                 } else {
                     Spacer().frame(height: 36)
                 }
@@ -438,9 +486,14 @@ public struct QuoteCardCanvas: View {
                     }
                 }
             }
-            .padding(.horizontal, 30)
-            .padding(.vertical, 32)
-            .frame(maxWidth: .infinity, minHeight: minHeight.map { max(240, $0 - (palette.isBorderlessGallery ? 28 : 44)) }, alignment: .topLeading)
+            .padding(.horizontal, aspect == .square ? 26 : 30)
+            .padding(.vertical, aspect == .square ? 22 : 32)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: fixedHeight.map { max(240, $0 - (palette.isBorderlessGallery ? 28 : 44)) },
+                maxHeight: fixedHeight.map { max(240, $0 - (palette.isBorderlessGallery ? 28 : 44)) },
+                alignment: .topLeading
+            )
             .background(
                 Group {
                     if palette.isBorderlessGallery {
@@ -463,8 +516,7 @@ public struct QuoteCardCanvas: View {
             )
             .padding(palette.isBorderlessGallery ? 14 : 22)
         }
-        .frame(width: cardWidth)
-        .frame(minHeight: minHeight)
+        .frame(width: cardWidth, height: fixedHeight)
         .clipShape(RoundedRectangle(cornerRadius: palette.isBorderlessGallery ? 4 : 14, style: .continuous))
     }
 }
