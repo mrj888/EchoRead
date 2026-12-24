@@ -2062,33 +2062,44 @@ public struct BookReaderView: View {
                 morandiProgressTrack(fraction: computeProgressFraction()) { _, _ in }
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: isCompactLayout ? 2 : 6) {
                 Button {
                     if book.bookFormat == .pdf { pdfPageIndex = max(0, pdfPageIndex - 1) }
-                    else { webBridge.scrollPage(forward: false) }
+                    else if settings.effectivePaginated { webBridge.scrollPage(forward: false) }
+                    else { goToChapter(chapterIndex - 1) }
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 12, weight: .medium))
-                        .frame(width: 24, height: 24)
+                        .frame(width: isCompactLayout ? 34 : 26, height: 34)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(settings.theme.textColor.opacity(0.75))
 
-                Text(book.bookFormat == .pdf
-                     ? "\(pdfPageIndex + 1) / \(max(pdf?.pageCount ?? 1, 1))"
-                     : (settings.effectivePaginated ? "\(currentPageInChapter) / \(totalPagesInChapter)" : "\(chapterIndex + 1) / \(max(epub?.chapters.count ?? 1, 1))"))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(settings.theme.textColor.opacity(0.78))
-                    .fixedSize()
+                Button {
+                    togglePanel(.toc)
+                } label: {
+                    Text(book.bookFormat == .pdf
+                         ? "\(pdfPageIndex + 1) / \(max(pdf?.pageCount ?? 1, 1))"
+                         : (settings.effectivePaginated ? "\(currentPageInChapter) / \(totalPagesInChapter)" : "\(chapterIndex + 1) / \(max(epub?.chapters.count ?? 1, 1))"))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 34)
+                        .contentShape(Rectangle())
+                        .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .help(L10n.t("点击打开目录", "Open Table of Contents"))
 
                 Button {
                     if book.bookFormat == .pdf { pdfPageIndex = min((pdf?.pageCount ?? 1) - 1, pdfPageIndex + 1) }
-                    else { webBridge.scrollPage(forward: true) }
+                    else if settings.effectivePaginated { webBridge.scrollPage(forward: true) }
+                    else { goToChapter(chapterIndex + 1) }
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .medium))
-                        .frame(width: 24, height: 24)
+                        .frame(width: isCompactLayout ? 34 : 26, height: 34)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
