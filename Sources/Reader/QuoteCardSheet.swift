@@ -54,6 +54,7 @@ public enum QuoteCardAspect: String, CaseIterable, Identifiable {
 }
 
 public enum QuoteCardFont: String, CaseIterable, Identifiable {
+    case wenkai
     case songti
     case kaiti
     case fangsong
@@ -63,6 +64,7 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
+        case .wenkai:   return L10n.t("文楷", "WenKai")
         case .songti:   return L10n.t("宋体", "Serif")
         case .kaiti:    return L10n.t("楷体", "Kaiti")
         case .fangsong: return L10n.t("仿宋", "FangSong")
@@ -72,6 +74,7 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
 
     public func font(size: CGFloat) -> Font {
         switch self {
+        case .wenkai:   return .custom("LXGWWenKaiLite-Regular", size: size)
         case .songti:   return .custom("STSongti-SC-Light", size: size)
         case .kaiti:    return .custom("Kaiti SC", size: size)
         case .fangsong: return .custom("STFangsong", size: size)
@@ -81,6 +84,7 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
 
     public func titleFont(size: CGFloat) -> Font {
         switch self {
+        case .wenkai:   return .custom("LXGWWenKaiLite-Regular", size: size)
         case .songti:   return .custom("STSongti-SC-Regular", size: size)
         case .kaiti:    return .custom("Kaiti SC", size: size)
         case .fangsong: return .custom("STFangsong", size: size)
@@ -527,7 +531,7 @@ public struct QuoteCardSheet: View {
     public let onDismiss: () -> Void
 
     @State private var palette: QuoteCardPalette
-    @State private var cardFont: QuoteCardFont = .songti
+    @State private var cardFont: QuoteCardFont = .wenkai
     @State private var aspect: QuoteCardAspect = .auto
     @State private var showContext: Bool
     @State private var showNote: Bool
