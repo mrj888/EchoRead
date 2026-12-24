@@ -1516,17 +1516,33 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   });
 
   var hadSelectionBeforePointer = false;
+  var touchTapStartX = 0, touchTapStartY = 0, touchDidMove = false, lastUserScrollAt = 0;
   document.addEventListener('mousedown', function() {
     var sel = (window.getSelection() || '').toString().trim();
     hadSelectionBeforePointer = sel.length > 0;
   }, true);
-  document.addEventListener('touchstart', function() {
+  document.addEventListener('touchstart', function(e) {
     var sel = (window.getSelection() || '').toString().trim();
     hadSelectionBeforePointer = sel.length > 0;
+    touchDidMove = false;
+    if (e.touches && e.touches.length === 1) {
+      touchTapStartX = e.touches[0].clientX;
+      touchTapStartY = e.touches[0].clientY;
+    } else {
+      touchDidMove = true;
+    }
+  }, { capture: true, passive: true });
+  document.addEventListener('touchmove', function(e) {
+    if (!e.touches || e.touches.length !== 1) { touchDidMove = true; return; }
+    var dx = Math.abs(e.touches[0].clientX - touchTapStartX);
+    var dy = Math.abs(e.touches[0].clientY - touchTapStartY);
+    if (dx > 8 || dy > 8) { touchDidMove = true; }
   }, { capture: true, passive: true });
 
   document.addEventListener('click', function(e) {
     if (touchSwipeHandled) { touchSwipeHandled = false; return; }
+    if (touchDidMove) { touchDidMove = false; return; }
+    if (Date.now() - lastUserScrollAt < 350) return;
     if (document.getElementById('echo-lightbox')) return;
     if (hadSelectionBeforePointer) {
       hadSelectionBeforePointer = false;
@@ -1575,6 +1591,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
   var scrollTimer = null;
   window.addEventListener('scroll', function() {
+    lastUserScrollAt = Date.now();
     if (Date.now() < suppressScrollReportUntil || pendingRestoreRatio !== null) return;
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function() {

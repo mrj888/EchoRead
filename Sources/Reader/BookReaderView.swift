@@ -208,7 +208,7 @@ public struct BookReaderView: View {
                         .padding(.bottom, 12)
                     }
 
-                    if isSpeechBarVisible {
+                    if isSpeechBarVisible && showChrome {
                         Rectangle()
                             .fill(settings.theme.textColor.opacity(0.13))
                             .frame(height: 1)
@@ -220,7 +220,7 @@ public struct BookReaderView: View {
                         bottomBar
                     }
 
-                    if !isCompactLayout || !showChrome || isSpeechBarVisible {
+                    if showChrome && (!isCompactLayout || isSpeechBarVisible) {
                         Rectangle()
                             .fill(settings.theme.textColor.opacity(0.13))
                             .frame(height: 1)
@@ -229,6 +229,9 @@ public struct BookReaderView: View {
                     }
                 }
             }
+            #if os(iOS)
+            .statusBarHidden(!showChrome)
+            #endif
 
             #if os(macOS)
             if let panel = activePanel {
@@ -3521,6 +3524,10 @@ public struct BookReaderView: View {
             savePDFPageAsImage(pdf: pdf, pageIndex: pageIdx)
         case .copyPageImage(let pageIdx):
             copyPDFPageAsImage(pdf: pdf, pageIndex: pageIdx)
+        case .toggleChrome:
+            withAnimation(.easeInOut(duration: 0.2)) {
+                showChrome.toggle()
+            }
         }
     }
 
@@ -3968,6 +3975,7 @@ private enum PDFContextAction {
     case lookupDictionary(term: String)
     case savePageImage(pageIndex: Int)
     case copyPageImage(pageIndex: Int)
+    case toggleChrome
 }
 
 // MARK: - PDF Spotlight Geometry & Overlay
@@ -4528,6 +4536,12 @@ private struct InteractivePDFView: UIViewRepresentable {
         view.document = document
         if let page = document.page(at: pageIndex) { view.go(to: page) }
         context.coordinator.spotlightView = container.spotlightView
+        context.coordinator.onAction = onAction
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSingleTap(_:)))
+        tap.numberOfTapsRequired = 1
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
         context.coordinator.updateSpotlight(
             document: document,
             spokenSentence: spokenSentence,
@@ -4546,6 +4560,7 @@ private struct InteractivePDFView: UIViewRepresentable {
     func updateUIView(_ container: PDFContainerUIView, context: Context) {
         let view = container.pdfView
         context.coordinator.spotlightView = container.spotlightView
+        context.coordinator.onAction = onAction
         if view.document !== document { view.document = document }
         if view.displayMode != desiredDisplayMode { view.displayMode = desiredDisplayMode }
         if let current = view.currentPage, document.index(for: current) != pageIndex, let target = document.page(at: pageIndex) {
@@ -4562,12 +4577,25 @@ private struct InteractivePDFView: UIViewRepresentable {
         )
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var pageIndex: Binding<Int>
         weak var spotlightView: PDFSpotlightHostView?
+        var onAction: ((PDFContextAction) -> Void)?
         private var lastKey: String = ""
 
         init(pageIndex: Binding<Int>) { self.pageIndex = pageIndex }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc func handleSingleTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let pdfView = gesture.view as? PDFView else { return }
+            if let sel = pdfView.currentSelection?.string, !sel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return
+            }
+            onAction?(.toggleChrome)
+        }
 
         func updateSpotlight(
             document: PDFDocument,
