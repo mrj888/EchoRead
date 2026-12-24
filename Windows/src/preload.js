@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const polyphones = require('./polyphones');
 
 contextBridge.exposeInMainWorld('echoAPI', {
+  correctChinesePolyphones: (text) => polyphones.apply(text),
   loadLibrary: () => ipcRenderer.invoke('library:load'),
   saveDB: (db) => ipcRenderer.invoke('library:save-db', db),
   importDialog: () => ipcRenderer.invoke('library:import-dialog'),

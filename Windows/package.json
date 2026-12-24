@@ -30,6 +30,12 @@
       "assets/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "../Sources/Resources/Dict/zh-polyphones.json",
+        "to": "Dict/zh-polyphones.json"
+      }
+    ],
     "publish": {
       "provider": "github",
       "owner": "mrj888",
