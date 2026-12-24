@@ -30,23 +30,6 @@ function resolveFont(key) {
   return FONTS.wenkai;
 }
 
-const ZH_POLYPHONE_REGEX_RULES = [
-  [/(?<![项节题盲书醒夺刺数科类账栏面瞩剧曲耳满在触炫耀悦侧反过入注刮条细纲名篇子品头眉])目的(?!地)/g, '目帝'],
-  [/的确(?!实|定|认|切|凿|证|信|保|立|诊|权)/g, '敌确'],
-  [/(?<![相类近酷])似的/g, '是的']
-];
-const ZH_POLYPHONE_EXACT_RULES = [
-  ['角色', '决色'], ['主角', '主决'], ['配角', '配决'],
-  ['校对', '叫对'], ['校正', '叫正'], ['校准', '叫准'], ['发酵', '发叫'],
-  ['执着', '执卓'], ['沉着', '沉卓'], ['着重', '卓重'], ['着眼', '卓眼'],
-  ['着手', '卓手'], ['着力', '卓力'], ['着陆', '卓陆'], ['着想', '卓想'],
-  ['尽量', '紧量'], ['尽管', '紧管'], ['尽快', '紧快'], ['尽早', '紧早'], ['尽可能', '紧可能'],
-  ['自给自足', '自己自足'], ['供给', '供己'], ['补给', '补己'],
-  ['血泊', '血坡'], ['湖泊', '湖坡'],
-  ['单薄', '单博'], ['刻薄', '刻博'], ['淡薄', '淡博'], ['微薄', '微博'], ['浅薄', '浅博'], ['厚此薄彼', '厚此博彼'],
-  ['憎恶', '憎务'], ['厌恶', '厌务'], ['好恶', '耗务'], ['可恶', '可务'], ['深恶痛绝', '深务痛绝']
-];
-
 function normalizeEmbeddedLatinForSpeech(text) {
   let out = String(text || '');
   // 1. Fullwidth Latin letters (Ａ-Ｚ, ａ-ｚ) -> ASCII
@@ -65,12 +48,11 @@ function normalizeEmbeddedLatinForSpeech(text) {
 }
 
 function correctChinesePronunciation(text) {
-  let out = normalizeEmbeddedLatinForSpeech(text);
-  for (const [re, rep] of ZH_POLYPHONE_REGEX_RULES) out = out.replace(re, rep);
-  for (const [target, rep] of ZH_POLYPHONE_EXACT_RULES) {
-    if (out.includes(target)) out = out.split(target).join(rep);
+  const normalized = normalizeEmbeddedLatinForSpeech(text);
+  if (window.echoAPI && typeof window.echoAPI.correctChinesePolyphones === 'function') {
+    return window.echoAPI.correctChinesePolyphones(normalized);
   }
-  return out;
+  return normalized;
 }
 
 const HL_COLORS = {

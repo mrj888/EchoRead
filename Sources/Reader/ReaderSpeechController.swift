@@ -531,33 +531,6 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
-    private static let chinesePolyphoneRegexRules: [(regex: NSRegularExpression, replacement: String)] = {
-        let patterns: [(String, String)] = [
-            // 仅纠正作为名词的「目的」(mù dì)，避开「项目的 / 盲目的 / 节目的 / 目的地」等边界
-            ("(?<![项节题盲书醒夺刺数科类账栏面瞩剧曲耳满在触炫耀悦侧反过入注刮条细纲名篇子品头眉])目的(?!地)", "目帝"),
-            // 「的确」(dí què)，避开「的确认 / 的确定 / 的确实」
-            ("的确(?!实|定|认|切|凿|证|信|保|立|诊|权)", "敌确"),
-            // 「似的」(shì de)，避开「类似的 / 相似的 / 近似的 / 酷似的」
-            ("(?<![相类近酷])似的", "是的")
-        ]
-        return patterns.compactMap { pattern, replacement in
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-            return (regex, replacement)
-        }
-    }()
-
-    private static let chinesePolyphoneExactRules: [(target: String, replacement: String)] = [
-        ("角色", "决色"), ("主角", "主决"), ("配角", "配决"),
-        ("校对", "叫对"), ("校正", "叫正"), ("校准", "叫准"), ("发酵", "发叫"),
-        ("执着", "执卓"), ("沉着", "沉卓"), ("着重", "卓重"), ("着眼", "卓眼"),
-        ("着手", "卓手"), ("着力", "卓力"), ("着陆", "卓陆"), ("着想", "卓想"),
-        ("尽量", "紧量"), ("尽管", "紧管"), ("尽快", "紧快"), ("尽早", "紧早"), ("尽可能", "紧可能"),
-        ("自给自足", "自己自足"), ("供给", "供己"), ("补给", "补己"),
-        ("血泊", "血坡"), ("湖泊", "湖坡"),
-        ("单薄", "单博"), ("刻薄", "刻博"), ("淡薄", "淡博"), ("微薄", "微博"), ("浅薄", "浅博"), ("厚此薄彼", "厚此博彼"),
-        ("憎恶", "憎务"), ("厌恶", "厌务"), ("好恶", "耗务"), ("可恶", "可务"), ("深恶痛绝", "深务痛绝")
-    ]
-
     private static let spacedLatinLettersRegex = try? NSRegularExpression(
         pattern: #"(?<![A-Za-z])(?:[A-Za-z]\s+){2,}[A-Za-z](?![A-Za-z])"#
     )
@@ -609,14 +582,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             }
         }
 
-        for rule in chinesePolyphoneRegexRules {
-            let range = NSRange(result.startIndex..<result.endIndex, in: result)
-            result = rule.regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: rule.replacement)
-        }
-        for rule in chinesePolyphoneExactRules where result.contains(rule.target) {
-            result = result.replacingOccurrences(of: rule.target, with: rule.replacement)
-        }
-        return result
+        return ChinesePolyphoneEngine.shared.apply(to: result)
     }
 
     private static func detectEnglishBook(_ text: String) -> Bool {

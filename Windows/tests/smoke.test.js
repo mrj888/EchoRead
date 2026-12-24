@@ -6,6 +6,7 @@ const JSZip = require('jszip');
 const iconv = require('iconv-lite');
 const { parseBookFile, splitPlainTextChapters } = require('../src/parsers');
 const { toUnifiedManifest, mergeFromUnifiedManifest } = require('../src/manifest');
+const { ChinesePolyphoneEngine, shared: sharedPolyphones } = require('../src/polyphones');
 
 function buildMinimalMOBI({ title = '测试MOBI书', html = '<html><body><p>第一章 启程</p><p>这是无加密的 MOBI 电子书正文。</p></body></html>', encryption = 0 }) {
   const titleBuf = Buffer.from(title, 'utf8');
@@ -160,7 +161,40 @@ async function run() {
     assert.strictEqual(merged.addedBooks, 1);
     assert.strictEqual(merged.db.settings.fontFamily, 'inter');
 
-    console.log('ALL 16 FORMATS + CROSS-PLATFORM MANIFEST TESTS PASSED!');
+    // 14. Shared Chinese polyphone Trie engine (longest-match-first, boundary protection, 1:1 alignment)
+    assert.ok(sharedPolyphones.entries.length >= 50, 'Shared zh-polyphones.json should load >= 50 entries');
+    const seenWords = new Set();
+    for (const entry of sharedPolyphones.entries) {
+      assert.ok(entry.wordChars.length >= 2, `Single-char rule forbidden: ${entry.word}`);
+      assert.strictEqual(entry.wordChars.length, entry.replaceChars.length, `Equal length required: ${entry.word}`);
+      assert.ok(!seenWords.has(entry.word), `Duplicate word: ${entry.word}`);
+      seenWords.add(entry.word);
+    }
+    const customEngine = new ChinesePolyphoneEngine([
+      { word: '大', replace: '代' },
+      { word: '不省', replace: '不醒' },
+      { word: '不省人事', replace: '不星人事' }
+    ]);
+    assert.strictEqual(customEngine.entries.length, 2, 'Single-char entry must be ignored');
+    assert.strictEqual(customEngine.apply('大小'), '大小');
+    assert.strictEqual(customEngine.apply('他不省人事了'), '他不星人事了');
+
+    assert.strictEqual(sharedPolyphones.apply('我们的目的很明确'), '我们的目帝很明确');
+    assert.strictEqual(sharedPolyphones.apply('按时到达目的地'), '按时到达目帝地');
+    assert.strictEqual(sharedPolyphones.apply('这个项目的进展和盲目的推进'), '这个项目的进展和盲目的推进');
+    assert.strictEqual(sharedPolyphones.apply('这件事的确很难，但需要进一步的确切证据'), '这件事敌确很难，但需要进一步的确切证据');
+    assert.strictEqual(sharedPolyphones.apply('像变了个人似的，和类似的做法不同'), '像变了个人是的，和类似的做法不同');
+    assert.strictEqual(sharedPolyphones.apply('从不隐藏自己的好恶，但不会觉得好恶心'), '从不隐藏自己的耗务，但不会觉得好恶心');
+    assert.strictEqual(sharedPolyphones.apply('差点不省人事，这孩子真不省心'), '差点不醒人事，这孩子真不省心');
+    assert.strictEqual(sharedPolyphones.apply('敌军重创、游说说客、浑身解数、招降守将宁死不降降兵、要塞塞翁、自省省悟、鲜见鲜有鲜为人知、审时度势忖度、露馅连载矿藏'),
+      '敌军重疮、游税税客、浑身谢数、招祥守匠泞死不祥祥兵、要赛赛翁、自醒醒悟、显见显有显为人知、审时夺势忖夺、漏馅连宰矿葬');
+    const untouched = '银行音乐下载空调效率西藏便宜调整调查抛头露面口角微扬消息不得外传结伴同行戴上桂冠';
+    assert.strictEqual(sharedPolyphones.apply(untouched), untouched);
+    const aligned = sharedPolyphones.applyWithOffsetMap('我们的目的是按时到达目的地，主角在要塞中施展浑身解数，从不隐藏好恶，也不觉得好恶心。');
+    assert.strictEqual(Array.from(aligned.spoken).length, Array.from('我们的目的是按时到达目的地，主角在要塞中施展浑身解数，从不隐藏好恶，也不觉得好恶心。').length);
+    assert.strictEqual(aligned.charOffsetMap.length, Array.from(aligned.spoken).length);
+
+    console.log(`ALL 16 FORMATS + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) TESTS PASSED!`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
