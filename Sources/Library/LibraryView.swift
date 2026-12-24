@@ -44,11 +44,16 @@ public struct LibraryView: View {
     @State private var sortOrder: LibrarySort = .recent
     @State private var searchText = ""
     @State private var notesSearchText = ""
+    private enum ActiveFileImporter {
+        case books
+        case backup
+    }
+
     @State private var activeBook: BookRecord?
     @State private var activeInitialChapter: Int? = nil
-    @State private var showImporter = false
+    @State private var showFileImporter = false
+    @State private var activeImporterMode: ActiveFileImporter = .books
     @State private var showBackupExporter = false
-    @State private var showBackupImporter = false
     @State private var backupDocument = BackupExportDocument(data: Data())
     @State private var detectedBackup: DetectedBackupInfo? = nil
     @State private var showProbe = false
@@ -59,9 +64,11 @@ public struct LibraryView: View {
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
 
     private static var supportedImportTypes: [UTType] {
-        var types: [UTType] = [.pdf, .plainText, .html, .rtf, .webArchive]
-        for ext in ["epub", "mobi", "prc", "azw", "azw3", "fb2", "cbz", "md", "markdown", "doc", "docx", "odt"] {
-            if let t = UTType(filenameExtension: ext) { types.append(t) }
+        var types: [UTType] = [.epub, .pdf, .plainText, .html, .rtf, .webArchive]
+        for ext in ["epub", "mobi", "prc", "azw", "azw3", "fb2", "cbz", "cbr", "chm", "md", "markdown", "doc", "docx", "odt"] {
+            if let t = UTType(filenameExtension: ext), !types.contains(t) {
+                types.append(t)
+            }
         }
         return types
     }
@@ -186,47 +193,52 @@ public struct LibraryView: View {
                 "Found \"\(info.filename)\" (\(info.bookCount) books, \(info.highlightCount) notes, \(info.bookmarkCount) bookmarks\(settingsPart)). Restore to this device?"
             ))
         }
-        .fileImporter(
-            isPresented: $showImporter,
-            allowedContentTypes: Self.supportedImportTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
-                importURLs(urls)
-            case .failure(let error):
-                showStatus("导入失败：\(error.localizedDescription)")
-            }
-        }
-        .fileExporter(
-            isPresented: $showBackupExporter,
-            document: backupDocument,
-            contentType: .zip,
-            defaultFilename: backupDefaultFilename()
-        ) { result in
-            switch result {
-            case .success: showStatus("本地书库与笔记备份已导出")
-            case .failure(let err): showStatus("备份导出失败：\(err.localizedDescription)")
-            }
-        }
-        .fileImporter(
-            isPresented: $showBackupImporter,
-            allowedContentTypes: [.zip],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                if let url = urls.first {
-                    do {
-                        let summary = try BookStore.restoreBackup(from: url, context: modelContext)
-                        showStatus(summary)
-                    } catch {
-                        showStatus("恢复失败：\(error.localizedDescription)")
+        .background {
+            // iOS 17.0 SwiftUI bug: chaining two .fileImporter modifiers on the same view causes
+            // the second one to shadow the first. Use a single unified .fileImporter and isolate
+            // .fileExporter on a separate sibling view.
+            Color.clear
+                .fileImporter(
+                    isPresented: $showFileImporter,
+                    allowedContentTypes: activeImporterMode == .backup ? [.zip] : Self.supportedImportTypes,
+                    allowsMultipleSelection: activeImporterMode != .backup
+                ) { result in
+                    switch activeImporterMode {
+                    case .books:
+                        switch result {
+                        case .success(let urls):
+                            importURLs(urls)
+                        case .failure(let error):
+                            showStatus("导入失败：\(error.localizedDescription)")
+                        }
+                    case .backup:
+                        switch result {
+                        case .success(let urls):
+                            if let url = urls.first {
+                                do {
+                                    let summary = try BookStore.restoreBackup(from: url, context: modelContext)
+                                    showStatus(summary)
+                                } catch {
+                                    showStatus("恢复失败：\(error.localizedDescription)")
+                                }
+                            }
+                        case .failure(let err):
+                            showStatus("恢复失败：\(err.localizedDescription)")
+                        }
                     }
                 }
-            case .failure(let err):
-                showStatus("恢复失败：\(err.localizedDescription)")
-            }
+            Color.clear
+                .fileExporter(
+                    isPresented: $showBackupExporter,
+                    document: backupDocument,
+                    contentType: .zip,
+                    defaultFilename: backupDefaultFilename()
+                ) { result in
+                    switch result {
+                    case .success: showStatus("本地书库与笔记备份已导出")
+                    case .failure(let err): showStatus("备份导出失败：\(err.localizedDescription)")
+                    }
+                }
         }
         .alert("新建分组", isPresented: $showNewCollection) {
             TextField("分组名称", text: $newCollectionName)
@@ -531,7 +543,8 @@ public struct LibraryView: View {
                             Label(L10n.t("打包导出 .zip 备份…", "Export .zip Backup…"), systemImage: "arrow.up.doc")
                         }
                         Button {
-                            showBackupImporter = true
+                            activeImporterMode = .backup
+                            showFileImporter = true
                         } label: {
                             Label(L10n.t("从本地备份恢复…", "Restore From Backup…"), systemImage: "arrow.down.doc")
                         }
@@ -567,7 +580,8 @@ public struct LibraryView: View {
                     }
 
                     Button {
-                        showImporter = true
+                        activeImporterMode = .books
+                        showFileImporter = true
                     } label: {
                         Label(L10n.t("导入书籍", "Import"), systemImage: "plus")
                     }
@@ -674,7 +688,8 @@ public struct LibraryView: View {
         } actions: {
             HStack(spacing: 12) {
                 Button {
-                    showImporter = true
+                    activeImporterMode = .books
+                    showFileImporter = true
                 } label: {
                     Label(L10n.t("导入本地书籍", "Import Books"), systemImage: "square.and.arrow.down")
                 }
