@@ -26,6 +26,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
 sealed class VoicePackStatus {
@@ -286,8 +287,13 @@ object OfflineVoicePackManager {
 
 object SherpaOnnxEngine {
     private val lock = Any()
+    private val cancelToken = AtomicInteger(0)
     private var tts: OfflineTts? = null
     private var loadedDir: String? = null
+
+    fun invalidatePendingSynthesis() {
+        cancelToken.incrementAndGet()
+    }
     private val camelCaseRegex = Regex("([a-z])([A-Z])")
     private val pctRegex = Regex("(?<![0-9A-Za-z])(\\d+(?:\\.\\d+)?)%")
     private val yearRegex = Regex("(?<![0-9])(19\\d{2}|20\\d{2})(?=年)")
@@ -426,12 +432,15 @@ object SherpaOnnxEngine {
             ?: throw IllegalStateException("尚未下载阅声离线自然语音包，请在「音色」中一键下载或本地导入")
         val prepared = preprocessForKokoro(text)
         val clauses = splitClausesForKokoro(prepared)
+        val myToken = cancelToken.get()
         var sampleRate = 24000
         val chunks = mutableListOf<FloatArray>()
         var totalSamples = 0
         synchronized(lock) {
+            if (cancelToken.get() != myToken) throw CancellationException("Superseded")
             val engine = ensureLoadedLocked(modelDir)
             clauses.forEachIndexed { idx, clause ->
+                if (cancelToken.get() != myToken) throw CancellationException("Superseded")
                 val audio = engine.generate(text = clause, sid = speakerId, speed = 1.0f)
                 if (audio.samples.isNotEmpty() && audio.sampleRate > 0) {
                     sampleRate = audio.sampleRate

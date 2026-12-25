@@ -329,6 +329,7 @@ class ReaderSpeechController(private val context: Context) {
         inFlightPrefetchDeferred = null
         inFlightPrefetchIdx = null
         inFlightPrefetchVoice = null
+        SherpaOnnxEngine.invalidatePendingSynthesis()
         prefetchedFiles.values.forEach { runCatching { it.delete() } }
         prefetchedFiles.clear()
     }
