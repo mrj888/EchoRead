@@ -294,7 +294,12 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
             modelDirectory.appendingPathComponent("number-zh.fst").path
         ].joined(separator: ",")
 
+        #if os(iOS)
+        // iPhone A 系列芯片仅有 2 颗高性能大核，开 3~4 线程会溢出到小核引发 ONNX 线程同步锁等待（导致偶发 6~10 秒卡顿）
+        let numThreads = 2
+        #else
         let numThreads = min(max(ProcessInfo.processInfo.activeProcessorCount / 2, 2), 4)
+        #endif
 
         let kokoro = sherpaOnnxOfflineTtsKokoroModelConfig(
             model: modelPath,
