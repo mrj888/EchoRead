@@ -16,8 +16,10 @@ app="$output/DerivedData/Build/Products/Release/EchoRead.app"
 test -d "$app"
 lipo -info "$app/Contents/MacOS/EchoRead" | grep -q "arm64"
 lipo -info "$app/Contents/MacOS/EchoRead" | grep -q "x86_64"
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
+codesign --verify --strict "$app" || {
+  codesign --force --sign - "$app"
+  codesign --verify --strict "$app"
+}
 
 staging="$output/dmg-root"
 rm -rf "$staging"
