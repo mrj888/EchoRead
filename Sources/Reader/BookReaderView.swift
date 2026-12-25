@@ -336,8 +336,8 @@ public struct BookReaderView: View {
             defaultFilename: "\(book.title)-阅声笔记.md"
         ) { result in
             switch result {
-            case .success: showToast("已导出 Markdown 笔记文件")
-            case .failure(let err): showToast("导出失败：\(err.localizedDescription)")
+            case .success: showToast(L10n.t("已导出 Markdown 笔记文件", "Exported Markdown notes"))
+            case .failure(let err): showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"))
             }
         }
         #if os(iOS)
@@ -695,7 +695,7 @@ public struct BookReaderView: View {
     @ViewBuilder
     private var readerCanvas: some View {
         if let loadError {
-            ContentUnavailableView("无法打开书籍", systemImage: "exclamationmark.triangle", description: Text(loadError))
+            ContentUnavailableView(L10n.t("无法打开书籍", "Unable to Open Book"), systemImage: "exclamationmark.triangle", description: Text(loadError))
         } else if let epub, epub.chapters.indices.contains(chapterIndex) {
             let chapterURL = epub.root.appendingPathComponent(epub.chapters[chapterIndex].resource)
             EPUBReaderWebView(
@@ -775,7 +775,7 @@ public struct BookReaderView: View {
                 persistProgress()
             }
         } else {
-            ProgressView("正在加载书籍…")
+            ProgressView(L10n.t("正在加载书籍…", "Loading book…"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -923,7 +923,7 @@ public struct BookReaderView: View {
                     Button {
                         openNoteEditor(forQuote: selectedText)
                     } label: {
-                        Label("批注/评论", systemImage: "square.and.pencil")
+                        Label(L10n.t("批注/评论", "Note"), systemImage: "square.and.pencil")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -936,7 +936,7 @@ public struct BookReaderView: View {
                         speech.nowPlayingChapterTitle = currentChapterTitle
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     } label: {
-                        Label("从这里朗读", systemImage: "play.fill")
+                        Label(L10n.t("从这里朗读", "Speak Here"), systemImage: "play.fill")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -961,9 +961,9 @@ public struct BookReaderView: View {
                         copyToClipboard(selectedText)
                         selectedText = ""
                         webBridge.clearSelection()
-                        showToast("已复制选中文字")
+                        showToast(L10n.t("已复制选中文字", "Copied selection"))
                     } label: {
-                        Label("复制", systemImage: "doc.on.doc")
+                        Label(L10n.t("复制", "Copy"), systemImage: "doc.on.doc")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -986,7 +986,7 @@ public struct BookReaderView: View {
                 Button("\(String(format: "%.2gx", rate))") { speech.speedMultiplier = rate }
             }
         } label: {
-            Text(isCompactLayout ? "语速 \(String(format: "%.2gx", speech.speedMultiplier))" : "\(String(format: "%.2gx", speech.speedMultiplier))")
+            Text(isCompactLayout ? L10n.t("语速 \(String(format: "%.2gx", speech.speedMultiplier))", "Speed \(String(format: "%.2gx", speech.speedMultiplier))") : "\(String(format: "%.2gx", speech.speedMultiplier))")
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -1000,15 +1000,15 @@ public struct BookReaderView: View {
                 speech.selectedVoiceIdentifier = ""
             } label: {
                 HStack {
-                    Text("自动优选（中文书不切英文，英文书自动切英文）")
+                    Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)"))
                     if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
                 }
             }
             Divider()
             let voices = ReaderSpeechController.curatedVoices()
             if !voices.contains(where: { $0.language.hasPrefix("zh") }) {
-                Text("未检测到已下载的高品质中文人声")
-                Text("请到系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」免费下载 悦 / 丽莲 / 翰")
+                Text(L10n.t("未检测到已下载的高品质中文人声", "No downloaded high-quality voices found"))
+                Text(L10n.t("请到系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」免费下载 悦 / 丽莲 / 翰", "Download free Apple voices in System Settings → Accessibility → Spoken Content → Voices"))
                 Divider()
             }
             ForEach(voices) { voice in
@@ -1093,7 +1093,7 @@ public struct BookReaderView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("点击回到正在朗读的位置")
+                    .help(L10n.t("点击回到正在朗读的位置", "Jump to current spoken sentence"))
 
                     if isCompactLayout {
                         Button { speech.stop() } label: {
@@ -1497,7 +1497,7 @@ public struct BookReaderView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                        .help(settings.effectivePaginated ? "上一页" : "上一屏")
+                        .help(settings.effectivePaginated ? L10n.t("上一页", "Previous Page") : L10n.t("上一屏", "Scroll Up"))
 
                         Slider(
                             value: Binding(
@@ -1514,7 +1514,7 @@ public struct BookReaderView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                        .help(settings.effectivePaginated ? "下一页" : "下一屏")
+                        .help(settings.effectivePaginated ? L10n.t("下一页", "Next Page") : L10n.t("下一屏", "Scroll Down"))
 
                         Button(L10n.t("下一章", "Next")) { goToChapter(chapterIndex + 1) }
                             .disabled(chapterIndex >= epub.chapters.count - 1)
@@ -1528,7 +1528,7 @@ public struct BookReaderView: View {
                             .foregroundStyle(settings.theme.textColor.opacity(0.7))
                             .fixedSize()
                     } else if let pdf {
-                        Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
+                        Button(L10n.t("上一页", "Prev")) { pdfPageIndex = max(0, pdfPageIndex - 1) }
                             .disabled(pdfPageIndex <= 0)
                             .buttonStyle(.plain)
                             .foregroundStyle(pdfPageIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -1543,7 +1543,7 @@ public struct BookReaderView: View {
                         )
                         .tint(settings.theme.accent)
 
-                        Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
+                        Button(L10n.t("下一页", "Next")) { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
                             .disabled(pdfPageIndex >= pdf.pageCount - 1)
                             .buttonStyle(.plain)
                             .foregroundStyle(pdfPageIndex < pdf.pageCount - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -2185,7 +2185,7 @@ public struct BookReaderView: View {
                                     activePanel = nil
                                 } label: {
                                     HStack {
-                                        Text("第 \(idx + 1) 页")
+                                        Text(L10n.t("第 \(idx + 1) 页", "Page \(idx + 1)"))
                                             .font(idx == pdfPageIndex ? .body.weight(.semibold) : .body)
                                             .foregroundStyle(idx == pdfPageIndex ? settings.theme.detailColor : .primary)
                                         Spacer()
@@ -2256,10 +2256,10 @@ public struct BookReaderView: View {
         NavigationStack {
             VStack(spacing: 12) {
                 HStack {
-                    TextField("搜索本书内容（支持中英文）", text: $searchQuery)
+                    TextField(L10n.t("搜索本书内容（支持中英文）", "Search in book…"), text: $searchQuery)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { performFullTextSearch() }
-                    Button("搜索") { performFullTextSearch() }
+                    Button(L10n.t("搜索", "Search")) { performFullTextSearch() }
                         .buttonStyle(.borderedProminent)
                         .tint(settings.theme.accent)
                 }
@@ -2267,9 +2267,9 @@ public struct BookReaderView: View {
                 .padding(.top, 8)
 
                 if isSearching {
-                    ProgressView("正在索引与检索…").padding()
+                    ProgressView(L10n.t("正在索引与检索…", "Searching…")).padding()
                 } else if searchHits.isEmpty && !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                    ContentUnavailableView("未找到匹配内容", systemImage: "magnifyingglass")
+                    ContentUnavailableView(L10n.t("未找到匹配内容", "No Matches Found"), systemImage: "magnifyingglass")
                 } else {
                     List(searchHits) { hit in
                         Button {
@@ -3403,7 +3403,7 @@ public struct BookReaderView: View {
             if pdfPageIndex != spokenChapterIndex {
                 pdfPageIndex = spokenChapterIndex
             }
-            showToast("已回到朗读位置")
+            showToast(L10n.t("已回到朗读位置", "Jumped to spoken location"))
             return
         }
         if chapterIndex != spokenChapterIndex {
@@ -3414,7 +3414,7 @@ public struct BookReaderView: View {
         } else {
             webBridge.scrollToSpokenSentence()
         }
-        showToast("已回到朗读处")
+        showToast(L10n.t("已回到朗读处", "Jumped to spoken location"))
     }
 
     private func recomputeChapterEstimate() {
@@ -3746,7 +3746,7 @@ public struct BookReaderView: View {
             }
             try? modelContext.save()
             refreshAnnotations()
-            showToast(note.isEmpty ? "已更新划线样式" : "已保存划线与想法")
+            showToast(note.isEmpty ? L10n.t("已更新划线样式", "Highlight style updated") : L10n.t("已保存划线与想法", "Highlight & note saved"))
             return
         }
         let record = HighlightRecord(
@@ -3760,7 +3760,7 @@ public struct BookReaderView: View {
         modelContext.insert(record)
         try? modelContext.save()
         refreshAnnotations()
-        showToast(note.isEmpty ? "已添加划线" : "已保存划线与想法")
+        showToast(note.isEmpty ? L10n.t("已添加划线", "Highlight added") : L10n.t("已保存划线与想法", "Highlight & note saved"))
     }
 
     private func toggleBookmark() {
@@ -3769,7 +3769,7 @@ public struct BookReaderView: View {
                 modelContext.delete(existing)
                 try? modelContext.save()
                 refreshAnnotations()
-                showToast("已取消书签")
+                showToast(L10n.t("已取消书签", "Bookmark removed"))
                 return
             }
             let excerpt = String((pdf?.page(at: pdfPageIndex)?.string ?? "").prefix(60))

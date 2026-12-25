@@ -454,7 +454,7 @@ public struct QuoteCardCanvas: View {
                     if showQRCode, let qrCG = Self.makeQRCodeCGImage(from: Self.repoURLString) {
                         HStack(alignment: .bottom, spacing: 7) {
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text("阅声")
+                                Text(L10n.t("阅声", "EchoRead"))
                                     .font(.custom("STSongti-SC-Regular", size: 10.5))
                                     .tracking(1.0)
                                     .foregroundStyle(palette.accentColor)
@@ -477,7 +477,7 @@ public struct QuoteCardCanvas: View {
                         }
                     } else {
                         // Minimalist single seal stamp
-                        Text("阅声")
+                        Text(L10n.t("阅声", "EchoRead"))
                             .font(.custom("STSongti-SC-Regular", size: 10.5))
                             .tracking(1.2)
                             .foregroundStyle(palette.accentColor)
