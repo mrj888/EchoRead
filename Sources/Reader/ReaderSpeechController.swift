@@ -233,6 +233,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         inFlightPrefetch?.task.cancel()
         inFlightPrefetch = nil
         prefetchedAudio.removeAll()
+        SherpaOnnxOfflineTTS.shared.invalidatePendingSynthesis()
     }
 
     private func stopAudioPlayerOnly() {

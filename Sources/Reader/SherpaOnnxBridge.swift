@@ -20,6 +20,8 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "app.echoread.sherpa-onnx.tts", qos: .userInitiated)
+    private let tokenLock = NSLock()
+    private var activeCancelToken: Int = 0
     private var loadedModelPath: String?
     #if canImport(SherpaOnnx)
     private var ttsWrapper: SherpaOnnxOfflineTtsWrapper?
@@ -224,14 +226,33 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         return merged.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
+    /// 递增取消令牌：用户切句/选新位置/暂停时，立刻打断正在队列中排队或处于子句循环中的旧合成任务
+    public func invalidatePendingSynthesis() {
+        tokenLock.lock()
+        activeCancelToken += 1
+        tokenLock.unlock()
+    }
+
+    private func currentCancelToken() -> Int {
+        tokenLock.lock()
+        let v = activeCancelToken
+        tokenLock.unlock()
+        return v
+    }
+
     /// 异步合成单句 WAV 数据（`speakerID`: 0 = `zf_001` 女声, 1 = `zm_009` 男声）
     public func synthesizeWAV(text: String, speakerID: Int, speed: Float, modelDirectory: URL) async throws -> Data {
         let prepared = Self.preprocessForKokoro(text)
         let clauses = Self.splitClausesForKokoro(prepared)
+        let myToken = currentCancelToken()
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { [weak self] in
                 guard let self else {
                     continuation.resume(throwing: EngineError.synthesisFailed)
+                    return
+                }
+                guard self.currentCancelToken() == myToken else {
+                    continuation.resume(throwing: CancellationError())
                     return
                 }
                 #if canImport(SherpaOnnx)
@@ -241,6 +262,9 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
                     var combined: [Float] = []
                     var sampleRate = 24000
                     for (idx, clause) in clauses.enumerated() {
+                        if self.currentCancelToken() != myToken {
+                            throw CancellationError()
+                        }
                         let audio = wrapper.generate(text: clause, sid: speakerID, speed: clampedSpeed)
                         let count = Int(audio.n)
                         let sr = Int(audio.sampleRate)
