@@ -119,9 +119,12 @@ fun VoiceSettingsSheet(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { OfflineVoicePackManager.startDownload(context) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = theme.detailColor)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = theme.detailColor,
+                                        contentColor = theme.bgColor
+                                    )
                                 ) {
-                                    Text("一键下载", fontSize = 12.sp, color = Color.White)
+                                    Text("一键下载", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.bgColor)
                                 }
                                 OutlinedButton(
                                     onClick = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) }
@@ -144,8 +147,11 @@ fun VoiceSettingsSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(st.detail, fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
-                                TextButton(onClick = { OfflineVoicePackManager.cancelDownload(context) }) {
-                                    Text("取消", fontSize = 12.sp, color = theme.detailColor)
+                                OutlinedButton(
+                                    onClick = { OfflineVoicePackManager.cancelDownload(context) },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                                ) {
+                                    Text("取消", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.detailColor)
                                 }
                             }
                         }
@@ -215,9 +221,12 @@ fun VoiceSettingsSheet(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { OfflineVoicePackManager.startDownload(context) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = theme.detailColor)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = theme.detailColor,
+                                        contentColor = theme.bgColor
+                                    )
                                 ) {
-                                    Text("重试下载", fontSize = 12.sp, color = Color.White)
+                                    Text("重试下载", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.bgColor)
                                 }
                                 OutlinedButton(
                                     onClick = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) }
@@ -314,12 +323,16 @@ fun VoiceSettingsSheet(
                                 onSelectVoice(CustomTTSClient.VOICE_ID)
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = theme.detailColor)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = theme.detailColor,
+                                contentColor = theme.bgColor
+                            )
                         ) {
                             Text(
                                 if (selectedVoiceId == CustomTTSClient.VOICE_ID) "当前已启用" else "保存并启用",
                                 fontSize = 12.sp,
-                                color = Color.White
+                                fontWeight = FontWeight.SemiBold,
+                                color = theme.bgColor
                             )
                         }
                     }

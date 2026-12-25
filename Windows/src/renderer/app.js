@@ -1651,13 +1651,37 @@ function wireEvents() {
     configureSleepTimer();
   };
 
-  // Selection bar & Native right-click menu
+  // Selection bar (智能悬浮在选区下方，与豆包/PopClip 等选区上方第三方工具条互不遮挡) & Native right-click menu
   const updateSelectionBar = () => {
-    const sel = (window.getSelection() || '').toString().trim();
+    const selection = window.getSelection();
+    const sel = (selection ? selection.toString() : '').trim();
     selectedQuote = sel;
-    $('selection-bar').classList.toggle('hidden', !sel || $('reader-view').classList.contains('hidden'));
+    const bar = $('selection-bar');
+    const shouldShow = Boolean(sel) && !$('reader-view').classList.contains('hidden');
+    bar.classList.toggle('hidden', !shouldShow);
+    if (!shouldShow || !selection || selection.rangeCount === 0) return;
+
+    try {
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        const barW = bar.offsetWidth || 560;
+        const barH = bar.offsetHeight || 44;
+        const pad = 16;
+        const left = Math.max(pad, Math.min(rect.left + rect.width / 2 - barW / 2, window.innerWidth - barW - pad));
+        let top = rect.bottom + 14;
+        if (top + barH > window.innerHeight - pad) {
+          top = Math.max(pad, rect.top - 58 - barH);
+        }
+        bar.style.position = 'fixed';
+        bar.style.left = `${Math.round(left)}px`;
+        bar.style.top = `${Math.round(top)}px`;
+        bar.style.bottom = 'auto';
+        bar.style.transform = 'none';
+      }
+    } catch (_) {}
   };
   document.addEventListener('mouseup', () => setTimeout(updateSelectionBar, 20));
+  window.addEventListener('scroll', () => { if (selectedQuote) updateSelectionBar(); }, true);
   $('reader-article').addEventListener('contextmenu', (e) => {
     const sel = (window.getSelection() || '').toString().trim();
     const imgEl = e.target && e.target.closest ? e.target.closest('img') : null;

@@ -1479,6 +1479,28 @@ public struct BookReaderView: View {
                 .frame(maxWidth: 190)
             }
 
+            Button {
+                showSpeechSettings = false
+                togglePanel(.voiceSettings)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform.badge.mic")
+                        .font(.system(size: 12, weight: .medium))
+                    Text(voicePack.status.isInstalled
+                         ? L10n.t("管理离线语音包 · 自定义 TTS 接口", "Manage Offline Voices & Custom TTS")
+                         : L10n.t("下载阅声离线自然人声（1男1女）· 自定义 TTS", "Download Offline Voices & Custom TTS"))
+                        .font(.caption.weight(.medium))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(settings.theme.detailColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(settings.theme.textColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
             Divider().opacity(0.25)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -1554,8 +1576,8 @@ public struct BookReaderView: View {
             .tint(settings.theme.detailColor)
         }
         .padding(16)
-        .frame(width: 310)
-        .background(settings.theme.popupColor)
+        .frame(width: 320)
+        .background(settings.theme.sideColor)
     }
 
     // MARK: - Bottom Progress Bar

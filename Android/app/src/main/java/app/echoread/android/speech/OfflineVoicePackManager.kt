@@ -99,10 +99,10 @@ object OfflineVoicePackManager {
             for ((label, urlStr) in ordered) {
                 try {
                     _status.value = VoicePackStatus.Downloading(0f, "连接 $label…")
-                    val tempZip = File(appCtx.cacheDir, "echoread-voicepack.zip")
-                    downloadFile(urlStr, label, tempZip)
-                    installFromZipFile(appCtx, tempZip)
-                    tempZip.delete()
+                    val partFile = File(appCtx.cacheDir, "echoread-voicepack.zip.part")
+                    downloadFile(urlStr, label, partFile)
+                    installFromZipFile(appCtx, partFile)
+                    partFile.delete()
                     return@launch
                 } catch (ce: CancellationException) {
                     refreshStatus(appCtx)
@@ -170,6 +170,7 @@ object OfflineVoicePackManager {
     fun cancelDownload(context: Context) {
         activeJob?.cancel()
         activeJob = null
+        _status.value = VoicePackStatus.NotInstalled
         refreshStatus(context)
     }
 
@@ -177,26 +178,37 @@ object OfflineVoicePackManager {
         activeJob?.cancel()
         activeJob = null
         SherpaOnnxEngine.release()
+        File(context.cacheDir, "echoread-voicepack.zip.part").delete()
         packRootDir(context).deleteRecursively()
         _status.value = VoicePackStatus.NotInstalled
     }
 
     private fun downloadFile(urlStr: String, label: String, outFile: File) {
+        val existingBytes = if (outFile.exists()) outFile.length() else 0L
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 15_000
             readTimeout = 30_000
+            if (existingBytes > 0L) {
+                setRequestProperty("Range", "bytes=$existingBytes-")
+            }
         }
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: EXPECTED_SIZE_BYTES
-            var downloaded = 0L
+            if (code !in 200..299 && code != 416) throw IllegalStateException("HTTP $code")
+            if (code == 416 && existingBytes > 50_000_000L) {
+                return
+            }
+            val isResuming = (code == 206 && existingBytes > 0L)
+            val baseOffset = if (isResuming) existingBytes else 0L
+            val contentLen = conn.contentLengthLong
+            val total = if (contentLen > 0) baseOffset + contentLen else EXPECTED_SIZE_BYTES
+            var downloaded = baseOffset
             val startMs = System.currentTimeMillis()
             var lastEmit = 0L
             val buf = ByteArray(64 * 1024)
             BufferedInputStream(conn.inputStream).use { input ->
-                FileOutputStream(outFile).use { output ->
+                FileOutputStream(outFile, isResuming).use { output ->
                     while (true) {
                         val read = input.read(buf)
                         if (read <= 0) break
@@ -209,7 +221,7 @@ object OfflineVoicePackManager {
                             val recvMB = downloaded / 1_048_576.0
                             val totMB = total / 1_048_576.0
                             val elapsedSec = ((now - startMs).coerceAtLeast(200L)) / 1000.0
-                            val speedMBs = recvMB / elapsedSec
+                            val speedMBs = ((downloaded - baseOffset) / 1_048_576.0) / elapsedSec
                             _status.value = VoicePackStatus.Downloading(
                                 frac,
                                 String.format("%s · %.1f / %.0f MB · %.1f MB/s", label, recvMB, totMB, speedMBs)
