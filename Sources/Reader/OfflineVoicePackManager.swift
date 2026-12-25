@@ -16,6 +16,7 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
 
     /// 候选下载源：点击下载时先并发竞速（4s 超时 Range 探针），自动选择最快连通的线路，其余按顺序兜底
     public static let mirrorSources: [(label: String, url: URL)] = [
+        ("魔搭国内高速", URL(string: "https://modelscope.cn/models/raymo1/echoread-voice-packs/resolve/master/echoread-kokoro-zh-v1.1-2spks.zip")!),
         ("GitHub 直连", URL(string: "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!),
         ("国内镜像 1", URL(string: "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!),
         ("国内镜像 2", URL(string: "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!)
