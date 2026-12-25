@@ -356,7 +356,7 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     public let spokenSentence: String
     public let initialScrollRatio: Double
     public let bridge: EPUBWebBridge
-    public let onSelectionChanged: (String) -> Void
+    public let onSelectionChanged: (String, CGRect?) -> Void
     public let onScrollRatioChanged: (Double) -> Void
     public let onContextAction: (ReaderContextAction) -> Void
 
@@ -397,7 +397,7 @@ public struct EPUBReaderWebView: UIViewRepresentable {
     public let spokenSentence: String
     public let initialScrollRatio: Double
     public let bridge: EPUBWebBridge
-    public let onSelectionChanged: (String) -> Void
+    public let onSelectionChanged: (String, CGRect?) -> Void
     public let onScrollRatioChanged: (Double) -> Void
     public let onContextAction: (ReaderContextAction) -> Void
 
@@ -434,7 +434,7 @@ public struct EPUBReaderWebView: UIViewRepresentable {
 @MainActor
 public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private let bridge: EPUBWebBridge
-    var onSelectionChanged: (String) -> Void
+    var onSelectionChanged: (String, CGRect?) -> Void
     var onScrollRatioChanged: (Double) -> Void
     var onContextAction: (ReaderContextAction) -> Void
     private var latestSelection: String = ""
@@ -447,7 +447,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     init(
         bridge: EPUBWebBridge,
-        onSelectionChanged: @escaping (String) -> Void,
+        onSelectionChanged: @escaping (String, CGRect?) -> Void,
         onScrollRatioChanged: @escaping (Double) -> Void,
         onContextAction: @escaping (ReaderContextAction) -> Void
     ) {
@@ -589,9 +589,23 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
 
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "echoSelection", let text = message.body as? String {
-            latestSelection = text
-            onSelectionChanged(text)
+        if message.name == "echoSelection" {
+            if let dict = message.body as? [String: Any], let text = dict["text"] as? String {
+                latestSelection = text
+                var rect: CGRect? = nil
+                if let r = dict["rect"] as? [String: Any],
+                   let x = (r["x"] as? NSNumber)?.doubleValue,
+                   let y = (r["y"] as? NSNumber)?.doubleValue,
+                   let w = (r["w"] as? NSNumber)?.doubleValue,
+                   let h = (r["h"] as? NSNumber)?.doubleValue,
+                   w > 0 || h > 0 {
+                    rect = CGRect(x: x, y: y, width: w, height: h)
+                }
+                onSelectionChanged(text, rect)
+            } else if let text = message.body as? String {
+                latestSelection = text
+                onSelectionChanged(text, nil)
+            }
         } else if message.name == "echoScroll", let ratio = message.body as? Double {
             onScrollRatioChanged(ratio)
         } else if message.name == "echoHighlightTap", let quote = message.body as? String {
@@ -1453,9 +1467,19 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   }, { passive: true });
 
   function postSelectionNow() {
-    var text = (window.getSelection() || '').toString().trim();
+    var sel = window.getSelection();
+    var text = (sel ? sel.toString() : '').trim();
+    var rect = null;
+    if (text.length > 0 && sel && sel.rangeCount > 0) {
+      try {
+        var r = sel.getRangeAt(0).getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+          rect = { x: r.left, y: r.top, w: r.width, h: r.height };
+        }
+      } catch (e) {}
+    }
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoSelection) {
-      window.webkit.messageHandlers.echoSelection.postMessage(text);
+      window.webkit.messageHandlers.echoSelection.postMessage({ text: text, rect: rect });
     }
   }
 
@@ -1637,12 +1661,18 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     clearTimeout(resizeFollowTimer);
     resizeFollowTimer = setTimeout(function() {
       ensureSpokenMarkVisible(false);
+      if ((window.getSelection() || '').toString().trim().length > 0) {
+        postSelectionNow();
+      }
     }, 140);
   });
 
   var scrollTimer = null;
   window.addEventListener('scroll', function() {
     lastUserScrollAt = Date.now();
+    if ((window.getSelection() || '').toString().trim().length > 0) {
+      postSelectionNow();
+    }
     if (Date.now() < suppressScrollReportUntil || pendingRestoreRatio !== null) return;
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function() {

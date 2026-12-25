@@ -20,6 +20,14 @@ private enum ReaderPanel: String, Identifiable {
     var id: String { rawValue }
 }
 
+private struct SelectionBarSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
 private struct SearchHit: Identifiable {
     let id = UUID()
     let chapterIndex: Int
@@ -64,6 +72,8 @@ public struct BookReaderView: View {
     @State private var pdfPageIndex: Int = 0
     @State private var scrollRatio: Double = 0
     @State private var selectedText: String = ""
+    @State private var selectionRect: CGRect? = nil
+    @State private var selectionBarSize: CGSize = .zero
     @State private var activePanel: ReaderPanel?
     @State private var compactDrawerTab: CompactDrawerTab? = nil
     @State private var compactFontStripExpanded = false
@@ -191,23 +201,37 @@ public struct BookReaderView: View {
                             .ignoresSafeArea(.keyboard, edges: .bottom)
                             #endif
 
-                        VStack(spacing: 10) {
-                            if let toast = toastMessage {
-                                Text(toast)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(settings.theme.backgroundColor)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(settings.theme.textColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    .transition(.opacity)
-                            }
-
-                            if !selectedText.isEmpty && book.bookFormat == .epub {
+                        if !selectedText.isEmpty && book.bookFormat == .epub {
+                            GeometryReader { geo in
+                                let pos = floatingSelectionBarPosition(in: geo.size)
                                 selectionActionBar
+                                    .background(
+                                        GeometryReader { barGeo in
+                                            Color.clear.preference(key: SelectionBarSizeKey.self, value: barGeo.size)
+                                        }
+                                    )
+                                    .onPreferenceChange(SelectionBarSizeKey.self) { size in
+                                        if size.width > 0 && size.height > 0 {
+                                            selectionBarSize = size
+                                        }
+                                    }
+                                    .position(x: pos.x, y: pos.y)
+                                    .animation(.easeOut(duration: 0.14), value: selectionRect)
                             }
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+
+                        if let toast = toastMessage {
+                            Text(toast)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.backgroundColor)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(settings.theme.textColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 12)
+                                .transition(.opacity)
+                        }
                     }
 
                     if isSpeechBarVisible && showChrome {
@@ -743,8 +767,9 @@ public struct BookReaderView: View {
                 spokenSentence: speech.currentSentence,
                 initialScrollRatio: scrollRatio,
                 bridge: webBridge,
-                onSelectionChanged: { text in
+                onSelectionChanged: { text, rect in
                     selectedText = text
+                    selectionRect = text.isEmpty ? nil : rect
                 },
                 onScrollRatioChanged: { ratio in
                     scrollRatio = ratio
@@ -818,6 +843,55 @@ public struct BookReaderView: View {
     }
 
     // MARK: - Selection Floating Action Bar
+
+    /// 智能计算划词功能条锚点：
+    /// - macOS：优先贴在选区**下方**（让豆包/PopClip/Bob 等第三方工具条自然显示在选区上方，上下分离互不遮挡）
+    /// - iOS：优先贴在选区**上方**（避开系统拷贝/查询/翻译气泡在选区下方的位置，上下分离互不遮挡）
+    private func floatingSelectionBarPosition(in container: CGSize) -> CGPoint {
+        let barW = selectionBarSize.width > 0 ? selectionBarSize.width : (isCompactLayout ? 316 : 580)
+        let barH = selectionBarSize.height > 0 ? selectionBarSize.height : (isCompactLayout ? 60 : 44)
+        let edgePadX: CGFloat = isCompactLayout ? 10 : 16
+        let edgePadY: CGFloat = 12
+
+        guard let rect = selectionRect, container.width > 0, container.height > 0 else {
+            return CGPoint(
+                x: container.width / 2,
+                y: max(barH / 2 + edgePadY, container.height - barH / 2 - 14)
+            )
+        }
+
+        let minX = min(container.width / 2, barW / 2 + edgePadX)
+        let maxX = max(container.width / 2, container.width - barW / 2 - edgePadX)
+        let clampedX = min(max(rect.midX, minX), maxX)
+
+        let minY = barH / 2 + edgePadY
+        let maxY = max(minY, container.height - barH / 2 - edgePadY)
+
+        let desiredY: CGFloat
+        if isCompactLayout {
+            // iOS：优先放在选区上方（留出上方拖动手柄空间），与选区下方的系统菜单互不遮挡
+            let aboveY = rect.minY - 18 - barH / 2
+            if aboveY >= minY {
+                desiredY = aboveY
+            } else {
+                // 选区太靠顶时，放在系统菜单下方（预留 ~60pt 系统菜单高度）
+                let belowSystemMenuY = rect.maxY + 62 + barH / 2
+                desiredY = min(belowSystemMenuY, maxY)
+            }
+        } else {
+            // macOS：优先放在选区下方，让豆包/PopClip 等第三方划词栏稳居选区上方
+            let belowY = rect.maxY + 14 + barH / 2
+            if belowY <= maxY {
+                desiredY = belowY
+            } else {
+                // 选区贴近窗口底边时，翻到选区上方并留出第三方工具栏高度
+                let aboveWithClearanceY = rect.minY - 58 - barH / 2
+                desiredY = aboveWithClearanceY >= minY ? aboveWithClearanceY : max(minY, rect.minY - 14 - barH / 2)
+            }
+        }
+
+        return CGPoint(x: clampedX, y: min(max(desiredY, minY), maxY))
+    }
 
     private var selectionActionBar: some View {
         Group {
