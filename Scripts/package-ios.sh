@@ -4,10 +4,13 @@ cd "$(dirname "$0")/.."
 output="$PWD/Artifacts/Delivery-iOS"
 rm -rf "$output"
 mkdir -p "$output/Payload"
-xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -configuration Release \
+if ! xcodebuild -project EchoRead.xcodeproj -scheme EchoRead -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$output/DerivedData" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
-  build > "$output/build.log" 2>&1
+  build > "$output/build.log" 2>&1; then
+  tail -n 80 "$output/build.log" >&2
+  exit 1
+fi
 app="$output/DerivedData/Build/Products/Release-iphoneos/EchoRead.app"
 test -d "$app"
 ditto "$app" "$output/Payload/EchoRead.app"
