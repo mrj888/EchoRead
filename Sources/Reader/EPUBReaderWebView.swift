@@ -772,11 +772,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var isPhoneWidth = vw < 560;
     var effectiveTwoPage = cfg.twoPage && !isPhoneWidth;
     if (cfg.paginated) {
+      var maxPhonePad = Math.max(48, Math.floor(vw * 0.18));
+      var maxTwoPagePad = Math.max(48, Math.min(110, Math.floor((vw - 360) / 4)));
       var pad = isPhoneWidth
-        ? Math.min(Math.max(cfg.pad || 20, 14), 24)
+        ? Math.min(Math.max(cfg.pad || 20, 10), maxPhonePad)
         : (effectiveTwoPage
-          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.8), 28), Math.max(28, Math.min(52, Math.floor((vw - 400) / 4))))
-          : Math.min(Math.max(cfg.pad || 48, 28), 110));
+          ? Math.min(Math.max(cfg.pad || 44, 16), maxTwoPagePad)
+          : Math.min(Math.max(cfg.pad || 48, 16), 120));
       // Keep spread pitch exact: 2 * colW + 2 * gap === vw (so gap MUST equal pad * 2)
       var gap = pad * 2;
       var colW = effectiveTwoPage
@@ -803,14 +805,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         '}' +
         'img, figure, blockquote { break-inside: avoid; max-height: calc(100vh - 120px) !important; object-fit: contain; }';
     } else {
-      var scrollPad = isPhoneWidth ? Math.min(Math.max(cfg.pad || 20, 14), 24) : (cfg.pad || 48);
+      var maxScrollPhonePad = Math.max(48, Math.floor(vw * 0.18));
+      var scrollPad = isPhoneWidth
+        ? Math.min(Math.max(cfg.pad || 20, 10), maxScrollPhonePad)
+        : Math.min(Math.max(cfg.pad || 48, 16), 120);
       layoutCSS =
         'html { height: auto !important; overflow-y: auto !important; overflow-x: hidden !important; }' +
         'body {' +
         '  height: auto !important;' +
         '  margin: 0 auto !important;' +
         '  padding: ' + (isPhoneWidth ? '18px ' : '32px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
-        '  max-width: 720px !important;' +
+        '  max-width: ' + (isPhoneWidth ? 'none' : '820px') + ' !important;' +
         '  column-count: 1 !important;' +
         '  column-width: auto !important;' +
         '  column-rule: none !important;' +
@@ -851,7 +856,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  line-height: inherit !important;' +
       '}' +
       'b, strong { font-weight: 600 !important; }' +
-      'p { margin: ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
+      'p { margin: 0 0 ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'h1 { font-size: 1.48em !important; font-weight: 600 !important; }' +
       'h2 { font-size: 1.28em !important; font-weight: 600 !important; }' +
@@ -876,6 +881,15 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'body.echo-spotlight-active .echo-tts-host, body.echo-spotlight-active .echo-tts-host * { opacity: 1 !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
+    if (!window.__echoNormalizedIndent && document.body) {
+      window.__echoNormalizedIndent = true;
+      document.querySelectorAll('p').forEach(function(p) {
+        var first = p.firstChild;
+        if (first && first.nodeType === 3 && /^[\u3000]{2,}/.test(first.nodeValue || '')) {
+          first.nodeValue = (first.nodeValue || '').replace(/^[\u3000]+/, '');
+        }
+      });
+    }
     syncSpotlightClasses();
     setTimeout(function() {
       if (currentCfg && Math.abs(pageWidth() - vw) > 20) {

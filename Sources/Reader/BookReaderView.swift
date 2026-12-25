@@ -1836,7 +1836,7 @@ public struct BookReaderView: View {
                 HStack(spacing: 10) {
                     ReaderCapsuleSlider(
                         value: $settings.horizontalPadding,
-                        range: 16...72,
+                        range: 12...64,
                         step: 4,
                         leadingLabel: L10n.t("小", "S"),
                         trailingLabel: L10n.t("大", "L"),
