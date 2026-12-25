@@ -7,3 +7,7 @@ Artifacts/
 
 Windows/node_modules/
 Windows/dist/
+
+Android/.gradle/
+Android/app/build/
+Android/local.properties
