@@ -37,7 +37,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public private(set) var currentSentence: String = ""
     @Published public private(set) var currentIndex: Int = 0
     @Published public private(set) var totalSentences: Int = 0
-    @Published public private(set) var currentWordProgress: Double = 0
+    /// Intentionally NOT @Published: fires 5-15x/sec during playback and would otherwise re-render
+    /// the entire BookReaderView SwiftUI hierarchy on every spoken word. Use `onWordProgress` instead.
+    public private(set) var currentWordProgress: Double = 0
     @Published public private(set) var errorMessage: String? = nil
     @Published public var speedMultiplier: Float = 1.0 {
         didSet {
@@ -76,6 +78,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     public var onChapterFinished: (() -> Void)?
     public var onSentenceChanged: ((Int) -> Void)?
+    public var onWordProgress: ((Double) -> Void)?
     public var nowPlayingBookTitle: String = "阅声"
     public var nowPlayingChapterTitle: String = ""
 
@@ -836,12 +839,13 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             player.play()
 
             audioProgressTimer?.invalidate()
-            audioProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+            audioProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == token, let p = self.audioPlayer, p.duration > 0 else { return }
                     let ratio = min(max(p.currentTime / p.duration, 0), 1)
-                    if abs(ratio - self.currentWordProgress) >= 0.03 || ratio == 0 {
+                    if abs(ratio - self.currentWordProgress) >= 0.06 || ratio == 0 {
                         self.currentWordProgress = ratio
+                        self.onWordProgress?(ratio)
                     }
                 }
             }
@@ -874,8 +878,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         let ratio = min(max(Double(characterRange.location) / Double(total), 0), 1)
         Task { @MainActor in
             guard self.activeUtterance === utterance else { return }
-            if abs(ratio - self.currentWordProgress) >= 0.04 || ratio == 0 {
+            if abs(ratio - self.currentWordProgress) >= 0.06 || ratio == 0 {
                 self.currentWordProgress = ratio
+                self.onWordProgress?(ratio)
             }
         }
     }

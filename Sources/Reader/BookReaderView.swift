@@ -322,7 +322,13 @@ public struct BookReaderView: View {
                     }
                 }
                 book.progressFraction = computeProgressFraction()
-                try? modelContext.save()
+                // Avoid flushing SQLite synchronously on MainActor every 2-3s during playback;
+                // readingTicker (15s), pause/stop, resignActive, and onDisappear persist to disk.
+            }
+            speech.onWordProgress = { progress in
+                if settings.effectivePaginated && speech.state == .playing && spokenChapterIndex == chapterIndex {
+                    webBridge.updateSpokenProgress(progress)
+                }
             }
             recomputeChapterEstimate()
         }
@@ -353,11 +359,6 @@ public struct BookReaderView: View {
         .onChange(of: speech.state) { _, newState in
             if newState == .paused || newState == .idle {
                 persistProgress()
-            }
-        }
-        .onChange(of: speech.currentWordProgress) { _, progress in
-            if speech.state == .playing && spokenChapterIndex == chapterIndex {
-                webBridge.updateSpokenProgress(progress)
             }
         }
         .background(keyboardShortcutsLayer)
