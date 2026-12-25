@@ -165,11 +165,21 @@ fun ReaderScreen(
         if (parsedBook != null) persistCurrentProgress()
     }
 
-    // Wire speech callbacks
+    var lastSpokenPersistAtMs by remember { mutableStateOf(0L) }
+    var latestSpokenIdx by remember { mutableStateOf(book.lastSpokenSentenceIndex) }
+
+    // Wire speech callbacks (节流落盘：听书期间每 15 秒写一次盘，切章/暂停/退出立即落盘，避免每句触发整屏重组与磁盘 I/O)
     DisposableEffect(parsedBook, chapterIndex) {
         speech.nowPlayingBookTitle = book.title
         speech.nowPlayingChapterTitle = parsedBook?.chapters?.getOrNull(chapterIndex)?.title ?: book.title
-        speech.onSentenceChanged = { idx -> persistCurrentProgress(spokenSentIdx = idx) }
+        speech.onSentenceChanged = { idx ->
+            latestSpokenIdx = idx
+            val now = System.currentTimeMillis()
+            if (now - lastSpokenPersistAtMs >= 15_000L) {
+                lastSpokenPersistAtMs = now
+                persistCurrentProgress(spokenSentIdx = idx)
+            }
+        }
         speech.onChapterFinished = {
             val chapters = parsedBook?.chapters.orEmpty()
             if (chapterIndex + 1 < chapters.size) {
@@ -181,7 +191,9 @@ fun ReaderScreen(
                 speech.stop()
             }
         }
-        onDispose { }
+        onDispose {
+            persistCurrentProgress(spokenSentIdx = latestSpokenIdx)
+        }
     }
 
     // Sync WebView Spotlight highlight whenever spoken sentence changes

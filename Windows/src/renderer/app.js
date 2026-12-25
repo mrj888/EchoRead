@@ -805,7 +805,11 @@ function speakCurrentSentence() {
   if (currentBook) {
     currentBook.lastSpokenChapterIndex = speech.spokenChapterIndex;
     currentBook.lastSpokenSentenceIndex = speech.index;
-    persistDB();
+    const now = Date.now();
+    if (!speech.lastPersistAt || now - speech.lastPersistAt >= 15000) {
+      speech.lastPersistAt = now;
+      persistDB();
+    }
   }
   if (speech.spokenChapterIndex === currentChapterIndex) {
     highlightSpokenInDOM(sentence);
@@ -899,6 +903,10 @@ function pauseSpeech() {
   stopCustomAudio();
   speech.state = 'paused';
   window.echoAPI.setPowerBlocker(false);
+  if (currentBook) {
+    speech.lastPersistAt = Date.now();
+    persistDB();
+  }
   updateSpeechUI(speech.segments[speech.index] || '');
 }
 
@@ -913,6 +921,10 @@ function stopSpeech(resetSleep = true) {
   stopCustomAudio();
   speech.customPrefetch = null;
   speech.state = 'idle';
+  if (currentBook) {
+    speech.lastPersistAt = Date.now();
+    persistDB();
+  }
   window.echoAPI.setPowerBlocker(false);
   unwrapMarks('echo-tts');
   if (resetSleep) {
