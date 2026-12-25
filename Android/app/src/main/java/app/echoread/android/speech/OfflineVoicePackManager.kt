@@ -5,6 +5,7 @@ import android.net.Uri
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,19 +42,22 @@ sealed class VoicePackStatus {
 }
 
 object OfflineVoicePackManager {
-    const val PACK_ID = "echoread-kokoro-zh-v1.1-2spks"
+    const val PACK_ID = "echoread-matcha-zh-v1"
     const val FEMALE_VOICE_ID = "sherpa:zf_001"
     const val MALE_VOICE_ID = "sherpa:zm_009"
-    private const val EXPECTED_SIZE_BYTES = 101L * 1024L * 1024L
+    private const val EXPECTED_SIZE_BYTES = 115L * 1024L * 1024L
 
     private val MIRROR_URLS = listOf(
-        "魔搭国内高速" to "https://modelscope.cn/models/raymo1/echoread-voice-packs/resolve/master/echoread-kokoro-zh-v1.1-2spks.zip",
-        "GitHub 直连" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
-        "国内镜像 1" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
-        "国内镜像 2" to "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip"
+        "魔搭国内高速" to "https://modelscope.cn/models/raymo1/echoread-voice-packs/resolve/master/echoread-matcha-zh-v1.zip",
+        "GitHub 直连" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-v1.zip",
+        "国内镜像 1" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-v1.zip",
+        "国内镜像 2" to "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-v1.zip"
     )
 
-    private val REQUIRED_FILES = listOf(
+    private val MATCHA_REQUIRED_FILES = listOf(
+        "model-steps-3.onnx", "vocos-22khz-univ.onnx", "tokens.txt", "lexicon.txt", "dict"
+    )
+    private val KOKORO_REQUIRED_FILES = listOf(
         "model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-zh.txt", "espeak-ng-data", "dict"
     )
 
@@ -75,8 +79,19 @@ object OfflineVoicePackManager {
         return null
     }
 
+    private fun isMatchaModelDir(dir: File): Boolean =
+        dir.isDirectory && MATCHA_REQUIRED_FILES.all { File(dir, it).exists() }
+
+    private fun isKokoroModelDir(dir: File): Boolean =
+        dir.isDirectory && KOKORO_REQUIRED_FILES.all { File(dir, it).exists() }
+
     private fun isValidModelDir(dir: File): Boolean =
-        dir.isDirectory && REQUIRED_FILES.all { File(dir, it).exists() }
+        isMatchaModelDir(dir) || isKokoroModelDir(dir)
+
+    fun isMultiSpeakerInstalled(context: Context): Boolean {
+        val dir = resolvedModelDir(context) ?: return false
+        return isKokoroModelDir(dir)
+    }
 
     fun refreshStatus(context: Context) {
         val dir = resolvedModelDir(context)
@@ -528,27 +543,52 @@ object SherpaOnnxEngine {
         runCatching { existing?.release() }
 
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-        val kokoro = OfflineTtsKokoroModelConfig(
-            model = File(dir, "model.int8.onnx").absolutePath,
-            voices = File(dir, "voices.bin").absolutePath,
-            tokens = File(dir, "tokens.txt").absolutePath,
-            dataDir = File(dir, "espeak-ng-data").absolutePath,
-            lexicon = "${File(dir, "lexicon-us-en.txt").absolutePath},${File(dir, "lexicon-zh.txt").absolutePath}",
-            dictDir = File(dir, "dict").absolutePath,
-            lengthScale = 1.0f
-        )
-        val config = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
-                kokoro = kokoro,
-                numThreads = threads,
-                debug = false,
-                provider = "cpu"
-            ),
-            ruleFsts = listOf("date-zh.fst", "number-zh.fst")
-                .map { File(dir, it).absolutePath }
-                .joinToString(","),
-            maxNumSentences = 1
-        )
+        val config = if (File(dir, "model-steps-3.onnx").exists() && File(dir, "vocos-22khz-univ.onnx").exists()) {
+            val matcha = OfflineTtsMatchaModelConfig(
+                acousticModel = File(dir, "model-steps-3.onnx").absolutePath,
+                vocoder = File(dir, "vocos-22khz-univ.onnx").absolutePath,
+                lexicon = File(dir, "lexicon.txt").absolutePath,
+                tokens = File(dir, "tokens.txt").absolutePath,
+                dictDir = File(dir, "dict").absolutePath,
+                lengthScale = 1.0f
+            )
+            val fsts = listOf("date.fst", "number.fst")
+                .map { File(dir, it) }
+                .filter { it.exists() }
+                .joinToString(",") { it.absolutePath }
+            OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    matcha = matcha,
+                    numThreads = threads,
+                    debug = false,
+                    provider = "cpu"
+                ),
+                ruleFsts = fsts,
+                maxNumSentences = 1
+            )
+        } else {
+            val kokoro = OfflineTtsKokoroModelConfig(
+                model = File(dir, "model.int8.onnx").absolutePath,
+                voices = File(dir, "voices.bin").absolutePath,
+                tokens = File(dir, "tokens.txt").absolutePath,
+                dataDir = File(dir, "espeak-ng-data").absolutePath,
+                lexicon = "${File(dir, "lexicon-us-en.txt").absolutePath},${File(dir, "lexicon-zh.txt").absolutePath}",
+                dictDir = File(dir, "dict").absolutePath,
+                lengthScale = 1.0f
+            )
+            OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    kokoro = kokoro,
+                    numThreads = threads,
+                    debug = false,
+                    provider = "cpu"
+                ),
+                ruleFsts = listOf("date-zh.fst", "number-zh.fst")
+                    .map { File(dir, it).absolutePath }
+                    .joinToString(","),
+                maxNumSentences = 1
+            )
+        }
         val created = OfflineTts(assetManager = null, config = config)
         tts = created
         loadedDir = path

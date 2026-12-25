@@ -95,7 +95,7 @@ fun VoiceSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "阅声离线自然人声（1男1女）",
+                            "阅声极速离线自然女声（Matcha）",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = theme.textColor
@@ -104,7 +104,7 @@ fun VoiceSettingsSheet(
                             is VoicePackStatus.Installed -> "已安装 · ${st.sizeMB} MB"
                             is VoicePackStatus.Downloading -> "下载中"
                             is VoicePackStatus.Installing -> "解压中"
-                            else -> "约 101 MB"
+                            else -> "约 115 MB"
                         }
                         Text(badge, fontSize = 11.sp, color = theme.detailColor, fontWeight = FontWeight.Medium)
                     }
@@ -112,7 +112,7 @@ fun VoiceSettingsSheet(
                     when (val st = packStatus) {
                         is VoicePackStatus.NotInstalled -> {
                             Text(
-                                "基于 Apache-2.0 开源 Kokoro v1.1 精简双音色（中英混读），下载后飞行模式永久离线可用。",
+                                "基于 Apache-2.0 开源 Matcha 移动端极速模型（手机 CPU 0.3 秒出声、2.0x 倍速不卡），下载后飞行模式永久离线可用。",
                                 fontSize = 12.sp,
                                 color = theme.textColor.copy(alpha = 0.68f)
                             )
@@ -182,26 +182,28 @@ fun VoiceSettingsSheet(
                                         onSelectVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
                                         onDismiss()
                                     },
-                                    label = { Text("温润女声", fontSize = 12.sp) },
+                                    label = { Text("极速自然女声", fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
                                         selectedLabelColor = theme.detailColor,
                                         labelColor = theme.textColor
                                     )
                                 )
-                                FilterChip(
-                                    selected = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID,
-                                    onClick = {
-                                        onSelectVoice(OfflineVoicePackManager.MALE_VOICE_ID)
-                                        onDismiss()
-                                    },
-                                    label = { Text("沉稳男声", fontSize = 12.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
-                                        selectedLabelColor = theme.detailColor,
-                                        labelColor = theme.textColor
+                                if (OfflineVoicePackManager.isMultiSpeakerInstalled(context)) {
+                                    FilterChip(
+                                        selected = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID,
+                                        onClick = {
+                                            onSelectVoice(OfflineVoicePackManager.MALE_VOICE_ID)
+                                            onDismiss()
+                                        },
+                                        label = { Text("沉稳男声", fontSize = 12.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
+                                            selectedLabelColor = theme.detailColor,
+                                            labelColor = theme.textColor
+                                        )
                                     )
-                                )
+                                }
                                 Spacer(Modifier.weight(1f))
                                 TextButton(onClick = {
                                     if (selectedVoiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||

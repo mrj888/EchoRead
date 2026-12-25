@@ -358,7 +358,7 @@ class ReaderSpeechController(private val context: Context) {
                 cacheName = "custom_${key.sentenceIdx}_${System.nanoTime()}.mp3"
             )
         } else {
-            val sid = if (voiceId == OfflineVoicePackManager.MALE_VOICE_ID) 1 else 0
+            val sid = if (voiceId == OfflineVoicePackManager.MALE_VOICE_ID && OfflineVoicePackManager.isMultiSpeakerInstalled(context)) 1 else 0
             SherpaOnnxEngine.synthesizeSingleClauseToWavFile(
                 context = context,
                 clause = clauseText,
