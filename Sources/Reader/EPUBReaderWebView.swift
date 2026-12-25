@@ -389,6 +389,25 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     }
 }
 #else
+#if os(iOS)
+/// 隐藏 iOS WKWebView 选词时多余的系统白底「拷贝/查询/翻译」菜单（保留选词拖动手柄），
+/// 让阅声自带的深色 6 键气泡（复制/划线/写想法/分享/查词/听当前）像微信读书一样干净悬浮、零重叠。
+private final class EchoReaderIOSWKWebView: WKWebView {
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        false
+    }
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.remove(menu: .standardEdit)
+        builder.remove(menu: .lookup)
+        builder.remove(menu: .share)
+        builder.remove(menu: .replace)
+        builder.remove(menu: .format)
+    }
+}
+#endif
+
 public struct EPUBReaderWebView: UIViewRepresentable {
     public let url: URL
     public let root: URL
@@ -510,7 +529,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         webView.contextImageProvider = { [weak self] in self?.latestContextImage }
         webView.onContextAction = { [weak self] action in self?.onContextAction(action) }
         #else
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = EchoReaderIOSWKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .clear
