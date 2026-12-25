@@ -373,6 +373,49 @@ object SherpaOnnxEngine {
         }
     }
 
+    fun splitClausesForKokoro(text: String, maxChars: Int = 42): List<String> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.length <= maxChars) return listOf(trimmed)
+
+        val breakChars = setOf('，', ',', '；', ';', '：', ':', '、', '—', '…')
+        val rawPieces = mutableListOf<String>()
+        val cur = StringBuilder()
+        for (ch in trimmed) {
+            cur.append(ch)
+            if (ch in breakChars && cur.length >= 12) {
+                rawPieces.add(cur.toString())
+                cur.clear()
+            }
+        }
+        if (cur.isNotEmpty()) rawPieces.add(cur.toString())
+
+        val merged = mutableListOf<String>()
+        val buf = StringBuilder()
+        for (piece in rawPieces) {
+            if (buf.isNotEmpty() && buf.length + piece.length > maxChars) {
+                merged.add(buf.toString())
+                buf.clear()
+            }
+            if (piece.length > maxChars) {
+                if (buf.isNotEmpty()) {
+                    merged.add(buf.toString())
+                    buf.clear()
+                }
+                var i = 0
+                while (i < piece.length) {
+                    val end = (i + maxChars).coerceAtMost(piece.length)
+                    merged.add(piece.substring(i, end))
+                    i = end
+                }
+            } else {
+                buf.append(piece)
+            }
+        }
+        if (buf.isNotEmpty()) merged.add(buf.toString())
+        return merged.filter { it.isNotBlank() }
+    }
+
     suspend fun synthesizeToWavFile(
         context: Context,
         text: String,
@@ -382,16 +425,38 @@ object SherpaOnnxEngine {
         val modelDir = OfflineVoicePackManager.resolvedModelDir(context)
             ?: throw IllegalStateException("尚未下载阅声离线自然语音包，请在「音色」中一键下载或本地导入")
         val prepared = preprocessForKokoro(text)
-        val audio = synchronized(lock) {
+        val clauses = splitClausesForKokoro(prepared)
+        var sampleRate = 24000
+        val chunks = mutableListOf<FloatArray>()
+        var totalSamples = 0
+        synchronized(lock) {
             val engine = ensureLoadedLocked(modelDir)
-            engine.generate(text = prepared, sid = speakerId, speed = 1.0f)
+            clauses.forEachIndexed { idx, clause ->
+                val audio = engine.generate(text = clause, sid = speakerId, speed = 1.0f)
+                if (audio.samples.isNotEmpty() && audio.sampleRate > 0) {
+                    sampleRate = audio.sampleRate
+                    chunks.add(audio.samples)
+                    totalSamples += audio.samples.size
+                    if (idx + 1 < clauses.size) {
+                        val pauseSamples = (sampleRate * 0.045).toInt()
+                        chunks.add(FloatArray(pauseSamples))
+                        totalSamples += pauseSamples
+                    }
+                }
+            }
         }
-        if (audio.samples.isEmpty() || audio.sampleRate <= 0) {
+        if (totalSamples == 0) {
             throw IllegalStateException("离线语音合成失败")
+        }
+        val combined = FloatArray(totalSamples)
+        var offset = 0
+        for (chunk in chunks) {
+            System.arraycopy(chunk, 0, combined, offset, chunk.size)
+            offset += chunk.size
         }
         val outDir = File(context.cacheDir, "tts_audio").apply { mkdirs() }
         val outFile = File(outDir, cacheName)
-        writePCM16Wav(audio.samples, audio.sampleRate, outFile)
+        writePCM16Wav(combined, sampleRate, outFile)
         outFile
     }
 
