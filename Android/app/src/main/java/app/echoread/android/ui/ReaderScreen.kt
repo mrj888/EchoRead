@@ -867,6 +867,20 @@ fun ReaderScreen(
                                             Text("恢复默认", fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.65f))
                                         }
                                     }
+                                    TextButton(
+                                        onClick = {
+                                            activeDrawer = null
+                                            showVoiceMenu = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            "离线语音包（1男1女）· 自定义 TTS 接口  ›",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = theme.detailColor
+                                        )
+                                    }
                                 }
                             }
                             null -> Unit
