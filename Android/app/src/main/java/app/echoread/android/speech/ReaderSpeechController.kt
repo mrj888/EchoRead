@@ -11,9 +11,11 @@ import android.speech.tts.UtteranceProgressListener
 import app.echoread.android.core.ChinesePolyphoneEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,7 +57,9 @@ class ReaderSpeechController(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
     private var activeSynthJob: Job? = null
-    private var prefetchJob: Job? = null
+    private var inFlightPrefetchIdx: Int? = null
+    private var inFlightPrefetchVoice: String? = null
+    private var inFlightPrefetchDeferred: Deferred<File>? = null
     private val prefetchedFiles = ConcurrentHashMap<Int, File>()
 
     private var isReady = false
@@ -321,8 +325,10 @@ class ReaderSpeechController(private val context: Context) {
     }
 
     private fun clearPrefetchCache() {
-        prefetchJob?.cancel()
-        prefetchJob = null
+        inFlightPrefetchDeferred?.cancel()
+        inFlightPrefetchDeferred = null
+        inFlightPrefetchIdx = null
+        inFlightPrefetchVoice = null
         prefetchedFiles.values.forEach { runCatching { it.delete() } }
         prefetchedFiles.clear()
     }
@@ -392,19 +398,28 @@ class ReaderSpeechController(private val context: Context) {
         val cached = prefetchedFiles.remove(idx)
         if (cached != null && cached.exists()) {
             playAudioFile(cached, idx, voiceId, token)
-            schedulePrefetch(idx + 1, voiceId, token)
+            schedulePrefetch(idx, voiceId)
             return
         }
 
+        // 复用正在进行中的同句预合成任务，绝不在串行推理锁上重复二次合成
+        val reuseDeferred = if (inFlightPrefetchIdx == idx && inFlightPrefetchVoice == voiceId) {
+            val d = inFlightPrefetchDeferred
+            inFlightPrefetchDeferred = null
+            inFlightPrefetchIdx = null
+            inFlightPrefetchVoice = null
+            d
+        } else null
+
         activeSynthJob = scope.launch {
             try {
-                val file = synthesizeExternalAudio(spokenText, voiceId, idx)
+                val file = reuseDeferred?.await() ?: synthesizeExternalAudio(spokenText, voiceId, idx)
                 if (generation.get() != token || _uiState.value.state != SpeechPlayState.PLAYING) {
                     file.delete()
                     return@launch
                 }
                 playAudioFile(file, idx, voiceId, token)
-                schedulePrefetch(idx + 1, voiceId, token)
+                schedulePrefetch(idx, voiceId)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -418,21 +433,34 @@ class ReaderSpeechController(private val context: Context) {
         }
     }
 
-    private fun schedulePrefetch(nextIdx: Int, voiceId: String, token: Long) {
-        if (nextIdx >= segments.size || prefetchedFiles.containsKey(nextIdx)) return
-        prefetchJob?.cancel()
-        val nextRaw = segments[nextIdx]
+    private fun schedulePrefetch(sentenceIdx: Int, voiceId: String) {
+        val targetIdx = listOf(sentenceIdx + 1, sentenceIdx + 2)
+            .firstOrNull { it < segments.size && !prefetchedFiles.containsKey(it) } ?: return
+        if (inFlightPrefetchIdx == targetIdx && inFlightPrefetchVoice == voiceId) return
+        inFlightPrefetchDeferred?.cancel()
+        val nextRaw = segments[targetIdx]
         val nextSpoken = if (isEnglishBook) nextRaw else polyphones.prepareForSpeech(nextRaw)
-        prefetchJob = scope.launch {
+        val deferred = scope.async { synthesizeExternalAudio(nextSpoken, voiceId, targetIdx) }
+        inFlightPrefetchIdx = targetIdx
+        inFlightPrefetchVoice = voiceId
+        inFlightPrefetchDeferred = deferred
+        scope.launch {
             try {
-                val file = synthesizeExternalAudio(nextSpoken, voiceId, nextIdx)
-                if (generation.get() == token && selectedVoiceName == voiceId) {
-                    prefetchedFiles[nextIdx] = file
+                val file = deferred.await()
+                if (selectedVoiceName == voiceId && _uiState.value.state != SpeechPlayState.IDLE) {
+                    if (inFlightPrefetchIdx == targetIdx) {
+                        inFlightPrefetchIdx = null
+                        inFlightPrefetchVoice = null
+                        inFlightPrefetchDeferred = null
+                    }
+                    prefetchedFiles[targetIdx] = file
+                    if (targetIdx == sentenceIdx + 1 && _uiState.value.state == SpeechPlayState.PLAYING) {
+                        schedulePrefetch(sentenceIdx, voiceId)
+                    }
                 } else {
                     file.delete()
                 }
             } catch (_: Exception) {
-                // 预合成失败静默忽略，轮到该句时再报错或重试
             }
         }
     }

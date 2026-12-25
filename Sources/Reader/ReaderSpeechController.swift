@@ -86,8 +86,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private var audioPlayer: AVAudioPlayer?
     private var audioProgressTimer: Timer?
     private var activeAudioTask: Task<Void, Never>?
-    private var prefetchTask: Task<Void, Never>?
+    private var inFlightPrefetch: (index: Int, voiceID: String, task: Task<Data, Error>)?
     private var prefetchedAudio: [Int: Data] = [:]
+    private var audioSessionActive = false
     private var remoteCommandsInstalled = false
     private var segments: [SpeechSegment] = []
     private var isEnglishBook: Bool = false
@@ -135,9 +136,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             )
         }
         #elseif os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [])
-        try? session.setActive(true)
+        if !audioSessionActive {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [])
+            try? session.setActive(true)
+            audioSessionActive = true
+        }
         #endif
     }
 
@@ -150,6 +154,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         #elseif os(iOS)
         if deactivateAudioSession {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            audioSessionActive = false
         }
         #endif
     }
@@ -225,8 +230,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     private func clearPrefetchCache() {
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        inFlightPrefetch?.task.cancel()
+        inFlightPrefetch = nil
         prefetchedAudio.removeAll()
     }
 
@@ -782,18 +787,33 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         let voiceID = selectedVoiceIdentifier
         if let cached = prefetchedAudio.removeValue(forKey: sentenceIndex) {
             playSynthesizedAudio(cached, sentenceIndex: sentenceIndex, token: token)
-            schedulePrefetch(after: sentenceIndex, voiceID: voiceID, token: token)
+            schedulePrefetch(after: sentenceIndex, voiceID: voiceID)
             return
+        }
+
+        // 关键：如果上一句触发的后台预合成正在合成当前句，直接复用并等待该任务结果，
+        // 绝不在串行 C++ 推理队列上重复排队二次合成（根治短句接长句卡顿好几秒的问题）！
+        let existingTask: Task<Data, Error>?
+        if let inflight = inFlightPrefetch, inflight.index == sentenceIndex, inflight.voiceID == voiceID {
+            existingTask = inflight.task
+            inFlightPrefetch = nil
+        } else {
+            existingTask = nil
         }
 
         state = .preparing
         activeAudioTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let data = try await self.synthesizeSentenceAudio(spokenText: spokenText, voiceID: voiceID)
+                let data: Data
+                if let existingTask {
+                    data = try await existingTask.value
+                } else {
+                    data = try await self.synthesizeSentenceAudio(spokenText: spokenText, voiceID: voiceID)
+                }
                 guard !Task.isCancelled, self.generation == token else { return }
                 self.playSynthesizedAudio(data, sentenceIndex: sentenceIndex, token: token)
-                self.schedulePrefetch(after: sentenceIndex, voiceID: voiceID, token: token)
+                self.schedulePrefetch(after: sentenceIndex, voiceID: voiceID)
             } catch {
                 guard !Task.isCancelled, self.generation == token else { return }
                 self.state = .failed
@@ -803,23 +823,40 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
-    private func schedulePrefetch(after sentenceIndex: Int, voiceID: String, token: Int) {
-        let nextIndex = sentenceIndex + 1
-        guard nextIndex < segments.count, prefetchedAudio[nextIndex] == nil else { return }
-        prefetchTask?.cancel()
-        let nextSentence = segments[nextIndex].text
+    private func schedulePrefetch(after sentenceIndex: Int, voiceID: String) {
+        // 优先预合成下一句（i+1），如果 i+1 已在缓存里则继续预合成 i+2，确保连读不断流
+        let candidateIndices = [sentenceIndex + 1, sentenceIndex + 2]
+        guard let targetIdx = candidateIndices.first(where: { $0 < segments.count && prefetchedAudio[$0] == nil }) else {
+            return
+        }
+        if let inflight = inFlightPrefetch, inflight.index == targetIdx, inflight.voiceID == voiceID {
+            return
+        }
+        inFlightPrefetch?.task.cancel()
+        let nextSentence = segments[targetIdx].text
         let nextSpoken = isEnglishBook ? nextSentence : Self.correctChinesePronunciation(nextSentence)
-        prefetchTask = Task { [weak self] in
+
+        let task = Task<Data, Error> { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.synthesizeSentenceAudio(spokenText: nextSpoken, voiceID: voiceID)
+        }
+        inFlightPrefetch = (index: targetIdx, voiceID: voiceID, task: task)
+
+        Task { [weak self] in
             guard let self else { return }
-            do {
-                let data = try await self.synthesizeSentenceAudio(spokenText: nextSpoken, voiceID: voiceID)
-                guard !Task.isCancelled, self.generation == token, self.selectedVoiceIdentifier == voiceID else { return }
-                if self.prefetchedAudio.count > 2 {
-                    self.prefetchedAudio.removeAll()
+            if let data = try? await task.value {
+                guard self.selectedVoiceIdentifier == voiceID, self.state != .idle else { return }
+                if self.inFlightPrefetch?.index == targetIdx {
+                    self.inFlightPrefetch = nil
                 }
-                self.prefetchedAudio[nextIndex] = data
-            } catch {
-                // 预合成失败静默忽略，真正轮到该句时会正常报错或重试
+                if self.prefetchedAudio.count > 3 {
+                    self.prefetchedAudio = self.prefetchedAudio.filter { $0.key >= self.currentIndex }
+                }
+                self.prefetchedAudio[targetIdx] = data
+                // 预合成完 i+1 后顺手再预合成 i+2，形成两句双缓冲
+                if targetIdx == sentenceIndex + 1 && self.state == .playing {
+                    self.schedulePrefetch(after: sentenceIndex, voiceID: voiceID)
+                }
             }
         }
     }
