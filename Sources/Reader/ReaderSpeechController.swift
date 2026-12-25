@@ -25,7 +25,7 @@ public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
 }
 
 @MainActor
-public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     public struct CuratedVoice: Identifiable, Hashable, Sendable {
         public let id: String
         public let displayName: String
@@ -42,14 +42,26 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public var speedMultiplier: Float = 1.0 {
         didSet {
             UserDefaults.standard.set(speedMultiplier, forKey: "echoread.speech.speed")
-            if state == .playing { restartCurrentSentence() }
+            if let player = audioPlayer, player.isPlaying {
+                player.rate = min(max(speedMultiplier, 0.5), 2.0)
+                updateNowPlaying(isPlaying: true)
+            } else if state == .playing {
+                restartCurrentSentence()
+            }
         }
     }
     @Published public var selectedVoiceIdentifier: String = "" {
         didSet {
             UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "echoread.speech.voice")
             errorMessage = nil
+            clearPrefetchCache()
             if state == .playing { restartCurrentSentence() }
+        }
+    }
+    @Published public var customTTSConfig: CustomTTSConfig = CustomTTSConfig.load() {
+        didSet {
+            customTTSConfig.save()
+            clearPrefetchCache()
         }
     }
     @Published public var sleepOption: SleepTimerOption = .off {
@@ -63,6 +75,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     public var nowPlayingChapterTitle: String = ""
 
     private let synthesizer = AVSpeechSynthesizer()
+    private var audioPlayer: AVAudioPlayer?
+    private var audioProgressTimer: Timer?
+    private var activeAudioTask: Task<Void, Never>?
+    private var prefetchTask: Task<Void, Never>?
+    private var prefetchedAudio: [Int: Data] = [:]
     private var remoteCommandsInstalled = false
     private var segments: [SpeechSegment] = []
     private var isEnglishBook: Bool = false
@@ -172,10 +189,55 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     #endif
 
     public var activeVoiceLabel: String {
+        if selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID {
+            return L10n.t("阅声离线 · 温润女声", "EchoRead Offline · Female")
+        }
+        if selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
+            return L10n.t("阅声离线 · 沉稳男声", "EchoRead Offline · Male")
+        }
+        if selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier {
+            let v = customTTSConfig.voice.trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? L10n.t("自定义 TTS", "Custom TTS") : L10n.t("自定义 · \(v)", "Custom · \(v)")
+        }
         if let curated = Self.curatedVoices().first(where: { $0.id == selectedVoiceIdentifier }) {
             return curated.displayName
         }
-        return "自动优选"
+        return L10n.t("自动优选", "Auto")
+    }
+
+    private var isExternalAudioEngineSelected: Bool {
+        selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier
+            || selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+            || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID
+    }
+
+    private func clearPrefetchCache() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchedAudio.removeAll()
+    }
+
+    private func stopAudioPlayerOnly() {
+        activeAudioTask?.cancel()
+        activeAudioTask = nil
+        audioProgressTimer?.invalidate()
+        audioProgressTimer = nil
+        audioPlayer?.stop()
+        audioPlayer = nil
+    }
+
+    /// 试听自定义 `/v1/audio/speech` 接口或本地离线语音包
+    public func previewCustomTTS(config: CustomTTSConfig) async throws {
+        let sample = L10n.t("你好，这里是阅声自定义语音试听测试，祝你阅读愉快。", "Hello, this is an EchoRead custom voice test.")
+        let data = try await CustomTTSClient.synthesize(text: sample, speed: speedMultiplier, config: config)
+        beginBackgroundPlaybackProtection()
+        stopAudioPlayerOnly()
+        let player = try AVAudioPlayer(data: data)
+        player.enableRate = true
+        player.rate = min(max(speedMultiplier, 0.5), 2.0)
+        player.prepareToPlay()
+        self.audioPlayer = player
+        player.play()
     }
 
     private static var cachedCuratedVoices: [CuratedVoice]?
@@ -375,12 +437,13 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     public func pause() {
-        guard state == .playing else { return }
+        guard state == .playing || state == .preparing else { return }
         // 避开 Apple AVSpeechSynthesizer pauseSpeaking/continueSpeaking 在飞行模式或音频路由切换后复读单字的底层 Bug：
         // 暂停时直接安全清空底层音频缓冲并保留当前句索引，继续播放时从当前句干净重播。
         generation += 1
         activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
+        stopAudioPlayerOnly()
         state = .paused
         endBackgroundPlaybackProtection(deactivateAudioSession: false)
         updateNowPlaying(isPlaying: false)
@@ -415,6 +478,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         generation += 1
         activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
+        stopAudioPlayerOnly()
+        clearPrefetchCache()
         state = .idle
         currentSentence = ""
         errorMessage = nil
@@ -503,6 +568,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if wasActive {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        stopAudioPlayerOnly()
         errorMessage = nil
 
         let sentence = segments[currentIndex].text
@@ -512,6 +578,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         updateNowPlaying(isPlaying: true)
 
         let spokenText = isEnglishBook ? sentence : Self.correctChinesePronunciation(sentence)
+
+        if isExternalAudioEngineSelected {
+            speakCurrentWithExternalEngine(spokenText: spokenText, sentenceIndex: currentIndex, token: token)
+            return
+        }
+
         let utterance = AVSpeechUtterance(string: spokenText)
         utterance.voice = resolveVoice(for: sentence)
         utterance.volume = 1.0
@@ -669,6 +741,119 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 } else {
                     self.sleepRemainingSeconds = rem - 1
                 }
+            }
+        }
+    }
+
+    private func synthesizeSentenceAudio(spokenText: String, voiceID: String) async throws -> Data {
+        if voiceID == CustomTTSClient.voiceIdentifier {
+            return try await CustomTTSClient.synthesize(
+                text: spokenText,
+                speed: 1.0, // 语速交由 AVAudioPlayer.rate 实时无变调控制，改语速无需重新请求
+                config: customTTSConfig
+            )
+        }
+        let sid = (voiceID == OfflineVoicePackManager.maleVoiceID) ? 1 : 0
+        guard let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() else {
+            throw SherpaOnnxOfflineTTS.EngineError.voicePackNotInstalled
+        }
+        return try await SherpaOnnxOfflineTTS.shared.synthesizeWAV(
+            text: spokenText,
+            speakerID: sid,
+            speed: 1.0,
+            modelDirectory: modelDir
+        )
+    }
+
+    private func speakCurrentWithExternalEngine(spokenText: String, sentenceIndex: Int, token: Int) {
+        let voiceID = selectedVoiceIdentifier
+        if let cached = prefetchedAudio.removeValue(forKey: sentenceIndex) {
+            playSynthesizedAudio(cached, sentenceIndex: sentenceIndex, token: token)
+            schedulePrefetch(after: sentenceIndex, voiceID: voiceID, token: token)
+            return
+        }
+
+        state = .preparing
+        activeAudioTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let data = try await self.synthesizeSentenceAudio(spokenText: spokenText, voiceID: voiceID)
+                guard !Task.isCancelled, self.generation == token else { return }
+                self.playSynthesizedAudio(data, sentenceIndex: sentenceIndex, token: token)
+                self.schedulePrefetch(after: sentenceIndex, voiceID: voiceID, token: token)
+            } catch {
+                guard !Task.isCancelled, self.generation == token else { return }
+                self.state = .failed
+                self.errorMessage = error.localizedDescription
+                self.updateNowPlaying(isPlaying: false)
+            }
+        }
+    }
+
+    private func schedulePrefetch(after sentenceIndex: Int, voiceID: String, token: Int) {
+        let nextIndex = sentenceIndex + 1
+        guard nextIndex < segments.count, prefetchedAudio[nextIndex] == nil else { return }
+        prefetchTask?.cancel()
+        let nextSentence = segments[nextIndex].text
+        let nextSpoken = isEnglishBook ? nextSentence : Self.correctChinesePronunciation(nextSentence)
+        prefetchTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let data = try await self.synthesizeSentenceAudio(spokenText: nextSpoken, voiceID: voiceID)
+                guard !Task.isCancelled, self.generation == token, self.selectedVoiceIdentifier == voiceID else { return }
+                if self.prefetchedAudio.count > 2 {
+                    self.prefetchedAudio.removeAll()
+                }
+                self.prefetchedAudio[nextIndex] = data
+            } catch {
+                // 预合成失败静默忽略，真正轮到该句时会正常报错或重试
+            }
+        }
+    }
+
+    private func playSynthesizedAudio(_ data: Data, sentenceIndex: Int, token: Int) {
+        guard generation == token else { return }
+        do {
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            player.enableRate = true
+            player.rate = min(max(speedMultiplier, 0.5), 2.0)
+            player.prepareToPlay()
+            audioPlayer = player
+            state = .playing
+            errorMessage = nil
+            updateNowPlaying(isPlaying: true)
+            player.play()
+
+            audioProgressTimer?.invalidate()
+            audioProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == token, let p = self.audioPlayer, p.duration > 0 else { return }
+                    let ratio = min(max(p.currentTime / p.duration, 0), 1)
+                    if abs(ratio - self.currentWordProgress) >= 0.03 || ratio == 0 {
+                        self.currentWordProgress = ratio
+                    }
+                }
+            }
+        } catch {
+            state = .failed
+            errorMessage = L10n.t("音频解码失败：\(error.localizedDescription)", "Audio decode failed: \(error.localizedDescription)")
+            updateNowPlaying(isPlaying: false)
+        }
+    }
+
+    nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            guard self.audioPlayer === player else { return }
+            self.audioProgressTimer?.invalidate()
+            self.audioProgressTimer = nil
+            self.audioPlayer = nil
+            guard self.state == .playing else { return }
+            if self.currentIndex + 1 < self.segments.count {
+                self.currentIndex += 1
+                self.speakCurrent()
+            } else {
+                self.handleEndOfChapter()
             }
         }
     }

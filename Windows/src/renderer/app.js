@@ -656,11 +656,85 @@ function curatedWindowsVoices() {
   }).sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, 'zh-CN'));
 }
 
+function normalizeCustomTTSUrl(raw) {
+  let u = String(raw || '').trim();
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+  u = u.replace(/\/+$/, '');
+  if (!/\/audio\/speech$/i.test(u)) {
+    if (/\/v1$/i.test(u)) u += '/audio/speech';
+    else {
+      try {
+        const parsed = new URL(u);
+        if (!parsed.pathname || parsed.pathname === '/') u += '/v1/audio/speech';
+      } catch (_) {}
+    }
+  }
+  return u;
+}
+
+function getCustomTTSConfig() {
+  const s = db?.settings || {};
+  return {
+    url: normalizeCustomTTSUrl(s.customTTSUrl || ''),
+    rawUrl: s.customTTSUrl || '',
+    model: (s.customTTSModel || 'kokoro').trim() || 'kokoro',
+    voice: (s.customTTSVoice || 'zf_001').trim() || 'zf_001',
+    apiKey: (s.customTTSApiKey || '').trim(),
+  };
+}
+
+async function fetchCustomTTSBlob(text, cfg) {
+  if (!cfg.url) throw new Error('请先填写自定义 TTS 接口地址');
+  const headers = { 'Content-Type': 'application/json' };
+  if (cfg.apiKey) headers['Authorization'] = `Bearer ${cfg.apiKey}`;
+  const resp = await fetch(cfg.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: cfg.model,
+      input: text,
+      voice: cfg.voice,
+      response_format: 'mp3',
+      speed: 1.0,
+    }),
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`HTTP ${resp.status}${errText ? '：' + errText.slice(0, 80) : ''}`);
+  }
+  const blob = await resp.blob();
+  if (!blob || blob.size < 64) throw new Error('接口未返回有效音频数据');
+  return blob;
+}
+
+function stopCustomAudio() {
+  if (speech.customAudio) {
+    try {
+      speech.customAudio.pause();
+      speech.customAudio.src = '';
+    } catch (_) {}
+    speech.customAudio = null;
+  }
+  if (speech.customAudioUrl) {
+    try { URL.revokeObjectURL(speech.customAudioUrl); } catch (_) {}
+    speech.customAudioUrl = null;
+  }
+}
+
 function populateVoiceSelect() {
   speech.voices = curatedWindowsVoices();
   const sel = $('speech-voice');
   const current = db?.settings?.speechVoiceURI || '';
   sel.innerHTML = `<option value="">自动优选（中文书不切英文，英文书自动切英文）</option>`;
+  const customCfg = getCustomTTSConfig();
+  if (customCfg.url) {
+    const opt = document.createElement('option');
+    opt.value = 'custom:openai';
+    opt.textContent = `自定义 TTS 接口（${customCfg.voice}）`;
+    if (current === 'custom:openai') opt.selected = true;
+    sel.appendChild(opt);
+  }
   for (const v of speech.voices) {
     const opt = document.createElement('option');
     opt.value = v.uri;
@@ -720,7 +794,8 @@ function speakCurrentSentence() {
   }
   speech.generation += 1;
   const token = speech.generation;
-  window.speechSynthesis.cancel();
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  stopCustomAudio();
 
   const sentence = speech.segments[speech.index];
   speech.state = 'playing';
@@ -737,6 +812,12 @@ function speakCurrentSentence() {
   }
 
   const spokenText = speech.isEnglishBook ? sentence : correctChinesePronunciation(sentence);
+
+  if ((db.settings.speechVoiceURI || '') === 'custom:openai') {
+    speakCurrentWithCustomTTS(spokenText, speech.index, token);
+    return;
+  }
+
   const u = new SpeechSynthesisUtterance(spokenText);
   const voice = resolveSpeechVoice();
   if (voice) u.voice = voice;
@@ -754,10 +835,68 @@ function speakCurrentSentence() {
   }, 50);
 }
 
+function speakCurrentWithCustomTTS(spokenText, idx, token) {
+  const cfg = getCustomTTSConfig();
+  const playBlob = (blob) => {
+    if (speech.generation !== token || speech.state !== 'playing') return;
+    stopCustomAudio();
+    const url = URL.createObjectURL(blob);
+    speech.customAudioUrl = url;
+    const audio = new Audio(url);
+    audio.playbackRate = db.settings.speechSpeed || 1.0;
+    speech.customAudio = audio;
+    audio.onended = () => {
+      if (speech.generation !== token || speech.state !== 'playing') return;
+      speech.index += 1;
+      speakCurrentSentence();
+    };
+    audio.onerror = () => {
+      if (speech.generation !== token) return;
+      showToast('自定义 TTS 音频播放失败');
+      pauseSpeech();
+    };
+    audio.play().catch((err) => {
+      if (speech.generation !== token) return;
+      showToast('自定义 TTS 播放失败：' + (err?.message || err));
+      pauseSpeech();
+    });
+
+    // 后台预取下一句，切句零缝隙
+    const nextIdx = idx + 1;
+    if (nextIdx < speech.segments.length && (!speech.customPrefetch || speech.customPrefetch.idx !== nextIdx)) {
+      const nextRaw = speech.segments[nextIdx];
+      const nextSpoken = speech.isEnglishBook ? nextRaw : correctChinesePronunciation(nextRaw);
+      fetchCustomTTSBlob(nextSpoken, cfg)
+        .then((nextBlob) => {
+          if (speech.generation === token) {
+            speech.customPrefetch = { idx: nextIdx, blob: nextBlob };
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  if (speech.customPrefetch && speech.customPrefetch.idx === idx && speech.customPrefetch.blob) {
+    const cached = speech.customPrefetch.blob;
+    speech.customPrefetch = null;
+    playBlob(cached);
+    return;
+  }
+
+  fetchCustomTTSBlob(spokenText, cfg)
+    .then(playBlob)
+    .catch((err) => {
+      if (speech.generation !== token) return;
+      showToast('自定义 TTS 请求失败：' + (err?.message || err));
+      pauseSpeech();
+    });
+}
+
 function pauseSpeech() {
   if (speech.state !== 'playing') return;
   speech.generation += 1;
-  window.speechSynthesis.cancel();
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  stopCustomAudio();
   speech.state = 'paused';
   window.echoAPI.setPowerBlocker(false);
   updateSpeechUI(speech.segments[speech.index] || '');
@@ -771,6 +910,8 @@ function resumeSpeech() {
 function stopSpeech(resetSleep = true) {
   speech.generation += 1;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
+  stopCustomAudio();
+  speech.customPrefetch = null;
   speech.state = 'idle';
   window.echoAPI.setPowerBlocker(false);
   unwrapMarks('echo-tts');
@@ -1260,6 +1401,78 @@ function showSettingsPanel() {
     };
     gSpace.append(lhRow, padRow, indentRow);
     body.appendChild(gSpace);
+
+    // 4.5 自定义 TTS 接口（OpenAI /v1/audio/speech 兼容）
+    const gCustomTTS = document.createElement('div');
+    gCustomTTS.className = 'settings-group';
+    gCustomTTS.innerHTML = `<div class="settings-label">自定义 TTS 接口（OpenAI /v1/audio/speech）</div>`;
+    const mkInput = (placeholder, val, type = 'text') => {
+      const inp = document.createElement('input');
+      inp.type = type;
+      inp.placeholder = placeholder;
+      inp.value = val || '';
+      inp.style.cssText = 'width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.28);background:transparent;color:inherit;font-size:12.5px;margin-bottom:7px;';
+      return inp;
+    };
+    const inpUrl = mkInput('接口地址（如 http://127.0.0.1:8880/v1/audio/speech）', s.customTTSUrl);
+    const inpModel = mkInput('Model（如 kokoro / tts-1 / cosyvoice）', s.customTTSModel || 'kokoro');
+    const inpVoice = mkInput('Voice 音色名（如 zf_001 / zm_009 / alloy）', s.customTTSVoice || 'zf_001');
+    const inpKey = mkInput('API Key（本机/局域网服务可留空）', s.customTTSApiKey, 'password');
+
+    const saveCustomCfg = () => {
+      s.customTTSUrl = inpUrl.value.trim();
+      s.customTTSModel = inpModel.value.trim() || 'kokoro';
+      s.customTTSVoice = inpVoice.value.trim() || 'zf_001';
+      s.customTTSApiKey = inpKey.value.trim();
+      speech.customPrefetch = null;
+      persistDB();
+      populateVoiceSelect();
+    };
+    [inpUrl, inpModel, inpVoice, inpKey].forEach((el) => { el.onchange = saveCustomCfg; });
+
+    const ttsBtnRow = document.createElement('div');
+    ttsBtnRow.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:2px;';
+    const testBtn = document.createElement('button');
+    testBtn.className = 'chip-btn';
+    testBtn.textContent = '试听测试';
+    const enableBtn = document.createElement('button');
+    enableBtn.className = `chip-btn${s.speechVoiceURI === 'custom:openai' ? ' active' : ''}`;
+    enableBtn.textContent = s.speechVoiceURI === 'custom:openai' ? '当前已启用' : '启用此接口';
+    const statusSpan = document.createElement('span');
+    statusSpan.style.cssText = 'font-size:12px;opacity:0.8;';
+
+    testBtn.onclick = async () => {
+      saveCustomCfg();
+      testBtn.disabled = true;
+      statusSpan.textContent = '请求中…';
+      try {
+        const blob = await fetchCustomTTSBlob('你好，这里是阅声自定义语音试听测试，祝你阅读愉快。', getCustomTTSConfig());
+        const url = URL.createObjectURL(blob);
+        const a = new Audio(url);
+        a.onended = () => URL.revokeObjectURL(url);
+        await a.play();
+        statusSpan.textContent = '✓ 试听成功';
+      } catch (err) {
+        statusSpan.textContent = '✕ ' + (err?.message || err);
+      } finally {
+        testBtn.disabled = false;
+      }
+    };
+    enableBtn.onclick = () => {
+      saveCustomCfg();
+      if (!getCustomTTSConfig().url) {
+        statusSpan.textContent = '请先填写接口地址';
+        return;
+      }
+      s.speechVoiceURI = 'custom:openai';
+      persistDB();
+      populateVoiceSelect();
+      showToast('已切换为自定义 TTS 接口朗读');
+      showSettingsPanel();
+    };
+    ttsBtnRow.append(testBtn, enableBtn, statusSpan);
+    gCustomTTS.append(inpUrl, inpModel, inpVoice, inpKey, ttsBtnRow);
+    body.appendChild(gCustomTTS);
 
     // 5. 关于与更新
     const gAbout = document.createElement('div');

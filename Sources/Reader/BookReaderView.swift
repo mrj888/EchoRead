@@ -42,6 +42,7 @@ public struct BookReaderView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @ObservedObject private var settings = ReaderSettingsStore.shared
+    @ObservedObject private var voicePack = OfflineVoicePackManager.shared
     @StateObject private var speech = ReaderSpeechController()
     @StateObject private var webBridge = EPUBWebBridge()
 
@@ -88,6 +89,9 @@ public struct BookReaderView: View {
     @State private var showChrome = true
     @State private var showLeftRail = true
     @State private var showSpeechSettings = false
+    @State private var showVoicePackImporter = false
+    @State private var isTestingCustomTTS = false
+    @State private var customTTSTestStatus: String? = nil
     @State private var customSleepMinutesText = ""
     @State private var sliderDragFraction: Double? = nil
     @State private var toastMessage: String?
@@ -1107,11 +1111,50 @@ public struct BookReaderView: View {
 
     private var speechVoiceMenu: some View {
         Menu {
+            if voicePack.status.isInstalled {
+                Button {
+                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                } label: {
+                    HStack {
+                        Text(L10n.t("阅声离线 · 温润女声（自然）", "EchoRead Offline · Female"))
+                        if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID { Image(systemName: "checkmark") }
+                    }
+                }
+                Button {
+                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
+                } label: {
+                    HStack {
+                        Text(L10n.t("阅声离线 · 沉稳男声（自然）", "EchoRead Offline · Male"))
+                        if speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID { Image(systemName: "checkmark") }
+                    }
+                }
+                Divider()
+            } else {
+                Button {
+                    togglePanel(.settings)
+                } label: {
+                    Label(L10n.t("下载阅声离线自然人声（1男1女）…", "Download Offline Natural Voices…"), systemImage: "arrow.down.circle")
+                }
+                Divider()
+            }
+
+            if speech.customTTSConfig.isConfigured {
+                Button {
+                    speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
+                } label: {
+                    HStack {
+                        Text(L10n.t("自定义接口 · \(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)", "Custom API · \(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)"))
+                        if speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier { Image(systemName: "checkmark") }
+                    }
+                }
+                Divider()
+            }
+
             Button {
                 speech.selectedVoiceIdentifier = ""
             } label: {
                 HStack {
-                    Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)"))
+                    Text(L10n.t("系统自动优选（中文书不切英文）", "System Auto (Match Book Language)"))
                     if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
                 }
             }
@@ -1410,7 +1453,14 @@ public struct BookReaderView: View {
                     .foregroundStyle(settings.theme.textColor.opacity(0.85))
                 Spacer()
                 Picker("", selection: $speech.selectedVoiceIdentifier) {
-                    Text(L10n.t("自动优选", "Auto")).tag("")
+                    if voicePack.status.isInstalled {
+                        Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
+                        Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                    }
+                    if speech.customTTSConfig.isConfigured {
+                        Text(L10n.t("自定义接口 · \(speech.customTTSConfig.voice.isEmpty ? "TTS" : speech.customTTSConfig.voice)", "Custom · \(speech.customTTSConfig.voice.isEmpty ? "TTS" : speech.customTTSConfig.voice)")).tag(CustomTTSClient.voiceIdentifier)
+                    }
+                    Text(L10n.t("系统自动优选", "System Auto")).tag("")
                     ForEach(ReaderSpeechController.curatedVoices()) { voice in
                         Text(voice.displayName).tag(voice.id)
                     }
@@ -3573,21 +3623,208 @@ public struct BookReaderView: View {
                     Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
                         .tint(settings.theme.detailColor)
                     Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
-                        Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)")).tag("")
+                        if voicePack.status.isInstalled {
+                            Text(L10n.t("阅声离线 · 温润女声（Kokoro 自然）", "EchoRead Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
+                            Text(L10n.t("阅声离线 · 沉稳男声（Kokoro 自然）", "EchoRead Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                        }
+                        if speech.customTTSConfig.isConfigured {
+                            Text(L10n.t("自定义 TTS 接口（\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)）", "Custom TTS (\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice))")).tag(CustomTTSClient.voiceIdentifier)
+                        }
+                        Text(L10n.t("系统自动优选（中文书不切英文）", "System Auto (Match Book Language)")).tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in
                             Text(voice.displayName).tag(voice.id)
                         }
                     }
+
+                    // 阅声离线自然语音包（Kokoro v1.1 精简双音色 · Apache-2.0 · 飞行模式永久离线）
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            if case .installed(let mb) = voicePack.status {
+                                Text(L10n.t("已安装 · \(mb) MB", "Installed · \(mb) MB"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(settings.theme.detailColor)
+                            }
+                        }
+
+                        switch voicePack.status {
+                        case .notInstalled:
+                            Text(L10n.t("约 101 MB，含精选温润女声与沉稳男声（中英混读），下载后飞行模式永久离线可用。", "~101 MB (1 Female + 1 Male, ZH+EN). 100% offline in airplane mode."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 10) {
+                                Button {
+                                    voicePack.startDownload()
+                                } label: {
+                                    Label(L10n.t("一键下载", "Download"), systemImage: "arrow.down.circle.fill")
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(settings.theme.detailColor)
+
+                                Button {
+                                    showVoicePackImporter = true
+                                } label: {
+                                    Label(L10n.t("本地导入 .zip", "Import .zip"), systemImage: "folder")
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                            }
+
+                        case .downloading(let progress, let detail):
+                            ProgressView(value: progress)
+                                .tint(settings.theme.detailColor)
+                            HStack {
+                                Text(detail)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                                    voicePack.cancelDownload()
+                                }
+                                .font(.caption)
+                            }
+
+                        case .installing:
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(L10n.t("正在解压并校验离线模型…", "Extracting & verifying model…"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                        case .installed:
+                            HStack(spacing: 8) {
+                                Button {
+                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                                } label: {
+                                    Text(L10n.t("温润女声", "Female"))
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID ? settings.theme.detailColor : .secondary)
+
+                                Button {
+                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
+                                } label: {
+                                    Text(L10n.t("沉稳男声", "Male"))
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID ? settings.theme.detailColor : .secondary)
+
+                                Spacer()
+
+                                Button(L10n.t("删除语音包", "Remove"), role: .destructive) {
+                                    if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+                                        || speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
+                                        speech.selectedVoiceIdentifier = ""
+                                    }
+                                    voicePack.deleteVoicePack()
+                                }
+                                .font(.caption)
+                            }
+
+                        case .failed(let msg):
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            HStack(spacing: 10) {
+                                Button(L10n.t("重试下载", "Retry")) {
+                                    voicePack.startDownload()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(settings.theme.detailColor)
+                                .font(.caption)
+
+                                Button(L10n.t("本地导入 .zip", "Import .zip")) {
+                                    showVoicePackImporter = true
+                                }
+                                .buttonStyle(.bordered)
+                                .font(.caption)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+
                     Text(L10n.t(
-                        "说明：「自动优选」按整章语言匹配人声，中文书中出现英文段落不会中途切换人声；检测到整本英文书时自动使用英文人声。标注「仅读英文书」的音色仅适用于英文书籍。",
-                        "Auto matches the book's language per chapter without switching mid-sentence on mixed text."
+                        "提示：也可保留系统免费人声（在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载 悦 / 丽莲 / 翰）。",
+                        "Tip: You can also keep Apple system voices (Settings → Accessibility → Spoken Content → Voices)."
                     ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(L10n.t(
-                        "提示：如需更多免费自然人声（如 悦、丽莲、翰），可在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载苹果高品质语音，重启阅声即可使用。",
-                        "Tip: Download free Apple Premium voices in System Settings → Accessibility → Spoken Content → Voices."
-                    ))
+                }
+
+                Section(L10n.t("自定义 TTS 接口（OpenAI /v1/audio/speech）", "Custom TTS API (/v1/audio/speech)")) {
+                    TextField(L10n.t("接口地址（如 http://127.0.0.1:8880/v1/audio/speech）", "Endpoint URL (e.g. http://127.0.0.1:8880/v1/audio/speech)"), text: $speech.customTTSConfig.endpointURL)
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    TextField(L10n.t("Model（如 kokoro / tts-1 / cosyvoice）", "Model (e.g. kokoro / tts-1)"), text: $speech.customTTSConfig.model)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    TextField(L10n.t("Voice 音色名（如 zf_001 / zm_009 / alloy）", "Voice (e.g. zf_001 / alloy)"), text: $speech.customTTSConfig.voice)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    SecureField(L10n.t("API Key（本机/局域网服务可留空）", "API Key (optional for local server)"), text: $speech.customTTSConfig.apiKey)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            guard !isTestingCustomTTS else { return }
+                            isTestingCustomTTS = true
+                            customTTSTestStatus = nil
+                            let cfg = speech.customTTSConfig
+                            Task {
+                                do {
+                                    try await speech.previewCustomTTS(config: cfg)
+                                    customTTSTestStatus = L10n.t("✓ 试听成功，接口正常", "✓ Test succeeded")
+                                } catch {
+                                    customTTSTestStatus = "✕ \(error.localizedDescription)"
+                                }
+                                isTestingCustomTTS = false
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isTestingCustomTTS {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "play.circle")
+                                }
+                                Text(L10n.t("试听测试", "Test Voice"))
+                            }
+                            .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
+
+                        Button {
+                            speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
+                            showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
+                        } label: {
+                            Text(speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(settings.theme.detailColor)
+                        .disabled(!speech.customTTSConfig.isConfigured)
+                    }
+
+                    if let statusText = customTTSTestStatus {
+                        Text(statusText)
+                            .font(.caption)
+                            .foregroundStyle(statusText.hasPrefix("✓") ? settings.theme.detailColor : .red)
+                    }
+
+                    Text(L10n.t("支持本机或局域网运行的 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或任意 OpenAI 兼容服务。", "Compatible with local/LAN Kokoro-FastAPI, VoiceStudio, CosyVoice, Fish Speech, GPT-SoVITS, or OpenAI."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -3604,6 +3841,15 @@ public struct BookReaderView: View {
             .formStyle(.grouped)
             .navigationTitle(L10n.t("排版与主题", "Appearance"))
             .toolbar { Button(L10n.t("完成", "Done")) { activePanel = nil } }
+            .fileImporter(
+                isPresented: $showVoicePackImporter,
+                allowedContentTypes: [.zip],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    voicePack.importLocalZip(from: url)
+                }
+            }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)

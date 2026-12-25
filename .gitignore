@@ -10,4 +10,5 @@ Windows/dist/
 
 Android/.gradle/
 Android/app/build/
+Android/app/libs/*.aar
 Android/local.properties

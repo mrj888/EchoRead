@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -29,6 +31,10 @@ android {
         targetSdk = 35
         versionCode = 20401
         versionName = "2.4.1"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -72,8 +78,23 @@ android {
     }
 }
 
+val ensureSherpaOnnxAar by tasks.registering {
+    val aarFile = file("libs/sherpa-onnx-2.0.4.aar")
+    outputs.file(aarFile)
+    doLast {
+        if (!aarFile.exists() || aarFile.length() < 10_000_000L) {
+            aarFile.parentFile.mkdirs()
+            val conn = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar").toURL().openConnection()
+            conn.getInputStream().use { input ->
+                aarFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+
 tasks.named("preBuild") {
     dependsOn(syncSharedAssets)
+    dependsOn(ensureSherpaOnnxAar)
 }
 
 dependencies {
@@ -92,6 +113,7 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.zxing:core:3.5.3")
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

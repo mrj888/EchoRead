@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.echoread.android.core.*
+import app.echoread.android.speech.CustomTTSClient
+import app.echoread.android.speech.OfflineVoicePackManager
 import app.echoread.android.speech.ReaderSpeechController
 import app.echoread.android.speech.SpeechPlayState
 import kotlinx.coroutines.Dispatchers
@@ -473,34 +475,20 @@ fun ReaderScreen(
                                     shape = RoundedCornerShape(8.dp),
                                     color = theme.textColor.copy(alpha = 0.08f)
                                 ) {
+                                    val voiceLabel = when (settings.speechVoiceName) {
+                                        OfflineVoicePackManager.FEMALE_VOICE_ID -> "离线 · 温润女声"
+                                        OfflineVoicePackManager.MALE_VOICE_ID -> "离线 · 沉稳男声"
+                                        CustomTTSClient.VOICE_ID -> "自定义 TTS"
+                                        else -> availableVoices.firstOrNull { it.id == settings.speechVoiceName }?.label?.take(10)
+                                            ?: "音色：系统离线"
+                                    }
                                     Text(
-                                        text = availableVoices.firstOrNull { it.id == settings.speechVoiceName }?.label?.take(10)
-                                            ?: "音色：系统离线",
+                                        text = voiceLabel,
                                         fontSize = 11.sp,
                                         color = theme.textColor.copy(alpha = 0.85f),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         maxLines = 1
                                     )
-                                }
-                                DropdownMenu(expanded = showVoiceMenu, onDismissRequest = { showVoiceMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("自动优选（系统默认）") },
-                                        onClick = {
-                                            speech.setVoice("")
-                                            onUpdateSettings(settings.copy(speechVoiceName = ""))
-                                            showVoiceMenu = false
-                                        }
-                                    )
-                                    availableVoices.forEach { v ->
-                                        DropdownMenuItem(
-                                            text = { Text(v.label) },
-                                            onClick = {
-                                                speech.setVoice(v.id)
-                                                onUpdateSettings(settings.copy(speechVoiceName = v.id))
-                                                showVoiceMenu = false
-                                            }
-                                        )
-                                    }
                                 }
                             }
                             Box {
@@ -1175,6 +1163,20 @@ fun ReaderScreen(
             contextBefore = before,
             contextAfter = after,
             onDismiss = { shareCardHighlight = null }
+        )
+    }
+
+    if (showVoiceMenu) {
+        VoiceSettingsSheet(
+            theme = theme,
+            speech = speech,
+            selectedVoiceId = settings.speechVoiceName,
+            availableSystemVoices = availableVoices,
+            onSelectVoice = { id ->
+                speech.setVoice(id)
+                onUpdateSettings(settings.copy(speechVoiceName = id))
+            },
+            onDismiss = { showVoiceMenu = false }
         )
     }
 

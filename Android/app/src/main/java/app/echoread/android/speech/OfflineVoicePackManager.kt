@@ -1,0 +1,336 @@
+package app.echoread.android.speech
+
+import android.content.Context
+import android.net.Uri
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.ZipInputStream
+
+sealed class VoicePackStatus {
+    data object NotInstalled : VoicePackStatus()
+    data class Downloading(val progress: Float, val detail: String) : VoicePackStatus()
+    data object Installing : VoicePackStatus()
+    data class Installed(val sizeMB: Int) : VoicePackStatus()
+    data class Failed(val message: String) : VoicePackStatus()
+
+    val isInstalled: Boolean get() = this is Installed
+    val isBusy: Boolean get() = this is Downloading || this is Installing
+}
+
+object OfflineVoicePackManager {
+    const val PACK_ID = "echoread-kokoro-zh-v1.1-2spks"
+    const val FEMALE_VOICE_ID = "sherpa:zf_001"
+    const val MALE_VOICE_ID = "sherpa:zm_009"
+    private const val EXPECTED_SIZE_BYTES = 101L * 1024L * 1024L
+
+    private val MIRROR_URLS = listOf(
+        "国内镜像" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
+        "GitHub 官方" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip"
+    )
+
+    private val REQUIRED_FILES = listOf(
+        "model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-zh.txt", "espeak-ng-data", "dict"
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var activeJob: Job? = null
+
+    private val _status = MutableStateFlow<VoicePackStatus>(VoicePackStatus.NotInstalled)
+    val status: StateFlow<VoicePackStatus> = _status.asStateFlow()
+
+    fun packRootDir(context: Context): File =
+        File(File(context.filesDir, "voice_packs"), PACK_ID)
+
+    fun resolvedModelDir(context: Context): File? {
+        val root = packRootDir(context)
+        if (isValidModelDir(root)) return root
+        root.listFiles()?.forEach { child ->
+            if (child.isDirectory && isValidModelDir(child)) return child
+        }
+        return null
+    }
+
+    private fun isValidModelDir(dir: File): Boolean =
+        dir.isDirectory && REQUIRED_FILES.all { File(dir, it).exists() }
+
+    fun refreshStatus(context: Context) {
+        val dir = resolvedModelDir(context)
+        if (dir != null) {
+            val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val mb = (bytes / 1_048_576L).toInt().coerceAtLeast(1)
+            _status.value = VoicePackStatus.Installed(mb)
+        } else if (!_status.value.isBusy) {
+            _status.value = VoicePackStatus.NotInstalled
+        }
+    }
+
+    fun startDownload(context: Context) {
+        if (_status.value.isBusy) return
+        val appCtx = context.applicationContext
+        activeJob?.cancel()
+        activeJob = scope.launch {
+            var lastErr = "下载失败，请检查网络或改用本地导入语音包"
+            for ((label, urlStr) in MIRROR_URLS) {
+                try {
+                    _status.value = VoicePackStatus.Downloading(0f, "连接 $label…")
+                    val tempZip = File(appCtx.cacheDir, "echoread-voicepack.zip")
+                    downloadFile(urlStr, label, tempZip)
+                    installFromZipFile(appCtx, tempZip)
+                    tempZip.delete()
+                    return@launch
+                } catch (ce: CancellationException) {
+                    refreshStatus(appCtx)
+                    throw ce
+                } catch (e: Exception) {
+                    lastErr = "${label}失败：${e.message ?: "网络异常"}"
+                }
+            }
+            _status.value = VoicePackStatus.Failed(lastErr)
+        }
+    }
+
+    fun importLocalZip(context: Context, uri: Uri) {
+        if (_status.value.isBusy) return
+        val appCtx = context.applicationContext
+        activeJob?.cancel()
+        activeJob = scope.launch {
+            try {
+                _status.value = VoicePackStatus.Installing
+                val tempZip = File(appCtx.cacheDir, "echoread-import-voicepack.zip")
+                appCtx.contentResolver.openInputStream(uri)?.use { input ->
+                    tempZip.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("无法读取所选压缩包")
+                installFromZipFile(appCtx, tempZip)
+                tempZip.delete()
+            } catch (ce: CancellationException) {
+                refreshStatus(appCtx)
+                throw ce
+            } catch (e: Exception) {
+                _status.value = VoicePackStatus.Failed(e.message ?: "导入语音包失败")
+            }
+        }
+    }
+
+    fun cancelDownload(context: Context) {
+        activeJob?.cancel()
+        activeJob = null
+        refreshStatus(context)
+    }
+
+    fun deleteVoicePack(context: Context) {
+        activeJob?.cancel()
+        activeJob = null
+        SherpaOnnxEngine.release()
+        packRootDir(context).deleteRecursively()
+        _status.value = VoicePackStatus.NotInstalled
+    }
+
+    private fun downloadFile(urlStr: String, label: String, outFile: File) {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 15_000
+            readTimeout = 30_000
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: EXPECTED_SIZE_BYTES
+            var downloaded = 0L
+            var lastEmit = 0L
+            val buf = ByteArray(64 * 1024)
+            BufferedInputStream(conn.inputStream).use { input ->
+                FileOutputStream(outFile).use { output ->
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        output.write(buf, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 250L) {
+                            lastEmit = now
+                            val frac = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 0.99f)
+                            val recvMB = downloaded / 1_048_576.0
+                            val totMB = total / 1_048_576.0
+                            _status.value = VoicePackStatus.Downloading(
+                                frac,
+                                String.format("%s %.1f / %.0f MB", label, recvMB, totMB)
+                            )
+                        }
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun installFromZipFile(context: Context, zipFile: File) {
+        _status.value = VoicePackStatus.Installing
+        val staging = File(context.cacheDir, "voice_staging_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val canonicalStaging = staging.canonicalPath
+            ZipInputStream(BufferedInputStream(zipFile.inputStream())).use { zis ->
+                val buf = ByteArray(64 * 1024)
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val out = File(staging, entry.name)
+                    if (!out.canonicalPath.startsWith(canonicalStaging)) {
+                        throw SecurityException("非法压缩包路径")
+                    }
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        FileOutputStream(out).use { fos ->
+                            while (true) {
+                                val r = zis.read(buf)
+                                if (r <= 0) break
+                                fos.write(buf, 0, r)
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+
+            val validDir = when {
+                isValidModelDir(staging) -> staging
+                else -> staging.listFiles()?.firstOrNull { it.isDirectory && isValidModelDir(it) }
+            } ?: throw IllegalStateException("压缩包内缺少 Kokoro 离线模型文件，请确认选择的是正确的阅声离线语音包 (.zip)")
+
+            SherpaOnnxEngine.release()
+            val target = packRootDir(context)
+            target.deleteRecursively()
+            target.parentFile?.mkdirs()
+            if (!validDir.renameTo(target)) {
+                validDir.copyRecursively(target, overwrite = true)
+            }
+            refreshStatus(context)
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+}
+
+object SherpaOnnxEngine {
+    private val lock = Any()
+    private var tts: OfflineTts? = null
+    private var loadedDir: String? = null
+    private val camelCaseRegex = Regex("([a-z])([A-Z])")
+
+    fun preprocessForKokoro(text: String): String =
+        camelCaseRegex.replace(text, "$1 $2")
+
+    fun release() {
+        synchronized(lock) {
+            runCatching { tts?.release() }
+            tts = null
+            loadedDir = null
+        }
+    }
+
+    suspend fun synthesizeToWavFile(
+        context: Context,
+        text: String,
+        speakerId: Int,
+        cacheName: String
+    ): File = withContext(Dispatchers.IO) {
+        val modelDir = OfflineVoicePackManager.resolvedModelDir(context)
+            ?: throw IllegalStateException("尚未下载阅声离线自然语音包，请在「音色」中一键下载或本地导入")
+        val prepared = preprocessForKokoro(text)
+        val audio = synchronized(lock) {
+            val engine = ensureLoadedLocked(modelDir)
+            engine.generate(text = prepared, sid = speakerId, speed = 1.0f)
+        }
+        if (audio.samples.isEmpty() || audio.sampleRate <= 0) {
+            throw IllegalStateException("离线语音合成失败")
+        }
+        val outDir = File(context.cacheDir, "tts_audio").apply { mkdirs() }
+        val outFile = File(outDir, cacheName)
+        writePCM16Wav(audio.samples, audio.sampleRate, outFile)
+        outFile
+    }
+
+    private fun ensureLoadedLocked(dir: File): OfflineTts {
+        val path = dir.absolutePath
+        val existing = tts
+        if (existing != null && loadedDir == path) return existing
+        runCatching { existing?.release() }
+
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        val kokoro = OfflineTtsKokoroModelConfig(
+            model = File(dir, "model.int8.onnx").absolutePath,
+            voices = File(dir, "voices.bin").absolutePath,
+            tokens = File(dir, "tokens.txt").absolutePath,
+            dataDir = File(dir, "espeak-ng-data").absolutePath,
+            lexicon = "${File(dir, "lexicon-us-en.txt").absolutePath},${File(dir, "lexicon-zh.txt").absolutePath}",
+            dictDir = File(dir, "dict").absolutePath,
+            lengthScale = 1.0f
+        )
+        val config = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                kokoro = kokoro,
+                numThreads = threads,
+                debug = false,
+                provider = "cpu"
+            ),
+            ruleFsts = listOf("date-zh.fst", "number-zh.fst", "phone-zh.fst")
+                .map { File(dir, it).absolutePath }
+                .joinToString(","),
+            maxNumSentences = 1
+        )
+        val created = OfflineTts(assetManager = null, config = config)
+        tts = created
+        loadedDir = path
+        return created
+    }
+
+    fun writePCM16Wav(samples: FloatArray, sampleRate: Int, outFile: File) {
+        val dataBytes = samples.size * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataBytes)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(1)
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2)
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataBytes)
+        }.array()
+
+        val pcm = ByteBuffer.allocate(dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) {
+            val clamped = s.coerceIn(-1.0f, 1.0f)
+            pcm.putShort((clamped * 32767.0f).toInt().toShort())
+        }
+        FileOutputStream(outFile).use { fos ->
+            fos.write(header)
+            fos.write(pcm.array())
+        }
+    }
+}

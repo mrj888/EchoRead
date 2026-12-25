@@ -1,15 +1,27 @@
 package app.echoread.android.speech
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import app.echoread.android.core.ChinesePolyphoneEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 enum class SpeechPlayState {
@@ -38,8 +50,14 @@ class ReaderSpeechController(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val polyphones = ChinesePolyphoneEngine.getInstance(context)
     private val generation = AtomicLong(0)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var tts: TextToSpeech? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var activeSynthJob: Job? = null
+    private var prefetchJob: Job? = null
+    private val prefetchedFiles = ConcurrentHashMap<Int, File>()
+
     private var isReady = false
     private var pendingStart: (() -> Unit)? = null
 
@@ -49,6 +67,9 @@ class ReaderSpeechController(private val context: Context) {
     private var speedMultiplier = 1.0f
     private var selectedVoiceName: String = ""
     private var sleepEndTimeMs: Long? = null
+
+    private val _customTTSConfig = MutableStateFlow(CustomTTSConfig.load(context))
+    val customTTSConfig: StateFlow<CustomTTSConfig> = _customTTSConfig.asStateFlow()
 
     private val _availableVoices = MutableStateFlow<List<VoiceOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceOption>> = _availableVoices.asStateFlow()
@@ -63,7 +84,51 @@ class ReaderSpeechController(private val context: Context) {
 
     init {
         SpeechForegroundService.activeController = this
+        OfflineVoicePackManager.refreshStatus(context)
         initTts()
+    }
+
+    private fun isExternalVoice(voiceId: String): Boolean =
+        voiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||
+            voiceId == OfflineVoicePackManager.MALE_VOICE_ID ||
+            voiceId == CustomTTSClient.VOICE_ID
+
+    fun updateCustomTTSConfig(config: CustomTTSConfig) {
+        CustomTTSConfig.save(context, config)
+        _customTTSConfig.value = config
+        clearPrefetchCache()
+    }
+
+    suspend fun previewCustomTTS(config: CustomTTSConfig) {
+        updateCustomTTSConfig(config)
+        val file = CustomTTSClient.synthesizeToFile(
+            context = context,
+            text = "你好，这里是阅声自定义语音试听测试，祝你阅读愉快。",
+            speed = speedMultiplier,
+            config = config,
+            cacheName = "preview_custom_${System.currentTimeMillis()}.mp3"
+        )
+        withContext(Dispatchers.Main) {
+            stopMediaPlayerOnly()
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(file.absolutePath)
+                prepare()
+                runCatching { playbackParams = PlaybackParams().setSpeed(speedMultiplier.coerceIn(0.5f, 2.0f)) }
+                setOnCompletionListener {
+                    it.release()
+                    if (mediaPlayer === it) mediaPlayer = null
+                    file.delete()
+                }
+                start()
+            }
+            mediaPlayer = mp
+        }
     }
 
     private fun initTts() {
@@ -97,8 +162,8 @@ class ReaderSpeechController(private val context: Context) {
                     })
                     pendingStart?.invoke()
                     pendingStart = null
-                } else {
-                    _uiState.value = _uiState.value.copy(errorMessage = "未检测到系统离线语音引擎，请在系统设置中启用文字转语音")
+                } else if (!isExternalVoice(selectedVoiceName)) {
+                    _uiState.value = _uiState.value.copy(errorMessage = "未检测到系统离线语音引擎，可改用阅声离线自然语音包")
                 }
             }
         }
@@ -114,6 +179,7 @@ class ReaderSpeechController(private val context: Context) {
                     errorMessage = "当前章节没有可朗读的文字"
                 )
             } else {
+                clearPrefetchCache()
                 segments = segs
                 isEnglishBook = detectEnglishBook(text)
                 currentIdx = when {
@@ -127,7 +193,7 @@ class ReaderSpeechController(private val context: Context) {
                 speakCurrent()
             }
         }
-        if (isReady) action() else pendingStart = action
+        if (isReady || isExternalVoice(selectedVoiceName)) action() else pendingStart = action
     }
 
     fun togglePlayPause() {
@@ -142,6 +208,7 @@ class ReaderSpeechController(private val context: Context) {
         if (_uiState.value.state != SpeechPlayState.PLAYING) return
         generation.incrementAndGet()
         tts?.stop()
+        stopMediaPlayerOnly()
         _uiState.value = _uiState.value.copy(state = SpeechPlayState.PAUSED)
         SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, false)
     }
@@ -154,8 +221,10 @@ class ReaderSpeechController(private val context: Context) {
     fun stop() {
         generation.incrementAndGet()
         tts?.stop()
+        stopMediaPlayerOnly()
+        clearPrefetchCache()
         sleepEndTimeMs = null
-        _uiState.value = SpeechUiState(speed = speedMultiplier)
+        _uiState.value = SpeechUiState(speed = speedMultiplier, selectedVoiceId = selectedVoiceName)
         SpeechForegroundService.stopService(context)
     }
 
@@ -174,7 +243,12 @@ class ReaderSpeechController(private val context: Context) {
     fun setSpeed(speed: Float) {
         speedMultiplier = speed.coerceIn(0.6f, 2.2f)
         _uiState.value = _uiState.value.copy(speed = speedMultiplier)
-        if (_uiState.value.state == SpeechPlayState.PLAYING) {
+        val mp = mediaPlayer
+        if (mp != null && _uiState.value.state == SpeechPlayState.PLAYING) {
+            runCatching {
+                mp.playbackParams = PlaybackParams().setSpeed(speedMultiplier.coerceIn(0.5f, 2.0f))
+            }
+        } else if (_uiState.value.state == SpeechPlayState.PLAYING) {
             speakCurrent()
         }
     }
@@ -202,8 +276,9 @@ class ReaderSpeechController(private val context: Context) {
 
     fun setVoice(voiceName: String) {
         selectedVoiceName = voiceName
-        _uiState.value = _uiState.value.copy(selectedVoiceId = voiceName)
-        if (voiceName.isNotEmpty()) {
+        clearPrefetchCache()
+        _uiState.value = _uiState.value.copy(selectedVoiceId = voiceName, errorMessage = null)
+        if (voiceName.isNotEmpty() && !isExternalVoice(voiceName)) {
             try {
                 val match = tts?.voices?.firstOrNull { it.name == voiceName }
                 if (match != null) tts?.voice = match
@@ -231,6 +306,45 @@ class ReaderSpeechController(private val context: Context) {
         return false
     }
 
+    private fun stopMediaPlayerOnly() {
+        activeSynthJob?.cancel()
+        activeSynthJob = null
+        mediaPlayer?.let { mp ->
+            runCatching {
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            }
+        }
+        mediaPlayer = null
+    }
+
+    private fun clearPrefetchCache() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchedFiles.values.forEach { runCatching { it.delete() } }
+        prefetchedFiles.clear()
+    }
+
+    private suspend fun synthesizeExternalAudio(spokenText: String, voiceId: String, sentenceIndex: Int): File {
+        return if (voiceId == CustomTTSClient.VOICE_ID) {
+            CustomTTSClient.synthesizeToFile(
+                context = context,
+                text = spokenText,
+                speed = 1.0f,
+                config = _customTTSConfig.value,
+                cacheName = "custom_${sentenceIndex}_${System.nanoTime()}.mp3"
+            )
+        } else {
+            val sid = if (voiceId == OfflineVoicePackManager.MALE_VOICE_ID) 1 else 0
+            SherpaOnnxEngine.synthesizeToWavFile(
+                context = context,
+                text = spokenText,
+                speakerId = sid,
+                cacheName = "sherpa_${sid}_${sentenceIndex}_${System.nanoTime()}.wav"
+            )
+        }
+    }
+
     private fun speakCurrent() {
         if (currentIdx < 0 || currentIdx >= segments.size) {
             onChapterFinished?.invoke()
@@ -240,17 +354,8 @@ class ReaderSpeechController(private val context: Context) {
         val sentence = segments[currentIdx]
         val spokenText = if (isEnglishBook) sentence else polyphones.prepareForSpeech(sentence)
 
-        val engine = tts ?: return
-        val customVoice = if (selectedVoiceName.isNotEmpty()) {
-            try { engine.voices?.firstOrNull { it.name == selectedVoiceName } } catch (_: Exception) { null }
-        } else null
-        if (customVoice != null) {
-            engine.voice = customVoice
-        } else {
-            engine.language = if (isEnglishBook) Locale.US else Locale.SIMPLIFIED_CHINESE
-        }
-        engine.setSpeechRate(speedMultiplier)
-        engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, token.toString())
+        tts?.stop()
+        stopMediaPlayerOnly()
 
         _uiState.value = _uiState.value.copy(
             state = SpeechPlayState.PLAYING,
@@ -261,6 +366,132 @@ class ReaderSpeechController(private val context: Context) {
         )
         onSentenceChanged?.invoke(currentIdx)
         SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, true)
+
+        val voiceId = selectedVoiceName
+        if (isExternalVoice(voiceId)) {
+            speakCurrentExternal(spokenText, voiceId, currentIdx, token)
+            return
+        }
+
+        val engine = tts ?: return
+        val customVoice = if (voiceId.isNotEmpty()) {
+            try { engine.voices?.firstOrNull { it.name == voiceId } } catch (_: Exception) { null }
+        } else null
+        if (customVoice != null) {
+            engine.voice = customVoice
+        } else {
+            engine.language = if (isEnglishBook) Locale.US else Locale.SIMPLIFIED_CHINESE
+        }
+        engine.setSpeechRate(speedMultiplier)
+        engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, token.toString())
+    }
+
+    private fun speakCurrentExternal(spokenText: String, voiceId: String, idx: Int, token: Long) {
+        val cached = prefetchedFiles.remove(idx)
+        if (cached != null && cached.exists()) {
+            playAudioFile(cached, idx, voiceId, token)
+            schedulePrefetch(idx + 1, voiceId, token)
+            return
+        }
+
+        activeSynthJob = scope.launch {
+            try {
+                val file = synthesizeExternalAudio(spokenText, voiceId, idx)
+                if (generation.get() != token || _uiState.value.state != SpeechPlayState.PLAYING) {
+                    file.delete()
+                    return@launch
+                }
+                playAudioFile(file, idx, voiceId, token)
+                schedulePrefetch(idx + 1, voiceId, token)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (generation.get() != token) return@launch
+                _uiState.value = _uiState.value.copy(
+                    state = SpeechPlayState.PAUSED,
+                    errorMessage = e.message ?: "语音合成失败"
+                )
+                SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, false)
+            }
+        }
+    }
+
+    private fun schedulePrefetch(nextIdx: Int, voiceId: String, token: Long) {
+        if (nextIdx >= segments.size || prefetchedFiles.containsKey(nextIdx)) return
+        prefetchJob?.cancel()
+        val nextRaw = segments[nextIdx]
+        val nextSpoken = if (isEnglishBook) nextRaw else polyphones.prepareForSpeech(nextRaw)
+        prefetchJob = scope.launch {
+            try {
+                val file = synthesizeExternalAudio(nextSpoken, voiceId, nextIdx)
+                if (generation.get() == token && selectedVoiceName == voiceId) {
+                    prefetchedFiles[nextIdx] = file
+                } else {
+                    file.delete()
+                }
+            } catch (_: Exception) {
+                // 预合成失败静默忽略，轮到该句时再报错或重试
+            }
+        }
+    }
+
+    private fun playAudioFile(file: File, idx: Int, voiceId: String, token: Long) {
+        if (generation.get() != token) {
+            file.delete()
+            return
+        }
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(file.absolutePath)
+                prepare()
+                runCatching {
+                    playbackParams = PlaybackParams().setSpeed(speedMultiplier.coerceIn(0.5f, 2.0f))
+                }
+                setOnCompletionListener { player ->
+                    player.release()
+                    if (mediaPlayer === player) mediaPlayer = null
+                    file.delete()
+                    mainHandler.post {
+                        if (generation.get() != token) return@post
+                        if (_uiState.value.state != SpeechPlayState.PLAYING) return@post
+                        if (checkSleepExpired()) {
+                            stop()
+                            return@post
+                        }
+                        currentIdx = idx + 1
+                        speakCurrent()
+                    }
+                }
+                setOnErrorListener { player, _, _ ->
+                    player.release()
+                    if (mediaPlayer === player) mediaPlayer = null
+                    file.delete()
+                    mainHandler.post {
+                        if (generation.get() == token) {
+                            _uiState.value = _uiState.value.copy(
+                                state = SpeechPlayState.PAUSED,
+                                errorMessage = "音频播放失败"
+                            )
+                        }
+                    }
+                    true
+                }
+                start()
+            }
+            mediaPlayer = mp
+        } catch (e: Exception) {
+            file.delete()
+            _uiState.value = _uiState.value.copy(
+                state = SpeechPlayState.PAUSED,
+                errorMessage = "音频解码失败：${e.message}"
+            )
+        }
     }
 
     fun release() {
