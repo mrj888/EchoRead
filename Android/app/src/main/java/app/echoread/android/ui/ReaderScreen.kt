@@ -1,6 +1,7 @@
 package app.echoread.android.ui
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.pdf.PdfRenderer
@@ -8,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,8 +19,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -59,6 +63,8 @@ fun ReaderScreen(
     onUpdateSettings: (ReaderSettings) -> Unit,
     onAddHighlight: (HighlightRecord) -> Unit,
     onDeleteHighlight: (HighlightRecord) -> Unit,
+    onToggleBookmark: (BookmarkRecord) -> Unit,
+    onDeleteBookmark: (BookmarkRecord) -> Unit,
     onToggleChromeFullscreen: (Boolean) -> Unit,
     onClose: () -> Unit
 ) {
@@ -67,6 +73,7 @@ fun ReaderScreen(
     val theme = ReaderTheme.fromKey(settings.theme)
     val fontFamily = ReaderFontFamily.fromKey(settings.fontFamily)
     val speechState by speech.uiState.collectAsState()
+    val availableVoices by speech.availableVoices.collectAsState()
 
     var parsedBook by remember(book.id) { mutableStateOf<ParsedBook?>(null) }
     var chapterIndex by remember(book.id) { mutableIntStateOf(book.currentChapterIndex) }
@@ -74,7 +81,13 @@ fun ReaderScreen(
     var showChrome by remember { mutableStateOf(true) }
     var activeDrawer by remember { mutableStateOf<DrawerTab?>(null) }
     var showTocSheet by remember { mutableStateOf(false) }
+    var tocTab by remember { mutableIntStateOf(0) } // 0 = 目录, 1 = 书签
     var showNotesSheet by remember { mutableStateOf(false) }
+    var showSearchSheet by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var shareCardHighlight by remember { mutableStateOf<HighlightRecord?>(null) }
+    var showVoiceMenu by remember { mutableStateOf(false) }
+    var showSleepMenu by remember { mutableStateOf(false) }
     var selectedText by remember { mutableStateOf("") }
     var showNoteDialog by remember { mutableStateOf(false) }
     var draftNote by remember { mutableStateOf("") }
@@ -83,6 +96,14 @@ fun ReaderScreen(
 
     val bookHighlights = remember(manifest.highlights, book.id) {
         manifest.highlights.filter { it.bookId == book.id }
+    }
+    val bookBookmarks = remember(manifest.bookmarks, book.id) {
+        manifest.bookmarks.filter { it.bookId == book.id }
+    }
+    val isCurrentBookmarked = remember(bookBookmarks, chapterIndex, pdfPageIndex, book.format) {
+        bookBookmarks.any {
+            it.chapterIndex == chapterIndex && (book.format != "pdf" || it.pdfPage == pdfPageIndex)
+        }
     }
 
     LaunchedEffect(showChrome) {
@@ -102,13 +123,16 @@ fun ReaderScreen(
         }
     }
 
+    val latestBook by rememberUpdatedState(book)
+
     // Track reading time every 15s
     LaunchedEffect(book.id) {
         while (true) {
             delay(15_000)
+            val curBook = latestBook
             onUpdateBook(
-                book.copy(
-                    readingSeconds = book.readingSeconds + 15,
+                curBook.copy(
+                    readingSeconds = curBook.readingSeconds + 15,
                     lastOpenedAt = System.currentTimeMillis()
                 )
             )
@@ -118,17 +142,18 @@ fun ReaderScreen(
     // Persist chapter/page progress
     fun persistCurrentProgress(spokenSentIdx: Int? = null) {
         val p = parsedBook ?: return
-        val total = if (book.format == "pdf") p.pdfPageCount.coerceAtLeast(1) else p.chapters.size.coerceAtLeast(1)
-        val cur = if (book.format == "pdf") pdfPageIndex else chapterIndex
+        val curBook = latestBook
+        val total = if (curBook.format == "pdf") p.pdfPageCount.coerceAtLeast(1) else p.chapters.size.coerceAtLeast(1)
+        val cur = if (curBook.format == "pdf") pdfPageIndex else chapterIndex
         val frac = ((cur + 1).toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
         onUpdateBook(
-            book.copy(
+            curBook.copy(
                 currentChapterIndex = chapterIndex,
                 currentPDFPage = pdfPageIndex,
                 totalChapters = total,
                 progressFraction = frac,
-                lastSpokenChapterIndex = if (spokenSentIdx != null) chapterIndex else book.lastSpokenChapterIndex,
-                lastSpokenSentenceIndex = spokenSentIdx ?: book.lastSpokenSentenceIndex,
+                lastSpokenChapterIndex = if (spokenSentIdx != null) chapterIndex else curBook.lastSpokenChapterIndex,
+                lastSpokenSentenceIndex = spokenSentIdx ?: curBook.lastSpokenSentenceIndex,
                 lastOpenedAt = System.currentTimeMillis()
             )
         )
@@ -211,6 +236,33 @@ fun ReaderScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (book.format != "pdf") {
+                            IconButton(onClick = { showSearchSheet = true }) {
+                                Icon(Icons.Default.Search, contentDescription = "全书搜索", tint = theme.textColor)
+                            }
+                        }
+                        IconButton(onClick = {
+                            val excerpt = if (book.format == "pdf") {
+                                "PDF 第 ${pdfPageIndex + 1} 页"
+                            } else {
+                                currentChapter?.plainText?.take(48).orEmpty()
+                            }
+                            onToggleBookmark(
+                                BookmarkRecord(
+                                    bookId = book.id,
+                                    chapterIndex = chapterIndex,
+                                    chapterTitle = currentChapter?.title ?: "第 ${chapterIndex + 1} 章",
+                                    excerpt = excerpt,
+                                    pdfPage = pdfPageIndex
+                                )
+                            )
+                        }) {
+                            Icon(
+                                if (isCurrentBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                contentDescription = "书签",
+                                tint = if (isCurrentBookmarked) theme.detailColor else theme.textColor
+                            )
+                        }
                     }
                 }
             }
@@ -229,7 +281,20 @@ fun ReaderScreen(
                         onTap = { showChrome = !showChrome }
                     )
                 } else if (currentChapter != null) {
-                    val htmlDoc = remember(currentChapter.index, theme.key, fontFamily.key, settings.fontSize, settings.lineHeight, settings.horizontalPadding, settings.firstLineIndent, settings.speechSpotlightMode) {
+                    val htmlDoc = remember(
+                        currentChapter.index,
+                        theme.key,
+                        fontFamily.key,
+                        settings.fontWeight,
+                        settings.fontSize,
+                        settings.lineHeight,
+                        settings.horizontalPadding,
+                        settings.paragraphSpacing,
+                        settings.firstLineIndent,
+                        settings.turnMode,
+                        settings.highlightStyle,
+                        settings.speechSpotlightMode
+                    ) {
                         buildReaderHtml(
                             bodyHtml = currentChapter.htmlBody,
                             theme = theme,
@@ -298,8 +363,8 @@ fun ReaderScreen(
                     }
                 }
 
-                // Floating circular "听" button (when chrome is visible and speech bar isn't open)
-                if (showChrome && !isSpeechBarVisible && book.format != "pdf") {
+                // Floating circular "听" button (when chrome is visible, drawer is closed, and speech bar isn't open)
+                if (showChrome && !isSpeechBarVisible && activeDrawer == null && book.format != "pdf") {
                     Surface(
                         onClick = {
                             activeDrawer = null
@@ -396,6 +461,74 @@ fun ReaderScreen(
                                 Text("${speechState.speed}x", color = theme.detailColor, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                        // Voice Picker + Sleep Timer row
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box {
+                                Surface(
+                                    onClick = { showVoiceMenu = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = theme.textColor.copy(alpha = 0.08f)
+                                ) {
+                                    Text(
+                                        text = availableVoices.firstOrNull { it.id == settings.speechVoiceName }?.label?.take(10)
+                                            ?: "音色：系统离线",
+                                        fontSize = 11.sp,
+                                        color = theme.textColor.copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        maxLines = 1
+                                    )
+                                }
+                                DropdownMenu(expanded = showVoiceMenu, onDismissRequest = { showVoiceMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("自动优选（系统默认）") },
+                                        onClick = {
+                                            speech.setVoice("")
+                                            onUpdateSettings(settings.copy(speechVoiceName = ""))
+                                            showVoiceMenu = false
+                                        }
+                                    )
+                                    availableVoices.forEach { v ->
+                                        DropdownMenuItem(
+                                            text = { Text(v.label) },
+                                            onClick = {
+                                                speech.setVoice(v.id)
+                                                onUpdateSettings(settings.copy(speechVoiceName = v.id))
+                                                showVoiceMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Box {
+                                Surface(
+                                    onClick = { showSleepMenu = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (speechState.sleepRemainingMinutes != null) theme.detailColor.copy(alpha = 0.16f) else theme.textColor.copy(alpha = 0.08f)
+                                ) {
+                                    Text(
+                                        text = speechState.sleepRemainingMinutes?.let { "定时 ${it}分" } ?: "定时关闭",
+                                        fontSize = 11.sp,
+                                        color = if (speechState.sleepRemainingMinutes != null) theme.detailColor else theme.textColor.copy(alpha = 0.85f),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {
+                                    listOf(null to "关闭定时", 15 to "15 分钟后停止", 30 to "30 分钟后停止", 60 to "60 分钟后停止").forEach { (mins, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                speech.setSleepTimerMinutes(mins)
+                                                showSleepMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -430,7 +563,11 @@ fun ReaderScreen(
                                             if (book.format == "pdf") pdfPageIndex = target else chapterIndex = target
                                         },
                                         valueRange = 0f..maxIdx,
-                                        colors = SliderDefaults.colors(thumbColor = theme.detailColor, activeTrackColor = theme.accentColor)
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = theme.detailColor,
+                                            activeTrackColor = theme.accentColor,
+                                            inactiveTrackColor = theme.textColor.copy(alpha = 0.14f)
+                                        )
                                     )
                                 }
                             }
@@ -472,27 +609,76 @@ fun ReaderScreen(
                                 }
                             }
                             DrawerTab.TYPOGRAPHY -> {
-                                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("字号 ${settings.fontSize}pt", fontSize = 12.sp, color = theme.textColor, modifier = Modifier.width(72.dp))
+                                val scrollState = rememberScrollState()
+                                val drawerChipColors = FilterChipDefaults.filterChipColors(
+                                    containerColor = theme.textColor.copy(alpha = 0.06f),
+                                    labelColor = theme.textColor.copy(alpha = 0.8f),
+                                    selectedContainerColor = theme.detailColor.copy(alpha = 0.16f),
+                                    selectedLabelColor = theme.detailColor
+                                )
+                                val sliderColors = SliderDefaults.colors(
+                                    thumbColor = theme.detailColor,
+                                    activeTrackColor = theme.accentColor,
+                                    inactiveTrackColor = theme.textColor.copy(alpha = 0.14f)
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 410.dp)
+                                        .verticalScroll(scrollState)
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    // 1. 字号 A- / Slider / A+ + 快捷预设
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("字号", fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f), modifier = Modifier.width(34.dp))
+                                        Surface(
+                                            onClick = { onUpdateSettings(settings.copy(fontSize = (settings.fontSize - 1).coerceAtLeast(14))) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = theme.textColor.copy(alpha = 0.08f)
+                                        ) {
+                                            Text("A-", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = theme.textColor, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                        }
                                         Slider(
                                             value = settings.fontSize.toFloat(),
                                             onValueChange = { onUpdateSettings(settings.copy(fontSize = it.toInt())) },
                                             valueRange = 14f..28f,
                                             modifier = Modifier.weight(1f),
-                                            colors = SliderDefaults.colors(thumbColor = theme.detailColor, activeTrackColor = theme.accentColor)
+                                            colors = sliderColors
                                         )
+                                        Surface(
+                                            onClick = { onUpdateSettings(settings.copy(fontSize = (settings.fontSize + 1).coerceAtMost(28))) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = theme.textColor.copy(alpha = 0.08f)
+                                        ) {
+                                            Text("A+", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = theme.textColor, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                        }
+                                        Text("${settings.fontSize}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.detailColor, modifier = Modifier.width(22.dp))
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("行距 ${"%.2f".format(settings.lineHeight)}", fontSize = 12.sp, color = theme.textColor, modifier = Modifier.width(72.dp))
-                                        Slider(
-                                            value = settings.lineHeight.toFloat(),
-                                            onValueChange = { onUpdateSettings(settings.copy(lineHeight = it.toDouble())) },
-                                            valueRange = 1.35f..2.25f,
-                                            modifier = Modifier.weight(1f),
-                                            colors = SliderDefaults.colors(thumbColor = theme.detailColor, activeTrackColor = theme.accentColor)
-                                        )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        listOf("小" to 15, "标准" to 17, "偏大" to 20, "超大" to 24).forEach { (label, size) ->
+                                            val active = settings.fontSize == size
+                                            Surface(
+                                                onClick = { onUpdateSettings(settings.copy(fontSize = size)) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (active) theme.detailColor.copy(alpha = 0.16f) else theme.textColor.copy(alpha = 0.06f),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = "$label $size",
+                                                    fontSize = 11.sp,
+                                                    color = if (active) theme.detailColor else theme.textColor.copy(alpha = 0.8f),
+                                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                     }
+
+                                    // 2. 字体选择
+                                    Text("字体", fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.6f))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         ReaderFontFamily.entries.forEach { ff ->
                                             val active = ff.key == settings.fontFamily
@@ -503,31 +689,195 @@ fun ReaderScreen(
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Text(
-                                                    text = ff.displayName.take(4),
-                                                    fontSize = 11.sp,
+                                                    text = when (ff) {
+                                                        ReaderFontFamily.WENKAI -> "文楷"
+                                                        ReaderFontFamily.SONGTI -> "宋体"
+                                                        ReaderFontFamily.INTER -> "Inter"
+                                                        ReaderFontFamily.KAITI -> "楷体"
+                                                    },
+                                                    fontSize = 12.sp,
                                                     color = if (active) theme.detailColor else theme.textColor,
                                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                                    modifier = Modifier.padding(vertical = 8.dp),
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                                     maxLines = 1
                                                 )
                                             }
                                         }
                                     }
+
+                                    // 3. 字重 + 翻页模式
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("字重", fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.6f))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                                ReaderFontWeight.entries.forEach { w ->
+                                                    val active = w.key == settings.fontWeight
+                                                    Surface(
+                                                        onClick = { onUpdateSettings(settings.copy(fontWeight = w.key)) },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = if (active) theme.detailColor.copy(alpha = 0.18f) else theme.textColor.copy(alpha = 0.07f),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Text(
+                                                            text = w.displayName,
+                                                            fontSize = 11.sp,
+                                                            color = if (active) theme.detailColor else theme.textColor,
+                                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("翻页", fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.6f))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                                ReaderTurnMode.entries.forEach { m ->
+                                                    val active = m.key == settings.turnMode
+                                                    Surface(
+                                                        onClick = { onUpdateSettings(settings.copy(turnMode = m.key)) },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = if (active) theme.detailColor.copy(alpha = 0.18f) else theme.textColor.copy(alpha = 0.07f),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Text(
+                                                            text = m.displayName.take(2),
+                                                            fontSize = 11.sp,
+                                                            color = if (active) theme.detailColor else theme.textColor,
+                                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 4. 带数字圆球的粗胶囊滑块（字号/边距/行距/段距/亮度）
+                                    EchoCapsuleSlider(
+                                        label = "字号",
+                                        valueText = "${settings.fontSize}",
+                                        value = settings.fontSize.toFloat(),
+                                        valueRange = 14f..28f,
+                                        theme = theme,
+                                        onValueChange = { onUpdateSettings(settings.copy(fontSize = it.toInt())) }
+                                    )
+                                    EchoCapsuleSlider(
+                                        label = "边距",
+                                        valueText = "${settings.horizontalPadding}",
+                                        value = settings.horizontalPadding.toFloat(),
+                                        valueRange = 10f..44f,
+                                        theme = theme,
+                                        onValueChange = { onUpdateSettings(settings.copy(horizontalPadding = it.toInt())) }
+                                    )
+                                    EchoCapsuleSlider(
+                                        label = "行距",
+                                        valueText = "%.1f".format(settings.lineHeight),
+                                        value = settings.lineHeight.toFloat(),
+                                        valueRange = 1.35f..2.25f,
+                                        theme = theme,
+                                        onValueChange = { onUpdateSettings(settings.copy(lineHeight = it.toDouble())) }
+                                    )
+                                    EchoCapsuleSlider(
+                                        label = "段距",
+                                        valueText = "%.1f".format(settings.paragraphSpacing),
+                                        value = settings.paragraphSpacing.toFloat(),
+                                        valueRange = 0.25f..1.6f,
+                                        theme = theme,
+                                        onValueChange = { onUpdateSettings(settings.copy(paragraphSpacing = it.toDouble())) }
+                                    )
+                                    EchoCapsuleSlider(
+                                        label = "亮度",
+                                        valueText = if (settings.screenBrightness < 0f) "自动" else "${(settings.screenBrightness * 100).toInt()}%",
+                                        value = if (settings.screenBrightness < 0f) 0.5f else settings.screenBrightness,
+                                        valueRange = 0.08f..1.0f,
+                                        theme = theme,
+                                        onValueChange = { onUpdateSettings(settings.copy(screenBrightness = it)) }
+                                    )
+
+                                    // 5. 划线样式
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text("划线样式", fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
+                                        HighlightStyle.entries.forEach { st ->
+                                            val active = st.key == settings.highlightStyle
+                                            Surface(
+                                                onClick = { onUpdateSettings(settings.copy(highlightStyle = st.key)) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (active) theme.detailColor.copy(alpha = 0.18f) else theme.textColor.copy(alpha = 0.07f),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = st.displayName,
+                                                    fontSize = 11.sp,
+                                                    color = if (active) theme.detailColor else theme.textColor,
+                                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // 6. 开关 + 恢复默认
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        FilterChip(
-                                            selected = settings.firstLineIndent,
-                                            onClick = { onUpdateSettings(settings.copy(firstLineIndent = !settings.firstLineIndent)) },
-                                            label = { Text("首行缩进", fontSize = 12.sp) }
-                                        )
-                                        FilterChip(
-                                            selected = settings.speechSpotlightMode,
-                                            onClick = { onUpdateSettings(settings.copy(speechSpotlightMode = !settings.speechSpotlightMode)) },
-                                            label = { Text("聚光灯听读", fontSize = 12.sp) }
-                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = settings.firstLineIndent,
+                                                onClick = { onUpdateSettings(settings.copy(firstLineIndent = !settings.firstLineIndent)) },
+                                                label = { Text("首行缩进", fontSize = 12.sp) },
+                                                colors = drawerChipColors,
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = settings.firstLineIndent,
+                                                    borderColor = theme.textColor.copy(alpha = 0.16f),
+                                                    selectedBorderColor = theme.detailColor.copy(alpha = 0.45f)
+                                                )
+                                            )
+                                            FilterChip(
+                                                selected = settings.speechSpotlightMode,
+                                                onClick = { onUpdateSettings(settings.copy(speechSpotlightMode = !settings.speechSpotlightMode)) },
+                                                label = { Text("聚光灯听读", fontSize = 12.sp) },
+                                                colors = drawerChipColors,
+                                                border = FilterChipDefaults.filterChipBorder(
+                                                    enabled = true,
+                                                    selected = settings.speechSpotlightMode,
+                                                    borderColor = theme.textColor.copy(alpha = 0.16f),
+                                                    selectedBorderColor = theme.detailColor.copy(alpha = 0.45f)
+                                                )
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                val def = ReaderSettings()
+                                                onUpdateSettings(
+                                                    settings.copy(
+                                                        fontFamily = def.fontFamily,
+                                                        fontWeight = def.fontWeight,
+                                                        fontSize = def.fontSize,
+                                                        lineHeight = def.lineHeight,
+                                                        horizontalPadding = def.horizontalPadding,
+                                                        paragraphSpacing = def.paragraphSpacing,
+                                                        firstLineIndent = def.firstLineIndent,
+                                                        turnMode = def.turnMode,
+                                                        highlightStyle = def.highlightStyle,
+                                                        speechSpotlightMode = def.speechSpotlightMode
+                                                    )
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("恢复默认", fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.65f))
+                                        }
                                     }
                                 }
                             }
@@ -565,56 +915,103 @@ fun ReaderScreen(
         }
     }
 
-    // TOC Bottom Sheet
+    // TOC + Bookmarks Bottom Sheet
     if (showTocSheet) {
         ModalBottomSheet(onDismissRequest = { showTocSheet = false }, containerColor = theme.bgColor) {
-            Text(
-                "全书目录",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = theme.textColor,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-            )
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
-                if (book.format == "pdf") {
-                    items((0 until totalCount).toList()) { idx ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    pdfPageIndex = idx
-                                    showTocSheet = false
-                                }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "第 ${idx + 1} 页",
-                                color = if (idx == pdfPageIndex) theme.detailColor else theme.textColor,
-                                fontWeight = if (idx == pdfPageIndex) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                            if (idx == pdfPageIndex) Text("当前读到", fontSize = 12.sp, color = theme.detailColor)
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "目录 (${totalCount})",
+                    fontSize = 16.sp,
+                    fontWeight = if (tocTab == 0) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (tocTab == 0) theme.detailColor else theme.textColor.copy(alpha = 0.55f),
+                    modifier = Modifier.clickable { tocTab = 0 }
+                )
+                Text(
+                    "书签 (${bookBookmarks.size})",
+                    fontSize = 16.sp,
+                    fontWeight = if (tocTab == 1) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (tocTab == 1) theme.detailColor else theme.textColor.copy(alpha = 0.55f),
+                    modifier = Modifier.clickable { tocTab = 1 }
+                )
+            }
+            HorizontalDivider(color = theme.textColor.copy(alpha = 0.1f))
+            if (tocTab == 1) {
+                if (bookBookmarks.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                        Text("点击顶部书签图标即可添加书签", color = theme.textColor.copy(alpha = 0.55f))
                     }
                 } else {
-                    items(parsedBook?.chapters.orEmpty()) { chap ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    chapterIndex = chap.index
-                                    showTocSheet = false
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                        items(bookBookmarks, key = { it.id }) { bm ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (book.format == "pdf") pdfPageIndex = bm.pdfPage else chapterIndex = bm.chapterIndex
+                                        showTocSheet = false
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(bm.chapterTitle.ifBlank { "第 ${bm.chapterIndex + 1} 章" }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = theme.textColor)
+                                    if (bm.excerpt.isNotBlank()) {
+                                        Text(bm.excerpt, fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                chap.title,
-                                color = if (chap.index == chapterIndex) theme.detailColor else theme.textColor,
-                                fontWeight = if (chap.index == chapterIndex) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (chap.index == chapterIndex) Text("当前读到", fontSize = 12.sp, color = theme.detailColor)
+                                IconButton(onClick = { onDeleteBookmark(bm) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Delete, contentDescription = "删除书签", tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                    if (book.format == "pdf") {
+                        items((0 until totalCount).toList()) { idx ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        pdfPageIndex = idx
+                                        showTocSheet = false
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "第 ${idx + 1} 页",
+                                    color = if (idx == pdfPageIndex) theme.detailColor else theme.textColor,
+                                    fontWeight = if (idx == pdfPageIndex) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                if (idx == pdfPageIndex) Text("当前读到", fontSize = 12.sp, color = theme.detailColor)
+                            }
+                        }
+                    } else {
+                        items(parsedBook?.chapters.orEmpty()) { chap ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        chapterIndex = chap.index
+                                        showTocSheet = false
+                                    }
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    chap.title,
+                                    color = if (chap.index == chapterIndex) theme.detailColor else theme.textColor,
+                                    fontWeight = if (chap.index == chapterIndex) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (chap.index == chapterIndex) Text("当前读到", fontSize = 12.sp, color = theme.detailColor)
+                            }
                         }
                     }
                 }
@@ -623,16 +1020,38 @@ fun ReaderScreen(
         }
     }
 
-    // Notes Bottom Sheet
+    // Notes Bottom Sheet (with Markdown Export & Quote Share Card trigger)
     if (showNotesSheet) {
         ModalBottomSheet(onDismissRequest = { showNotesSheet = false }, containerColor = theme.bgColor) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text(book.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = theme.textColor)
-                Text(
-                    "已读 $progressPct% · 阅读 ${(book.readingSeconds / 60).coerceAtLeast(1)} 分钟 · 共 ${bookHighlights.size} 条笔记",
-                    fontSize = 12.sp,
-                    color = theme.textColor.copy(alpha = 0.6f)
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(book.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = theme.textColor)
+                    Text(
+                        "已读 $progressPct% · 阅读 ${(book.readingSeconds / 60).coerceAtLeast(1)} 分钟 · 共 ${bookHighlights.size} 条笔记",
+                        fontSize = 12.sp,
+                        color = theme.textColor.copy(alpha = 0.6f)
+                    )
+                }
+                if (bookHighlights.isNotEmpty()) {
+                    TextButton(onClick = {
+                        val md = exportNotesToMarkdown(book, bookHighlights)
+                        val dir = File(context.cacheDir, "exports").also { it.mkdirs() }
+                        val file = File(dir, "${book.title}_笔记.md")
+                        file.writeText(md, Charsets.UTF_8)
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/markdown"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "导出 Markdown 笔记"))
+                    }) {
+                        Text("导出 MD", fontSize = 12.sp, color = theme.detailColor, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
             HorizontalDivider(color = theme.textColor.copy(alpha = 0.1f))
             if (bookHighlights.isEmpty()) {
@@ -661,7 +1080,13 @@ fun ReaderScreen(
                                         color = theme.detailColor,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    IconButton(onClick = { onDeleteHighlight(hl) }, modifier = Modifier.size(24.dp)) {
+                                    IconButton(onClick = {
+                                        showNotesSheet = false
+                                        shareCardHighlight = hl
+                                    }, modifier = Modifier.size(26.dp)) {
+                                        Icon(Icons.Default.Share, contentDescription = "分享金句卡片", tint = theme.detailColor, modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(onClick = { onDeleteHighlight(hl) }, modifier = Modifier.size(26.dp)) {
                                         Icon(Icons.Default.Delete, contentDescription = "删除", tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
                                     }
                                 }
@@ -677,6 +1102,80 @@ fun ReaderScreen(
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    // Full-Book Search Bottom Sheet
+    if (showSearchSheet) {
+        val matches = remember(searchQuery, parsedBook) {
+            val q = searchQuery.trim()
+            if (q.length < 1) emptyList()
+            else parsedBook?.chapters.orEmpty().flatMap { chap ->
+                val text = chap.plainText
+                val out = ArrayList<Triple<Int, String, String>>()
+                var from = 0
+                while (out.size < 60) {
+                    val idx = text.indexOf(q, from, ignoreCase = true)
+                    if (idx < 0) break
+                    val s = (idx - 16).coerceAtLeast(0)
+                    val e = (idx + q.length + 28).coerceAtMost(text.length)
+                    out.add(Triple(chap.index, chap.title, text.substring(s, e).replace("\n", " ")))
+                    from = idx + q.length
+                }
+                out
+            }
+        }
+        ModalBottomSheet(onDismissRequest = { showSearchSheet = false }, containerColor = theme.bgColor) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("搜索全书正文…") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("共命中 ${matches.size} 处", fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.6f))
+            }
+            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                items(matches) { (cIdx, cTitle, snippet) ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                chapterIndex = cIdx
+                                showSearchSheet = false
+                            }
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    ) {
+                        Text(cTitle, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.detailColor)
+                        Text(snippet, fontSize = 13.sp, color = theme.textColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    HorizontalDivider(color = theme.textColor.copy(alpha = 0.08f))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    // Quote Share Card Sheet
+    shareCardHighlight?.let { hl ->
+        val plain = parsedBook?.chapters?.getOrNull(hl.chapterIndex)?.plainText.orEmpty()
+        val pos = plain.indexOf(hl.quote.take(12))
+        val before = if (pos > 0) plain.substring((pos - 60).coerceAtLeast(0), pos).trim() else ""
+        val after = if (pos >= 0) {
+            val end = (pos + hl.quote.length).coerceAtMost(plain.length)
+            plain.substring(end, (end + 60).coerceAtMost(plain.length)).trim()
+        } else ""
+        QuoteShareCardSheet(
+            highlight = hl,
+            bookTitle = book.title,
+            bookAuthor = book.author,
+            contextBefore = before,
+            contextAfter = after,
+            onDismiss = { shareCardHighlight = null }
+        )
     }
 
     if (showNoteDialog) {
@@ -861,6 +1360,24 @@ private fun EpubWebView(
     )
 }
 
+private fun exportNotesToMarkdown(book: BookRecord, highlights: List<HighlightRecord>): String = buildString {
+    appendLine("# 《${book.title}》阅读笔记")
+    appendLine()
+    appendLine("- 作者：${book.author}")
+    appendLine("- 笔记数：${highlights.size}")
+    appendLine()
+    for (hl in highlights) {
+        appendLine("## ${hl.chapterTitle.ifBlank { "第 ${hl.chapterIndex + 1} 章" }}")
+        appendLine()
+        appendLine("> ${hl.quote}")
+        if (hl.note.isNotBlank()) {
+            appendLine()
+            appendLine("想法：${hl.note}")
+        }
+        appendLine()
+    }
+}
+
 private fun escapeJsString(s: String): String =
     s.replace("\\", "\\\\")
         .replace("'", "\\'")
@@ -874,6 +1391,41 @@ private fun buildReaderHtml(
     settings: ReaderSettings
 ): String {
     val indentCss = if (settings.firstLineIndent) "2em" else "0"
+    val fontWeightCss = ReaderFontWeight.fromKey(settings.fontWeight).cssWeight
+    val isPaginated = ReaderTurnMode.fromKey(settings.turnMode) == ReaderTurnMode.PAGINATED
+    val hlStyle = HighlightStyle.fromKey(settings.highlightStyle)
+    val paginatedCss = if (isPaginated) """
+  body {
+    column-width: calc(100vw - ${settings.horizontalPadding * 2}px);
+    column-gap: ${settings.horizontalPadding * 2}px;
+    height: calc(100vh - 40px);
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+""" else ""
+    val markCss = when (hlStyle) {
+        HighlightStyle.MARKER -> """
+    background: ${theme.selectedHex};
+    border-radius: 4px;
+    padding: 1px 0;
+    box-shadow: inset 0 -2px 0 ${theme.detailHex};
+"""
+        HighlightStyle.UNDERLINE -> """
+    background: transparent;
+    text-decoration: underline;
+    text-decoration-color: ${theme.detailHex};
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+"""
+        HighlightStyle.WAVY -> """
+    background: transparent;
+    text-decoration: underline wavy;
+    text-decoration-color: ${theme.detailHex};
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+"""
+    }
     return """
 <!DOCTYPE html>
 <html>
@@ -887,6 +1439,12 @@ private fun buildReaderHtml(
   }
   @font-face {
     font-family: 'Inter';
+    font-weight: 300;
+    src: url('file:///android_asset/fonts/Inter-Light.ttf') format('truetype');
+  }
+  @font-face {
+    font-family: 'Inter';
+    font-weight: 400;
     src: url('file:///android_asset/fonts/Inter-Regular.ttf') format('truetype');
   }
   html, body {
@@ -895,6 +1453,7 @@ private fun buildReaderHtml(
     background: ${theme.bgHex};
     color: ${theme.textHex};
     font-family: ${fontFamily.cssFamily};
+    font-weight: $fontWeightCss;
     font-size: ${settings.fontSize}px;
     line-height: ${settings.lineHeight};
     -webkit-font-smoothing: antialiased;
@@ -903,6 +1462,7 @@ private fun buildReaderHtml(
     padding: 20px ${settings.horizontalPadding}px 96px ${settings.horizontalPadding}px;
     word-break: break-word;
   }
+  $paginatedCss
   p {
     text-indent: $indentCss;
     margin: 0 0 ${settings.paragraphSpacing}em 0;
@@ -910,11 +1470,8 @@ private fun buildReaderHtml(
   }
   img { max-width: 100%; height: auto; border-radius: 6px; }
   mark.echo-tts {
-    background: ${theme.selectedHex};
     color: inherit;
-    border-radius: 4px;
-    padding: 1px 0;
-    box-shadow: inset 0 -2px 0 ${theme.detailHex};
+    $markCss
   }
   body.echo-spotlight-active p,
   body.echo-spotlight-active li,

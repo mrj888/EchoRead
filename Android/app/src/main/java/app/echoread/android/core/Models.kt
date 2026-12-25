@@ -53,6 +53,47 @@ enum class ReaderFontFamily(
     }
 }
 
+enum class ReaderFontWeight(
+    val key: String,
+    val displayName: String,
+    val cssWeight: Int
+) {
+    LIGHT("light", "轻盈", 300),
+    REGULAR("regular", "标准", 400);
+
+    companion object {
+        fun fromKey(key: String?): ReaderFontWeight =
+            entries.firstOrNull { it.key == key } ?: REGULAR
+    }
+}
+
+enum class ReaderTurnMode(
+    val key: String,
+    val displayName: String
+) {
+    SCROLL("scroll", "上下滚动"),
+    PAGINATED("paginated", "左右翻页");
+
+    companion object {
+        fun fromKey(key: String?): ReaderTurnMode =
+            entries.firstOrNull { it.key == key } ?: SCROLL
+    }
+}
+
+enum class HighlightStyle(
+    val key: String,
+    val displayName: String
+) {
+    MARKER("marker", "荧光"),
+    UNDERLINE("underline", "直线"),
+    WAVY("wavy", "波浪");
+
+    companion object {
+        fun fromKey(key: String?): HighlightStyle =
+            entries.firstOrNull { it.key == key } ?: MARKER
+    }
+}
+
 enum class HighlightColor(
     val key: String,
     val displayName: String,
@@ -132,14 +173,18 @@ data class BookmarkRecord(
 data class ReaderSettings(
     val theme: String = ReaderTheme.MALT.key,
     val fontFamily: String = ReaderFontFamily.WENKAI.key,
+    val fontWeight: String = ReaderFontWeight.REGULAR.key,
     val fontSize: Int = 18,
     val lineHeight: Double = 1.75,
     val horizontalPadding: Int = 22,
     val paragraphSpacing: Double = 0.75,
     val firstLineIndent: Boolean = true,
+    val turnMode: String = ReaderTurnMode.SCROLL.key,
+    val highlightStyle: String = HighlightStyle.MARKER.key,
     val speechSpotlightMode: Boolean = true,
     val speechSpeed: Float = 1.0f,
-    val speechVoiceName: String = ""
+    val speechVoiceName: String = "",
+    val screenBrightness: Float = -1f // -1f = follow system
 )
 
 @Serializable

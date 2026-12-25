@@ -45,6 +45,27 @@ class MainActivity : ComponentActivity() {
                 var statusMessage by remember { mutableStateOf<String?>(null) }
                 val scope = rememberCoroutineScope()
 
+                // Auto-scan local Books/ folder on startup
+                LaunchedEffect(Unit) {
+                    val (updated, addedCount) = store.scanLocalLibraryFolder(manifest)
+                    if (addedCount > 0) {
+                        manifest = updated
+                        statusMessage = "已自动发现并导入 $addedCount 本本地书籍"
+                    }
+                }
+
+                // Apply persisted screen brightness
+                LaunchedEffect(manifest.settings.screenBrightness) {
+                    applyBrightness(manifest.settings.screenBrightness)
+                }
+
+                // Restore persisted speech voice if available
+                LaunchedEffect(manifest.settings.speechVoiceName) {
+                    if (manifest.settings.speechVoiceName.isNotEmpty()) {
+                        speech.setVoice(manifest.settings.speechVoiceName)
+                    }
+                }
+
                 val importLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenMultipleDocuments()
                 ) { uris ->
@@ -91,6 +112,24 @@ class MainActivity : ComponentActivity() {
                             manifest = next
                             store.saveManifest(next)
                         },
+                        onToggleBookmark = { bm ->
+                            val exists = manifest.bookmarks.firstOrNull {
+                                it.bookId == bm.bookId && it.chapterIndex == bm.chapterIndex && it.pdfPage == bm.pdfPage
+                            }
+                            val nextBookmarks = if (exists != null) {
+                                manifest.bookmarks.filterNot { it.id == exists.id }
+                            } else {
+                                listOf(bm) + manifest.bookmarks
+                            }
+                            val next = manifest.copy(bookmarks = nextBookmarks)
+                            manifest = next
+                            store.saveManifest(next)
+                        },
+                        onDeleteBookmark = { bm ->
+                            val next = manifest.copy(bookmarks = manifest.bookmarks.filterNot { it.id == bm.id })
+                            manifest = next
+                            store.saveManifest(next)
+                        },
                         onToggleChromeFullscreen = { fullscreen ->
                             applyFullscreen(fullscreen)
                         },
@@ -104,15 +143,14 @@ class MainActivity : ComponentActivity() {
                         manifest = manifest,
                         resolveCover = { store.resolveCoverFile(it) },
                         onImportClick = {
-                            importLauncher.launch(
-                                arrayOf(
-                                    "application/epub+zip",
-                                    "application/pdf",
-                                    "text/plain",
-                                    "application/octet-stream",
-                                    "*/*"
-                                )
-                            )
+                            importLauncher.launch(arrayOf("*/*"))
+                        },
+                        onScanLocalClick = {
+                            scope.launch {
+                                val (updated, addedCount) = store.scanLocalLibraryFolder(manifest)
+                                manifest = updated
+                                statusMessage = if (addedCount > 0) "已自动导入 $addedCount 本本地书籍" else "本地书库已是最新"
+                            }
                         },
                         onOpenBook = { book ->
                             statusMessage = null
@@ -122,11 +160,51 @@ class MainActivity : ComponentActivity() {
                             manifest = store.deleteBook(book, deleteFile, manifest)
                             statusMessage = "已移出《${book.title}》"
                         },
+                        onCreateCollection = { name ->
+                            if (name !in manifest.collections) {
+                                val next = manifest.copy(collections = manifest.collections + name)
+                                manifest = next
+                                store.saveManifest(next)
+                                statusMessage = "已创建分组「$name」"
+                            }
+                        },
+                        onRenameCollection = { oldName, newName ->
+                            val next = manifest.copy(
+                                collections = manifest.collections.map { if (it == oldName) newName else it }.distinct(),
+                                books = manifest.books.map { if (it.collectionName == oldName) it.copy(collectionName = newName) else it }
+                            )
+                            manifest = next
+                            store.saveManifest(next)
+                            statusMessage = "已重命名为「$newName」"
+                        },
+                        onDeleteCollection = { name ->
+                            val next = manifest.copy(
+                                collections = manifest.collections.filterNot { it == name }.ifEmpty { listOf("默认分组") },
+                                books = manifest.books.map { if (it.collectionName == name) it.copy(collectionName = "默认分组") else it }
+                            )
+                            manifest = next
+                            store.saveManifest(next)
+                            statusMessage = "已删除分组「$name」"
+                        },
+                        onMoveBookToCollection = { book, targetGroup ->
+                            val next = manifest.copy(
+                                books = manifest.books.map { if (it.id == book.id) it.copy(collectionName = targetGroup) else it }
+                            )
+                            manifest = next
+                            store.saveManifest(next)
+                            statusMessage = "已移至「$targetGroup」"
+                        },
                         statusMessage = statusMessage
                     )
                 }
             }
         }
+    }
+
+    private fun applyBrightness(brightness: Float) {
+        val lp = window.attributes
+        lp.screenBrightness = if (brightness < 0f) -1f else brightness.coerceIn(0.05f, 1.0f)
+        window.attributes = lp
     }
 
     private fun applyFullscreen(fullscreen: Boolean) {

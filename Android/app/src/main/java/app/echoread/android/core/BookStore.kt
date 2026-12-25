@@ -40,7 +40,7 @@ class BookStore(private val context: Context) {
     fun loadManifest(): LibraryDataManifest {
         if (!manifestFile.exists()) return LibraryDataManifest()
         return try {
-            json.decodeFromString(LibraryDataManifest.serializer(), manifestFile.readText(Charsets.UTF_8))
+            LibraryManifestInterop.parseManifestJson(manifestFile.readText(Charsets.UTF_8))
         } catch (_: Exception) {
             LibraryDataManifest()
         }
@@ -49,7 +49,7 @@ class BookStore(private val context: Context) {
     fun saveManifest(manifest: LibraryDataManifest) {
         val updated = manifest.copy(updatedAt = System.currentTimeMillis())
         val tmp = File(baseDir, "library-data.json.tmp")
-        tmp.writeText(json.encodeToString(updated), Charsets.UTF_8)
+        tmp.writeText(LibraryManifestInterop.encodeManifestJson(updated), Charsets.UTF_8)
         tmp.renameTo(manifestFile)
     }
 
@@ -62,10 +62,7 @@ class BookStore(private val context: Context) {
         withContext(Dispatchers.IO) {
             val displayName = queryDisplayName(uri) ?: "未命名书籍.epub"
             val ext = displayName.substringAfterLast('.', "epub").lowercase()
-            val format = when (ext) {
-                "epub", "pdf", "txt" -> ext
-                else -> "txt"
-            }
+            val format = if (BookParser.isSupportedFormat(ext)) BookParser.normalizeFormat(ext) else "txt"
             val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "未命名书籍" }
 
             val tmpFile = File(context.cacheDir, "import_${System.currentTimeMillis()}.$format")
@@ -103,6 +100,52 @@ class BookStore(private val context: Context) {
             val next = currentManifest.copy(books = listOf(record) + currentManifest.books)
             saveManifest(next)
             next to record
+        }
+
+    /**
+     * Scans `<baseDir>/Books/` for any supported ebook files not yet indexed in `library-data.json`.
+     */
+    suspend fun scanLocalLibraryFolder(currentManifest: LibraryDataManifest): Pair<LibraryDataManifest, Int> =
+        withContext(Dispatchers.IO) {
+            val knownPaths = currentManifest.books.map { it.relativeFilePath.lowercase() }.toSet()
+            val knownHashes = currentManifest.books.map { it.contentHash.lowercase() }.toSet()
+            val files = booksDir.listFiles()?.filter { it.isFile } ?: return@withContext currentManifest to 0
+            val added = ArrayList<BookRecord>()
+
+            for (file in files) {
+                val ext = file.extension.lowercase()
+                if (!BookParser.isSupportedFormat(ext)) continue
+                val relPath = "Books/${file.name}"
+                if (relPath.lowercase() in knownPaths) continue
+
+                val hash = sha256(file).take(16)
+                if (hash.lowercase() in knownHashes) continue
+
+                val fmt = BookParser.normalizeFormat(ext)
+                val fallbackTitle = file.nameWithoutExtension.ifBlank { "未命名书籍" }
+                val parsed = try {
+                    BookParser.parseBook(file, fmt, fallbackTitle)
+                } catch (_: Exception) {
+                    continue
+                }
+                val relCoverPath = "Covers/$hash.jpg"
+                val hasCover = BookParser.extractCover(file, fmt, File(baseDir, relCoverPath))
+                added.add(
+                    BookRecord(
+                        contentHash = hash,
+                        title = parsed.title,
+                        author = parsed.author,
+                        format = fmt,
+                        relativeFilePath = relPath,
+                        coverRelativePath = if (hasCover) relCoverPath else null,
+                        totalChapters = if (fmt == "pdf") parsed.pdfPageCount.coerceAtLeast(1) else parsed.chapters.size.coerceAtLeast(1)
+                    )
+                )
+            }
+            if (added.isEmpty()) return@withContext currentManifest to 0
+            val next = currentManifest.copy(books = added + currentManifest.books)
+            saveManifest(next)
+            next to added.size
         }
 
     fun deleteBook(book: BookRecord, deleteLocalFile: Boolean, currentManifest: LibraryDataManifest): LibraryDataManifest {

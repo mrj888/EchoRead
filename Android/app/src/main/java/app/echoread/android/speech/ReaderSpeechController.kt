@@ -16,12 +16,19 @@ enum class SpeechPlayState {
     IDLE, PLAYING, PAUSED
 }
 
+data class VoiceOption(
+    val id: String,
+    val label: String,
+    val locale: Locale
+)
+
 data class SpeechUiState(
     val state: SpeechPlayState = SpeechPlayState.IDLE,
     val currentSentence: String = "",
     val currentIndex: Int = 0,
     val totalSentences: Int = 0,
     val speed: Float = 1.0f,
+    val selectedVoiceId: String = "",
     val sleepRemainingMinutes: Int? = null,
     val errorMessage: String? = null
 )
@@ -40,7 +47,11 @@ class ReaderSpeechController(private val context: Context) {
     private var currentIdx = 0
     private var isEnglishBook = false
     private var speedMultiplier = 1.0f
+    private var selectedVoiceName: String = ""
     private var sleepEndTimeMs: Long? = null
+
+    private val _availableVoices = MutableStateFlow<List<VoiceOption>>(emptyList())
+    val availableVoices: StateFlow<List<VoiceOption>> = _availableVoices.asStateFlow()
 
     var nowPlayingBookTitle: String = "阅声"
     var nowPlayingChapterTitle: String = ""
@@ -60,6 +71,7 @@ class ReaderSpeechController(private val context: Context) {
             mainHandler.post {
                 if (status == TextToSpeech.SUCCESS) {
                     isReady = true
+                    loadLocalVoices()
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
                         override fun onDone(utteranceId: String?) {
@@ -167,6 +179,42 @@ class ReaderSpeechController(private val context: Context) {
         }
     }
 
+    private fun loadLocalVoices() {
+        val engine = tts ?: return
+        val list = try {
+            engine.voices
+                ?.filter { !it.isNetworkConnectionRequired }
+                ?.filter { it.locale.language == "zh" || it.locale.language == "en" }
+                ?.sortedWith(compareBy({ if (it.locale.language == "zh") 0 else 1 }, { it.name }))
+                ?.mapIndexed { idx, v ->
+                    val lang = if (v.locale.language == "zh") "中文" else "英文"
+                    val region = v.locale.country.ifBlank { "" }
+                    val friendly = "$lang${if (region.isNotEmpty()) "·$region" else ""} ${idx + 1} (${v.name.takeLast(10)})"
+                    VoiceOption(v.name, friendly, v.locale)
+                }
+                ?.take(24)
+                .orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        _availableVoices.value = list
+    }
+
+    fun setVoice(voiceName: String) {
+        selectedVoiceName = voiceName
+        _uiState.value = _uiState.value.copy(selectedVoiceId = voiceName)
+        if (voiceName.isNotEmpty()) {
+            try {
+                val match = tts?.voices?.firstOrNull { it.name == voiceName }
+                if (match != null) tts?.voice = match
+            } catch (_: Exception) {
+            }
+        }
+        if (_uiState.value.state == SpeechPlayState.PLAYING) {
+            speakCurrent()
+        }
+    }
+
     fun setSleepTimerMinutes(minutes: Int?) {
         sleepEndTimeMs = minutes?.let { System.currentTimeMillis() + it * 60_000L }
         _uiState.value = _uiState.value.copy(sleepRemainingMinutes = minutes)
@@ -193,7 +241,14 @@ class ReaderSpeechController(private val context: Context) {
         val spokenText = if (isEnglishBook) sentence else polyphones.prepareForSpeech(sentence)
 
         val engine = tts ?: return
-        engine.language = if (isEnglishBook) Locale.US else Locale.SIMPLIFIED_CHINESE
+        val customVoice = if (selectedVoiceName.isNotEmpty()) {
+            try { engine.voices?.firstOrNull { it.name == selectedVoiceName } } catch (_: Exception) { null }
+        } else null
+        if (customVoice != null) {
+            engine.voice = customVoice
+        } else {
+            engine.language = if (isEnglishBook) Locale.US else Locale.SIMPLIFIED_CHINESE
+        }
         engine.setSpeechRate(speedMultiplier)
         engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, token.toString())
 
