@@ -89,6 +89,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     private var audioPlayer: AVAudioPlayer?
+    private var preparedNextPlayer: (key: ClauseKey, player: AVAudioPlayer)?
     private var audioProgressTimer: Timer?
     private var activeAudioTask: Task<Void, Never>?
     private var inFlightPrefetch: (key: ClauseKey, voiceID: String, task: Task<Data, Error>)?
@@ -239,17 +240,21 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private func clearPrefetchCache() {
         inFlightPrefetch?.task.cancel()
         inFlightPrefetch = nil
+        preparedNextPlayer = nil
         prefetchedAudio.removeAll()
         SherpaOnnxOfflineTTS.shared.invalidatePendingSynthesis()
     }
 
-    private func stopAudioPlayerOnly() {
+    private func stopAudioPlayerOnly(clearPrepared: Bool = true) {
         activeAudioTask?.cancel()
         activeAudioTask = nil
         audioProgressTimer?.invalidate()
         audioProgressTimer = nil
         audioPlayer?.stop()
         audioPlayer = nil
+        if clearPrepared {
+            preparedNextPlayer = nil
+        }
     }
 
     /// 试听自定义 `/v1/audio/speech` 接口或本地离线语音包
@@ -257,7 +262,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         let sample = L10n.t("你好，这里是阅声自定义语音试听测试，祝你阅读愉快。", "Hello, this is an EchoRead custom voice test.")
         let data = try await CustomTTSClient.synthesize(text: sample, speed: speedMultiplier, config: config)
         beginBackgroundPlaybackProtection()
-        stopAudioPlayerOnly()
+        stopAudioPlayerOnly(clearPrepared: false)
         let player = try AVAudioPlayer(data: data)
         player.enableRate = true
         player.rate = min(max(speedMultiplier, 0.5), 2.0)
@@ -469,7 +474,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         generation += 1
         activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
-        stopAudioPlayerOnly()
+        stopAudioPlayerOnly(clearPrepared: false)
         state = .paused
         endBackgroundPlaybackProtection(deactivateAudioSession: false)
         updateNowPlaying(isPlaying: false)
@@ -504,7 +509,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         generation += 1
         activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
-        stopAudioPlayerOnly()
+        stopAudioPlayerOnly(clearPrepared: false)
         clearPrefetchCache()
         state = .idle
         currentSentence = ""
@@ -594,7 +599,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if wasActive {
             synthesizer.stopSpeaking(at: .immediate)
         }
-        stopAudioPlayerOnly()
+        stopAudioPlayerOnly(clearPrepared: false)
         errorMessage = nil
 
         let sentence = segments[currentIndex].text
@@ -817,8 +822,17 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         let key = ClauseKey(sentenceIndex: sentenceIndex, clauseIndex: clauseIndex)
         let clauseText = currentClauseList[clauseIndex]
 
+        // 零延迟直切已预热的下一子句 AVAudioPlayer，消除标点与段落衔接咔顿
+        if let ready = preparedNextPlayer, ready.key == key {
+            preparedNextPlayer = nil
+            prefetchedAudio.removeValue(forKey: key)
+            playPrebuiltAudioPlayer(ready.player, key: key, voiceID: voiceID, token: token)
+            scheduleNextClausePrefetch(after: key, voiceID: voiceID)
+            return
+        }
+
         if let cached = prefetchedAudio.removeValue(forKey: key) {
-            playSynthesizedAudio(cached, sentenceIndex: sentenceIndex, token: token)
+            playSynthesizedAudio(cached, key: key, voiceID: voiceID, token: token)
             scheduleNextClausePrefetch(after: key, voiceID: voiceID)
             return
         }
@@ -845,7 +859,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                     data = try await self.synthesizeClauseAudio(clauseText: clauseText, voiceID: voiceID)
                 }
                 guard !Task.isCancelled, self.generation == token else { return }
-                self.playSynthesizedAudio(data, sentenceIndex: sentenceIndex, token: token)
+                self.playSynthesizedAudio(data, key: key, voiceID: voiceID, token: token)
                 self.scheduleNextClausePrefetch(after: key, voiceID: voiceID)
             } catch {
                 guard !Task.isCancelled, self.generation == token else { return }
@@ -860,11 +874,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         var result: [(ClauseKey, String)] = []
         var sIdx = key.sentenceIndex
         var cIdx = key.clauseIndex + 1
-        while result.count < 2 && sIdx < segments.count {
+        while result.count < 5 && sIdx < segments.count {
             let list = (sIdx == key.sentenceIndex && !currentClauseList.isEmpty)
                 ? currentClauseList
                 : clausesForSentence(at: sIdx, voiceID: voiceID)
-            while cIdx < list.count && result.count < 2 {
+            while cIdx < list.count && result.count < 5 {
                 result.append((ClauseKey(sentenceIndex: sIdx, clauseIndex: cIdx), list[cIdx]))
                 cIdx += 1
             }
@@ -874,8 +888,22 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         return result
     }
 
+    private func prepareImmediateNextPlayerIfCached(after key: ClauseKey, voiceID: String) {
+        guard let immediateNext = nextClauseKeys(after: key, voiceID: voiceID).first?.0 else { return }
+        if preparedNextPlayer?.key == immediateNext { return }
+        guard let nextData = prefetchedAudio[immediateNext] else { return }
+        if let player = try? AVAudioPlayer(data: nextData) {
+            player.delegate = self
+            player.enableRate = true
+            player.rate = min(max(speedMultiplier, 0.5), 2.0)
+            player.prepareToPlay()
+            preparedNextPlayer = (key: immediateNext, player: player)
+        }
+    }
+
     private func scheduleNextClausePrefetch(after key: ClauseKey, voiceID: String) {
         let upcoming = nextClauseKeys(after: key, voiceID: voiceID)
+        prepareImmediateNextPlayerIfCached(after: key, voiceID: voiceID)
         guard let target = upcoming.first(where: { prefetchedAudio[$0.0] == nil }) else { return }
         if let inflight = inFlightPrefetch, inflight.key == target.0, inflight.voiceID == voiceID {
             return
@@ -894,18 +922,20 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 if self.inFlightPrefetch?.key == target.0 {
                     self.inFlightPrefetch = nil
                 }
-                if self.prefetchedAudio.count > 4 {
+                if self.prefetchedAudio.count > 10 {
                     self.prefetchedAudio = self.prefetchedAudio.filter { $0.key.sentenceIndex >= self.currentIndex }
                 }
                 self.prefetchedAudio[target.0] = data
+                let liveAnchor = ClauseKey(sentenceIndex: self.currentIndex, clauseIndex: self.currentClauseIndex)
+                self.prepareImmediateNextPlayerIfCached(after: liveAnchor, voiceID: voiceID)
                 if self.state == .playing {
-                    self.scheduleNextClausePrefetch(after: key, voiceID: voiceID)
+                    self.scheduleNextClausePrefetch(after: liveAnchor, voiceID: voiceID)
                 }
             }
         }
     }
 
-    private func playSynthesizedAudio(_ data: Data, sentenceIndex: Int, token: Int) {
+    private func playSynthesizedAudio(_ data: Data, key: ClauseKey, voiceID: String, token: Int) {
         guard generation == token else { return }
         do {
             let player = try AVAudioPlayer(data: data)
@@ -913,30 +943,37 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             player.enableRate = true
             player.rate = min(max(speedMultiplier, 0.5), 2.0)
             player.prepareToPlay()
-            audioPlayer = player
-            let wasAlreadyPlaying = (state == .playing)
-            state = .playing
-            errorMessage = nil
-            if !wasAlreadyPlaying {
-                updateNowPlaying(isPlaying: true)
-            }
-            player.play()
-
-            audioProgressTimer?.invalidate()
-            audioProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    guard let self, self.generation == token, let p = self.audioPlayer, p.duration > 0 else { return }
-                    let ratio = min(max(p.currentTime / p.duration, 0), 1)
-                    if abs(ratio - self.currentWordProgress) >= 0.06 || ratio == 0 {
-                        self.currentWordProgress = ratio
-                        self.onWordProgress?(ratio)
-                    }
-                }
-            }
+            playPrebuiltAudioPlayer(player, key: key, voiceID: voiceID, token: token)
         } catch {
             state = .failed
             errorMessage = L10n.t("音频解码失败：\(error.localizedDescription)", "Audio decode failed: \(error.localizedDescription)")
             updateNowPlaying(isPlaying: false)
+        }
+    }
+
+    private func playPrebuiltAudioPlayer(_ player: AVAudioPlayer, key: ClauseKey, voiceID: String, token: Int) {
+        guard generation == token else { return }
+        player.rate = min(max(speedMultiplier, 0.5), 2.0)
+        audioPlayer = player
+        let wasAlreadyPlaying = (state == .playing)
+        state = .playing
+        errorMessage = nil
+        if !wasAlreadyPlaying {
+            updateNowPlaying(isPlaying: true)
+        }
+        player.play()
+        prepareImmediateNextPlayerIfCached(after: key, voiceID: voiceID)
+
+        audioProgressTimer?.invalidate()
+        audioProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == token, let p = self.audioPlayer, p.duration > 0 else { return }
+                let ratio = min(max(p.currentTime / p.duration, 0), 1)
+                if abs(ratio - self.currentWordProgress) >= 0.06 || ratio == 0 {
+                    self.currentWordProgress = ratio
+                    self.onWordProgress?(ratio)
+                }
+            }
         }
     }
 

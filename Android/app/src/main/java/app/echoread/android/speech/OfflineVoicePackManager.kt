@@ -379,7 +379,7 @@ object SherpaOnnxEngine {
         }
     }
 
-    fun splitClausesForKokoro(text: String, maxChars: Int = 34, firstClauseMaxChars: Int = 18): List<String> {
+    fun splitClausesForKokoro(text: String, maxChars: Int = 20, firstClauseMaxChars: Int = 16): List<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return emptyList()
         if (trimmed.length <= firstClauseMaxChars) return listOf(trimmed)
@@ -423,7 +423,15 @@ object SherpaOnnxEngine {
             }
         }
         if (buf.isNotEmpty()) merged.add(buf.toString())
-        return merged.filter { it.isNotBlank() }
+        val cleaned = merged.filter { it.isNotBlank() }.toMutableList()
+        if (cleaned.size >= 2) {
+            val last = cleaned.last()
+            if (last.length <= 4 && cleaned[cleaned.size - 2].length + last.length <= maxChars + 4) {
+                cleaned[cleaned.size - 2] = cleaned[cleaned.size - 2] + last
+                cleaned.removeAt(cleaned.lastIndex)
+            }
+        }
+        return cleaned
     }
 
     suspend fun synthesizeSingleClauseToWavFile(
@@ -506,8 +514,8 @@ object SherpaOnnxEngine {
         var end = samples.size - 1
         while (end > start && kotlin.math.abs(samples[end]) < threshold) end--
         if (start >= end) return samples
-        val leadKeep = (sampleRate * 0.025).toInt()
-        val tailKeep = (sampleRate * 0.085).toInt()
+        val leadKeep = (sampleRate * 0.015).toInt()
+        val tailKeep = (sampleRate * 0.045).toInt()
         val lo = (start - leadKeep).coerceAtLeast(0)
         val hi = (end + 1 + tailKeep).coerceAtMost(samples.size)
         return samples.copyOfRange(lo, hi)

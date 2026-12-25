@@ -184,9 +184,9 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         return result
     }
 
-    /// 针对 Kokoro 子句级流式首播：首子句控制在 ~18 字（~1.5 秒即可先出声），后续子句控制在 ~34 字，
-    /// 按自然逗号/分号/冒号切分，把跳句首字等待从 8 秒压到 ~1.5~2 秒。
-    public static func splitClausesForKokoro(_ text: String, maxChars: Int = 34, firstClauseMaxChars: Int = 18) -> [String] {
+    /// 针对 Kokoro 子句级流式首播：首子句 ≤16 字（~1.2 秒先出声），后续子句统一控制在 ≤20 字，
+    /// 避免 30+ 字触发 ONNX 自注意力平方级延迟（6 秒卡顿），并合并过短尾段防止标点处碎片感。
+    public static func splitClausesForKokoro(_ text: String, maxChars: Int = 20, firstClauseMaxChars: Int = 16) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         if trimmed.count <= firstClauseMaxChars { return [trimmed] }
@@ -228,7 +228,14 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
             }
         }
         if !buf.isEmpty { merged.append(buf) }
-        return merged.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var cleaned = merged.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // 合并末尾过短残片（≤4 字），避免标点后单独合成极短音频造成顿挫
+        if cleaned.count >= 2, let last = cleaned.last, last.count <= 4,
+           cleaned[cleaned.count - 2].count + last.count <= maxChars + 4 {
+            cleaned[cleaned.count - 2] += last
+            cleaned.removeLast()
+        }
+        return cleaned
     }
 
     /// 合成单个短子句的 WAV 数据（用于子句级流式首播，单次调用 ~1.2~2s 即返回音频）
@@ -409,8 +416,8 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         var end = samples.count - 1
         while end > start && abs(samples[end]) < threshold { end -= 1 }
         if start >= end { return samples }
-        let leadKeep = Int(Double(sampleRate) * 0.025)
-        let tailKeep = Int(Double(sampleRate) * 0.085)
+        let leadKeep = Int(Double(sampleRate) * 0.015)
+        let tailKeep = Int(Double(sampleRate) * 0.045)
         let lo = max(0, start - leadKeep)
         let hi = min(samples.count, end + 1 + tailKeep)
         return Array(samples[lo..<hi])

@@ -461,9 +461,9 @@ class ReaderSpeechController(private val context: Context) {
         val out = mutableListOf<Pair<ClauseKey, String>>()
         var s = after.sentenceIdx
         var c = after.clauseIdx + 1
-        while (out.size < 2 && s < segments.size) {
+        while (out.size < 5 && s < segments.size) {
             val list = if (s == after.sentenceIdx && currentClauses.isNotEmpty()) currentClauses else clausesForSentence(s, voiceId)
-            while (c < list.size && out.size < 2) {
+            while (c < list.size && out.size < 5) {
                 out.add(ClauseKey(s, c) to list[c])
                 c++
             }
@@ -492,7 +492,7 @@ class ReaderSpeechController(private val context: Context) {
                     }
                     prefetchedFiles[target.first] = file
                     if (_uiState.value.state == SpeechPlayState.PLAYING) {
-                        scheduleNextClausePrefetch(after, voiceId)
+                        scheduleNextClausePrefetch(ClauseKey(currentIdx, currentClauseIdx), voiceId)
                     }
                 } else {
                     file.delete()
