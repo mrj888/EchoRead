@@ -877,14 +877,19 @@ public struct BookReaderView: View {
 
         let desiredY: CGFloat
         if isCompactLayout {
-            // iOS：优先放在选区上方（留出上方拖动手柄空间），与选区下方的系统菜单互不遮挡
-            let aboveY = rect.minY - 18 - barH / 2
-            if aboveY >= minY {
-                desiredY = aboveY
+            // iOS 原生菜单（拷贝/查询/翻译）在绝大多数区域弹在选区**上方**，仅最顶 1~2 行（minY < 115）才弹在选区下方：
+            // 1. 选区在最顶部（minY < 115）：避开下方原生菜单高度（~56pt），排在原生菜单下方；
+            // 2. 其余 90% 区域：原生菜单在上方，我们的深色气泡稳居选区**下方**（+22pt 避开手柄），上下分离零遮挡；
+            // 3. 选区贴近最底边放不下时：排在上方原生菜单之上（-68pt），依然零遮挡。
+            if rect.minY < 115 {
+                desiredY = min(rect.maxY + 66 + barH / 2, maxY)
             } else {
-                // 选区太靠顶时，放在系统菜单下方（预留 ~60pt 系统菜单高度）
-                let belowSystemMenuY = rect.maxY + 62 + barH / 2
-                desiredY = min(belowSystemMenuY, maxY)
+                let belowY = rect.maxY + 22 + barH / 2
+                if belowY <= maxY {
+                    desiredY = belowY
+                } else {
+                    desiredY = max(minY, rect.minY - 68 - barH / 2)
+                }
             }
         } else {
             // macOS：优先放在选区下方，让豆包/PopClip 等第三方划词栏稳居选区上方
