@@ -593,7 +593,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         currentSentence = sentence
         onSentenceChanged?(currentIndex)
         beginBackgroundPlaybackProtection()
-        updateNowPlaying(isPlaying: true)
+        if currentIndex == 0 || currentIndex % 5 == 0 || state != .playing {
+            updateNowPlaying(isPlaying: true)
+        }
 
         let spokenText = isEnglishBook ? sentence : Self.correctChinesePronunciation(sentence)
 
@@ -870,9 +872,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             player.rate = min(max(speedMultiplier, 0.5), 2.0)
             player.prepareToPlay()
             audioPlayer = player
+            let wasAlreadyPlaying = (state == .playing)
             state = .playing
             errorMessage = nil
-            updateNowPlaying(isPlaying: true)
+            if !wasAlreadyPlaying {
+                updateNowPlaying(isPlaying: true)
+            }
             player.play()
 
             audioProgressTimer?.invalidate()
