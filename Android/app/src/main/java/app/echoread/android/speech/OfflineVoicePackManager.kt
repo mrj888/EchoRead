@@ -454,10 +454,25 @@ object SherpaOnnxEngine {
             System.arraycopy(chunk, 0, combined, offset, chunk.size)
             offset += chunk.size
         }
+        val trimmed = trimEdgeSilence(combined, sampleRate)
         val outDir = File(context.cacheDir, "tts_audio").apply { mkdirs() }
         val outFile = File(outDir, cacheName)
-        writePCM16Wav(combined, sampleRate, outFile)
+        writePCM16Wav(trimmed, sampleRate, outFile)
         outFile
+    }
+
+    private fun trimEdgeSilence(samples: FloatArray, sampleRate: Int, threshold: Float = 0.008f): FloatArray {
+        if (samples.size <= sampleRate / 10) return samples
+        var start = 0
+        while (start < samples.size && kotlin.math.abs(samples[start]) < threshold) start++
+        var end = samples.size - 1
+        while (end > start && kotlin.math.abs(samples[end]) < threshold) end--
+        if (start >= end) return samples
+        val leadKeep = (sampleRate * 0.025).toInt()
+        val tailKeep = (sampleRate * 0.085).toInt()
+        val lo = (start - leadKeep).coerceAtLeast(0)
+        val hi = (end + 1 + tailKeep).coerceAtMost(samples.size)
+        return samples.copyOfRange(lo, hi)
     }
 
     private fun ensureLoadedLocked(dir: File): OfflineTts {

@@ -256,7 +256,8 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
                     guard !combined.isEmpty else {
                         throw EngineError.synthesisFailed
                     }
-                    let wav = combined.withUnsafeBufferPointer { buf in
+                    let trimmed = Self.trimEdgeSilence(combined, sampleRate: sampleRate)
+                    let wav = trimmed.withUnsafeBufferPointer { buf in
                         Self.encodePCM16WAV(samples: buf.baseAddress!, count: buf.count, sampleRate: sampleRate)
                     }
                     continuation.resume(returning: wav)
@@ -325,6 +326,21 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         return wrapper
     }
     #endif
+
+    /// 裁掉 Kokoro 生成音频首尾多余的空白静音（保留开头 25ms + 结尾 85ms 自然气口），消除句间/段间过长停顿
+    public static func trimEdgeSilence(_ samples: [Float], sampleRate: Int, threshold: Float = 0.008) -> [Float] {
+        guard samples.count > sampleRate / 10 else { return samples }
+        var start = 0
+        while start < samples.count && abs(samples[start]) < threshold { start += 1 }
+        var end = samples.count - 1
+        while end > start && abs(samples[end]) < threshold { end -= 1 }
+        if start >= end { return samples }
+        let leadKeep = Int(Double(sampleRate) * 0.025)
+        let tailKeep = Int(Double(sampleRate) * 0.085)
+        let lo = max(0, start - leadKeep)
+        let hi = min(samples.count, end + 1 + tailKeep)
+        return Array(samples[lo..<hi])
+    }
 
     /// 将 Float32 [-1, 1] PCM 编码为标准 16-bit 单声道 WAV Data（44 字节头）
     public static func encodePCM16WAV(samples: UnsafePointer<Float>, count: Int, sampleRate: Int) -> Data {
