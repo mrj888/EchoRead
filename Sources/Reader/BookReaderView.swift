@@ -50,6 +50,8 @@ public struct BookReaderView: View {
     public let onClose: () -> Void
 
     private enum CompactDrawerTab: Equatable {
+        case toc
+        case notes
         case progress
         case theme
         case typography
@@ -390,11 +392,39 @@ public struct BookReaderView: View {
             #if os(iOS)
             if !isPresented && reopenAnnotationsAfterEdit {
                 reopenAnnotationsAfterEdit = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    activePanel = .annotations
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    if isCompactLayout && !isSpeechBarVisible {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            compactDrawerTab = .notes
+                        }
+                    } else {
+                        activePanel = .annotations
+                    }
                 }
             }
             #endif
+        }
+        .confirmationDialog(
+            L10n.t("确定删除这条笔记吗？", "Delete this note?"),
+            isPresented: Binding(
+                get: { pendingDeleteHighlight != nil && activePanel == nil },
+                set: { if !$0 { pendingDeleteHighlight = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.t("删除", "Delete"), role: .destructive) {
+                if let target = pendingDeleteHighlight {
+                    modelContext.delete(target)
+                    try? modelContext.save()
+                    selectedHighlightIDs.remove(target.id)
+                    refreshAnnotations()
+                    showToast(L10n.t("已删除笔记", "Note deleted"))
+                }
+                pendingDeleteHighlight = nil
+            }
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                pendingDeleteHighlight = nil
+            }
         }
     }
 
@@ -575,7 +605,14 @@ public struct BookReaderView: View {
                         .foregroundStyle(settings.theme.textColor.opacity(0.85))
                 } else if isCompactLayout {
                     Button {
-                        togglePanel(.toc)
+                        if !isSpeechBarVisible {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                compactDrawerTab = (compactDrawerTab == .toc) ? nil : .toc
+                                compactFontStripExpanded = false
+                            }
+                        } else {
+                            togglePanel(.toc)
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 4) {
@@ -1393,57 +1430,75 @@ public struct BookReaderView: View {
         Group {
             if isCompactLayout {
                 VStack(spacing: 0) {
-                    // 右下角悬浮极简圆形「听」按钮（随时一键开听，不占底栏）
-                    HStack {
-                        Spacer()
-                        Button {
-                            compactDrawerTab = nil
-                            toggleSpeechWithResume()
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(Color(red: 0.20, green: 0.20, blue: 0.22).opacity(0.90))
-                                    .frame(width: 44, height: 44)
-                                    .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-                                if speech.state == .playing {
-                                    Image(systemName: "waveform")
-                                        .font(.system(size: 17, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                } else {
-                                    Text(L10n.t("听", "TTS"))
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(.white)
+                    // 右下角悬浮极简圆形「听」按钮（抽屉收起时显示，不压抽屉）
+                    if compactDrawerTab == nil {
+                        HStack {
+                            Spacer()
+                            Button {
+                                compactDrawerTab = nil
+                                toggleSpeechWithResume()
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color(red: 0.20, green: 0.20, blue: 0.22).opacity(0.90))
+                                        .frame(width: 44, height: 44)
+                                        .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                                    if speech.state == .playing {
+                                        Image(systemName: "waveform")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    } else {
+                                        Text(L10n.t("听", "TTS"))
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    }
                                 }
                             }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 18)
+                            .padding(.bottom, 12)
                         }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 18)
-                        .padding(.bottom, 12)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
 
-                    // 底部「所见即所得」半屏抽屉（上半屏正文保持实时可见）
+                    // 底部统一主题色抽屉（目录 / 笔记 / 进度 / 主题 / 排版 视觉完全一致）
                     VStack(spacing: 0) {
                         if let tab = compactDrawerTab {
+                            Capsule()
+                                .fill(settings.theme.textColor.opacity(0.18))
+                                .frame(width: 36, height: 4)
+                                .padding(.top, 8)
+                                .padding(.bottom, 4)
+
                             compactWYSIWYGDrawerContent(for: tab)
                                 .padding(.horizontal, 18)
-                                .padding(.top, 14)
-                                .padding(.bottom, 12)
+                                .padding(.top, 6)
+                                .padding(.bottom, 10)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                            Rectangle()
+                                .fill(settings.theme.textColor.opacity(0.08))
+                                .frame(height: 0.5)
                         }
 
                         // 底部 5 图标 Dock：目录 | 笔记 | 进度 | 主题 | 排版
                         HStack(spacing: 0) {
-                            compactDockIconButton("list.bullet", label: L10n.t("目录", "Contents"), active: false) {
-                                compactDrawerTab = nil
-                                togglePanel(.toc)
+                            compactDockIconButton("list.bullet", label: L10n.t("目录", "Contents"), active: compactDrawerTab == .toc) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    compactDrawerTab = (compactDrawerTab == .toc) ? nil : .toc
+                                    compactFontStripExpanded = false
+                                }
                             }
-                            compactDockIconButton("highlighter", label: L10n.t("笔记", "Notes"), active: false) {
-                                compactDrawerTab = nil
-                                togglePanel(.annotations)
+                            compactDockIconButton("highlighter", label: L10n.t("笔记", "Notes"), active: compactDrawerTab == .notes) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    compactDrawerTab = (compactDrawerTab == .notes) ? nil : .notes
+                                    compactFontStripExpanded = false
+                                }
                             }
                             compactDockIconButton("scope", label: L10n.t("进度", "Progress"), active: compactDrawerTab == .progress) {
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     compactDrawerTab = (compactDrawerTab == .progress) ? nil : .progress
+                                    compactFontStripExpanded = false
                                 }
                             }
                             compactDockIconButton("sun.max", label: L10n.t("主题", "Theme"), active: compactDrawerTab == .theme) {
@@ -1452,6 +1507,7 @@ public struct BookReaderView: View {
                                 #endif
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     compactDrawerTab = (compactDrawerTab == .theme) ? nil : .theme
+                                    compactFontStripExpanded = false
                                 }
                             }
                             compactDockIconButton("textformat.size", label: L10n.t("排版", "Font"), active: compactDrawerTab == .typography) {
@@ -1643,6 +1699,359 @@ public struct BookReaderView: View {
         let knobTextColor = settings.theme.textColor
 
         switch tab {
+        case .toc:
+            let totalCount = book.bookFormat == .pdf ? (pdf?.pageCount ?? 0) : (epub?.chapters.count ?? 0)
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(L10n.t("全书目录", "Table of Contents"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    if totalCount > 0 {
+                        Text(book.bookFormat == .pdf
+                             ? L10n.t("共 \(totalCount) 页", "\(totalCount) pages")
+                             : L10n.t("共 \(totalCount) 章", "\(totalCount) chapters"))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(settings.theme.textColor.opacity(0.5))
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { compactDrawerTab = nil }
+                        togglePanel(.search)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(L10n.t("搜本书", "Search"))
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(trackFill, in: Capsule())
+                        .foregroundStyle(settings.theme.textColor.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollViewReader { proxy in
+                    ZStack(alignment: .bottom) {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            LazyVStack(spacing: 0) {
+                                if let epub {
+                                    ForEach(Array(epub.chapters.enumerated()), id: \.offset) { idx, chapter in
+                                        let isCurrent = idx == chapterIndex
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Button {
+                                                goToChapter(idx)
+                                                withAnimation(.easeInOut(duration: 0.2)) {
+                                                    compactDrawerTab = nil
+                                                }
+                                            } label: {
+                                                HStack(spacing: 8) {
+                                                    Text(chapter.title)
+                                                        .padding(.leading, CGFloat(min(chapter.depth, 3) * 14))
+                                                        .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
+                                                        .foregroundStyle(isCurrent ? settings.theme.detailColor : settings.theme.textColor.opacity(0.88))
+                                                        .multilineTextAlignment(.leading)
+                                                    Spacer(minLength: 8)
+                                                    if isSpeechBarVisible && idx == spokenChapterIndex {
+                                                        Label(L10n.t("朗读中", "Speaking"), systemImage: "speaker.wave.2.fill")
+                                                            .font(.caption2.weight(.medium))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
+                                                    Text("\(idx + 1)")
+                                                        .font(.caption2.monospacedDigit())
+                                                        .foregroundStyle(settings.theme.textColor.opacity(0.45))
+                                                }
+                                                .padding(.vertical, 11)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            if isCurrent {
+                                                HStack(spacing: 12) {
+                                                    Label(L10n.t("当前读到", "Reading Here"), systemImage: "book.fill")
+                                                        .font(.caption.weight(.semibold))
+                                                        .foregroundStyle(settings.theme.detailColor)
+                                                    Button {
+                                                        toggleBookmark()
+                                                    } label: {
+                                                        Text(isCurrentLocationBookmarked ? L10n.t("已加书签", "Bookmarked") : L10n.t("添加书签", "Bookmark"))
+                                                            .font(.caption.weight(.medium))
+                                                            .padding(.horizontal, 8)
+                                                            .padding(.vertical, 3)
+                                                            .background(trackFill, in: Capsule())
+                                                            .foregroundStyle(settings.theme.textColor.opacity(0.78))
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                }
+                                                .padding(.leading, CGFloat(min(chapter.depth, 3) * 14) + 2)
+                                                .padding(.bottom, 8)
+                                            }
+
+                                            Rectangle()
+                                                .fill(settings.theme.textColor.opacity(0.08))
+                                                .frame(height: 0.5)
+                                        }
+                                        .id(idx)
+                                    }
+                                } else if let pdf {
+                                    ForEach(0..<pdf.pageCount, id: \.self) { idx in
+                                        let isCurrent = idx == pdfPageIndex
+                                        VStack(spacing: 0) {
+                                            Button {
+                                                pdfPageIndex = idx
+                                                withAnimation(.easeInOut(duration: 0.2)) {
+                                                    compactDrawerTab = nil
+                                                }
+                                            } label: {
+                                                HStack {
+                                                    Text(L10n.t("第 \(idx + 1) 页", "Page \(idx + 1)"))
+                                                        .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
+                                                        .foregroundStyle(isCurrent ? settings.theme.detailColor : settings.theme.textColor.opacity(0.88))
+                                                    Spacer()
+                                                    if isSpeechBarVisible && idx == spokenChapterIndex {
+                                                        Label(L10n.t("朗读中", "Speaking"), systemImage: "speaker.wave.2.fill")
+                                                            .font(.caption2.weight(.medium))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
+                                                    if isCurrent {
+                                                        Label(L10n.t("当前读到", "Here"), systemImage: "book.fill")
+                                                            .font(.caption2.weight(.semibold))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
+                                                }
+                                                .padding(.vertical, 11)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Rectangle()
+                                                .fill(settings.theme.textColor.opacity(0.08))
+                                                .frame(height: 0.5)
+                                        }
+                                        .id(idx)
+                                    }
+                                }
+                            }
+                            .padding(.bottom, totalCount >= 12 ? 44 : 4)
+                        }
+                        .onAppear {
+                            let target = book.bookFormat == .pdf ? pdfPageIndex : chapterIndex
+                            tocAtBottom = totalCount > 2 && target > totalCount / 2
+                            DispatchQueue.main.async {
+                                proxy.scrollTo(target, anchor: .center)
+                            }
+                        }
+
+                        if totalCount >= 12 {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.25)) {
+                                    if tocAtBottom {
+                                        proxy.scrollTo(0, anchor: .top)
+                                        tocAtBottom = false
+                                    } else {
+                                        proxy.scrollTo(totalCount - 1, anchor: .bottom)
+                                        tocAtBottom = true
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    tocAtBottom ? L10n.t("回顶部", "Top") : L10n.t("去底部", "Bottom"),
+                                    systemImage: tocAtBottom ? "arrow.up.to.line" : "arrow.down.to.line"
+                                )
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.textColor)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(settings.theme.backgroundColor.opacity(0.94), in: Capsule())
+                                .overlay(Capsule().stroke(settings.theme.textColor.opacity(0.14), lineWidth: 0.75))
+                                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.bottom, 6)
+                        }
+                    }
+                }
+                .frame(height: 340)
+            }
+
+        case .notes:
+            let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.62)
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(L10n.t("本书笔记", "Notes"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    Text("\(highlights.count)")
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(trackFill, in: Capsule())
+                        .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                    Spacer()
+                    Menu {
+                        Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            exportMarkdownDoc = MarkdownExportDocument(text: md)
+                            compactDrawerTab = nil
+                            showMarkdownExporter = true
+                        }
+                        Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            copyToClipboard(md)
+                            showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(L10n.t("导出", "Export"))
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(trackFill, in: Capsule())
+                        .foregroundStyle((highlights.isEmpty && bookmarks.isEmpty) ? settings.theme.textColor.opacity(0.32) : settings.theme.textColor.opacity(0.85))
+                    }
+                    .disabled(highlights.isEmpty && bookmarks.isEmpty)
+                }
+
+                // 手账风顶部书籍概览卡（与当前阅读配色完全融合）
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(book.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(settings.theme.textColor)
+                            .lineLimit(1)
+                        HStack(spacing: 8) {
+                            Text(L10n.t("已读 \(progressPercent)%", "\(progressPercent)%"))
+                            Text("·")
+                            Text(L10n.t("阅读 \(formattedReadingDuration)", "Read \(formattedReadingDuration)"))
+                                .foregroundStyle(settings.theme.detailColor)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                    }
+                    Spacer(minLength: 6)
+                    readerBookCoverThumbnail
+                        .frame(width: 34, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(cardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    if highlights.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "highlighter")
+                                .font(.system(size: 24, weight: .light))
+                                .foregroundStyle(settings.theme.textColor.opacity(0.35))
+                            Text(L10n.t("在正文中选中文字即可划线或写想法。", "Select text in the book to highlight or add a note."))
+                                .font(.caption)
+                                .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 72)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(highlights) { item in
+                                let hlColor = HighlightColor.decode(item.color).color.swiftUIColor
+                                VStack(alignment: .leading, spacing: 7) {
+                                    HStack(spacing: 8) {
+                                        Circle()
+                                            .fill(hlColor)
+                                            .frame(width: 8, height: 8)
+                                        Text(item.chapterTitle)
+                                            .font(.caption2)
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Button(L10n.t("卡片", "Card")) {
+                                            let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
+                                            let payload = QuoteCardPayload(
+                                                quote: item.quote,
+                                                contextBefore: ctx.before,
+                                                contextAfter: ctx.after,
+                                                note: item.note,
+                                                bookTitle: book.title,
+                                                author: book.author,
+                                                chapterTitle: item.chapterTitle
+                                            )
+                                            quoteCardPayload = payload
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(settings.theme.detailColor)
+
+                                        Button(L10n.t("编辑", "Edit")) {
+                                            editingHighlight = item
+                                            draftNoteText = item.note
+                                            let decoded = HighlightColor.decode(item.color)
+                                            draftHighlightColor = decoded.color
+                                            draftHighlightStyle = decoded.style
+                                            reopenAnnotationsAfterEdit = true
+                                            showNoteEditor = true
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(settings.theme.textColor.opacity(0.7))
+
+                                        Button(L10n.t("删除", "Delete")) {
+                                            pendingDeleteHighlight = item
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.red.opacity(0.85))
+                                    }
+
+                                    Text(item.quote)
+                                        .font(.subheadline)
+                                        .foregroundStyle(settings.theme.textColor)
+                                        .lineLimit(4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        Text(L10n.t("想法：\(item.note)", "Note: \(item.note)"))
+                                            .font(.caption)
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 6)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(trackFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                }
+                                .padding(12)
+                                .background(cardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                        .fill(hlColor.opacity(0.85))
+                                        .frame(width: 3)
+                                        .padding(.vertical, 10)
+                                        .padding(.leading, 3)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if item.chapterIndex == chapterIndex {
+                                        webBridge.scrollToQuote(item.quote)
+                                    } else {
+                                        webBridge.scrollToQuote(item.quote)
+                                        goToChapter(item.chapterIndex)
+                                    }
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        compactDrawerTab = nil
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.bottom, 6)
+                    }
+                }
+                .frame(height: 274)
+            }
+
         case .progress:
             VStack(spacing: 16) {
                 HStack(spacing: 0) {
@@ -2176,6 +2585,7 @@ public struct BookReaderView: View {
                                     }
                                 }
                                 .padding(.vertical, 2)
+                                .listRowBackground(Color.clear)
                                 .id(idx)
                             }
                         } else if let pdf {
@@ -2203,6 +2613,7 @@ public struct BookReaderView: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .listRowBackground(Color.clear)
                                 .id(idx)
                             }
                         }
