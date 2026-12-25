@@ -1113,31 +1113,33 @@ public struct BookReaderView: View {
 
     private var speechVoiceMenu: some View {
         Menu {
-            if voicePack.status.isInstalled {
-                Button {
-                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
-                } label: {
-                    HStack {
-                        Text(L10n.t("阅声离线 · 温润女声（自然）", "EchoRead Offline · Female"))
-                        if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID { Image(systemName: "checkmark") }
+            if SherpaOnnxOfflineTTS.isRuntimeAvailable {
+                if voicePack.status.isInstalled {
+                    Button {
+                        speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                    } label: {
+                        HStack {
+                            Text(L10n.t("阅声离线 · 温润女声（自然）", "EchoRead Offline · Female"))
+                            if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID { Image(systemName: "checkmark") }
+                        }
                     }
-                }
-                Button {
-                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
-                } label: {
-                    HStack {
-                        Text(L10n.t("阅声离线 · 沉稳男声（自然）", "EchoRead Offline · Male"))
-                        if speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID { Image(systemName: "checkmark") }
+                    Button {
+                        speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
+                    } label: {
+                        HStack {
+                            Text(L10n.t("阅声离线 · 沉稳男声（自然）", "EchoRead Offline · Male"))
+                            if speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID { Image(systemName: "checkmark") }
+                        }
                     }
+                    Divider()
+                } else {
+                    Button {
+                        togglePanel(.voiceSettings)
+                    } label: {
+                        Label(L10n.t("下载阅声离线自然人声（1男1女）…", "Download Offline Natural Voices…"), systemImage: "arrow.down.circle")
+                    }
+                    Divider()
                 }
-                Divider()
-            } else {
-                Button {
-                    togglePanel(.voiceSettings)
-                } label: {
-                    Label(L10n.t("下载阅声离线自然人声（1男1女）…", "Download Offline Natural Voices…"), systemImage: "arrow.down.circle")
-                }
-                Divider()
             }
 
             if speech.customTTSConfig.isConfigured {
@@ -1462,7 +1464,7 @@ public struct BookReaderView: View {
                     .foregroundStyle(settings.theme.textColor.opacity(0.85))
                 Spacer()
                 Picker("", selection: $speech.selectedVoiceIdentifier) {
-                    if voicePack.status.isInstalled {
+                    if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
                         Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
                         Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
                     }
@@ -3679,7 +3681,7 @@ public struct BookReaderView: View {
                     Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
                         .tint(settings.theme.detailColor)
                     Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
-                        if voicePack.status.isInstalled {
+                        if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
                             Text(L10n.t("阅声离线 · 温润女声（Kokoro 自然）", "EchoRead Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
                             Text(L10n.t("阅声离线 · 沉稳男声（Kokoro 自然）", "EchoRead Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
                         }
@@ -3692,7 +3694,8 @@ public struct BookReaderView: View {
                         }
                     }
 
-                    // 阅声离线自然语音包（Kokoro v1.1 精简双音色 · Apache-2.0 · 飞行模式永久离线）
+                    // 阅声离线自然语音包（仅在链接了 sherpa-onnx 运行时的平台显示）
+                    if SherpaOnnxOfflineTTS.isRuntimeAvailable {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
@@ -3825,10 +3828,11 @@ public struct BookReaderView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    }
 
                     Text(L10n.t(
-                        "苹果设备优先推荐免费系统高品质人声「悦 (Premium)」（设置 → 辅助功能 → 朗读内容 → 声音 → 中文），音质最自然且零卡顿；阅声离线语音包适合免系统设置或 Android / Windows 端使用。",
-                        "Tip: On Apple devices, Apple's free Premium voice 'Yue' (Settings → Accessibility → Spoken Content → Voices) offers the highest quality with zero latency. EchoRead's offline pack is ideal for Android/Windows or quick setup."
+                        "推荐在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」下载免费高品质人声（悦 / 丽莲 / 翰），零延迟、不发热且支持高倍速。",
+                        "Tip: Download Apple's free Premium voices (Yue / Lilian / Han) in Settings → Accessibility → Spoken Content → Voices for zero-latency playback."
                     ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -3971,7 +3975,8 @@ public struct BookReaderView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    // 1. 阅声离线自然人声包（置顶第一眼可见！）
+                    // 1. 阅声离线自然人声包（仅在链接了 sherpa-onnx 运行时的平台显示）
+                    if SherpaOnnxOfflineTTS.isRuntimeAvailable {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
@@ -4121,6 +4126,7 @@ public struct BookReaderView: View {
                     }
                     .padding(14)
                     .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
 
                     // 2. 聚光灯 + 当前朗读人声
                     VStack(alignment: .leading, spacing: 12) {
@@ -4136,7 +4142,7 @@ public struct BookReaderView: View {
                                 .foregroundStyle(settings.theme.textColor)
                             Spacer()
                             Picker("", selection: $speech.selectedVoiceIdentifier) {
-                                if voicePack.status.isInstalled {
+                                if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
                                     Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
                                     Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
                                 }

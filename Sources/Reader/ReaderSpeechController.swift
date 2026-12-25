@@ -123,12 +123,13 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         let savedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
         let lowerSaved = savedVoice.lowercased()
-        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia") {
+        let isOfflineVoice = (savedVoice == OfflineVoicePackManager.femaleVoiceID || savedVoice == OfflineVoicePackManager.maleVoiceID)
+        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia")
+            || (isOfflineVoice && !SherpaOnnxOfflineTTS.isRuntimeAvailable) {
             self.selectedVoiceIdentifier = ""
         } else {
             self.selectedVoiceIdentifier = savedVoice
-            if (savedVoice == OfflineVoicePackManager.femaleVoiceID
-                || savedVoice == OfflineVoicePackManager.maleVoiceID),
+            if isOfflineVoice,
                let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
                 SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
             }
