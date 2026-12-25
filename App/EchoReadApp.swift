@@ -1,8 +1,37 @@
 import SwiftUI
 import SwiftData
 import EchoReadKit
+#if os(macOS)
+import AppKit
+
+private final class EchoReadMacAppDelegate: NSObject, NSApplicationDelegate {
+    private var windowCloseObserver: NSObjectProtocol?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // 防止主窗口关闭时，依附在上面的 SwiftUI .sheet 变成孤立僵尸弹窗（按钮失灵）
+        windowCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            guard let win = note.object as? NSWindow else { return }
+            for sheet in win.sheets {
+                win.endSheet(sheet)
+                sheet.close()
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+#endif
 
 @main struct EchoReadApp: App {
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(EchoReadMacAppDelegate.self) private var macAppDelegate
+    #endif
     private let container: ModelContainer?
     private let startupError: String?
     init() {
