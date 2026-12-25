@@ -1051,13 +1051,25 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     // Collect all match positions so headings and repeated short phrases always highlight
     var matchPositions = [];
-    var searchFrom = 0;
-    while (searchFrom <= haystack.length - normNeedle.length) {
-      var idx = haystack.indexOf(normNeedle, searchFrom);
-      if (idx === -1) break;
-      matchPositions.push(idx);
-      searchFrom = idx + normNeedle.length;
-      if (cls !== 'echo-hl' || matchPositions.length >= 12) break;
+    if (cls === 'echo-tts') {
+      var cursor = window.__echoLastTtsNormPos || 0;
+      var ttsIdx = haystack.indexOf(normNeedle, cursor);
+      if (ttsIdx === -1 && cursor > 0) {
+        ttsIdx = haystack.indexOf(normNeedle, 0);
+      }
+      if (ttsIdx !== -1) {
+        matchPositions.push(ttsIdx);
+        window.__echoLastTtsNormPos = ttsIdx + normNeedle.length;
+      }
+    } else {
+      var searchFrom = 0;
+      while (searchFrom <= haystack.length - normNeedle.length) {
+        var idx = haystack.indexOf(normNeedle, searchFrom);
+        if (idx === -1) break;
+        matchPositions.push(idx);
+        searchFrom = idx + normNeedle.length;
+        if (matchPositions.length >= 12) break;
+      }
     }
     if (matchPositions.length === 0) return null;
 

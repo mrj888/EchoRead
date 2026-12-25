@@ -11,12 +11,31 @@ public final class SpeechProbe: NSObject, ObservableObject, AVSpeechSynthesizerD
     private var active: AVSpeechUtterance?
     public override init() { super.init(); synthesizer.delegate = self }
     public static func segment(_ text: String) -> [SpeechSegment] {
-        var result: [SpeechSegment] = []
+        var raw: [(text: String, range: Range<String.Index>)] = []
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .bySentences) { sentence, range, _, _ in
             guard let sentence, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            result.append(SpeechSegment(id: result.count, text: sentence, range: NSRange(range, in: text)))
+            raw.append((sentence, range))
         }
-        return result
+        // 修复系统按句切分把括号内感叹号/问号（如「超过18百京（也就是18后面有18个零！）粒稻米。」）
+        // 错误拆成两句的问题：若前一句存在未闭合括号，或当前句以右括号开头，则合并回前一句。
+        var merged: [(text: String, range: Range<String.Index>)] = []
+        for item in raw {
+            if let last = merged.last {
+                let openCount = last.text.filter { $0 == "（" || $0 == "(" }.count
+                let closeCount = last.text.filter { $0 == "）" || $0 == ")" }.count
+                let trimmedCur = item.text.trimmingCharacters(in: .whitespaces)
+                let startsWithClose = trimmedCur.hasPrefix("）") || trimmedCur.hasPrefix(")")
+                if openCount > closeCount || startsWithClose {
+                    let combinedRange = last.range.lowerBound..<item.range.upperBound
+                    merged[merged.count - 1] = (String(text[combinedRange]), combinedRange)
+                    continue
+                }
+            }
+            merged.append(item)
+        }
+        return merged.enumerated().map { idx, item in
+            SpeechSegment(id: idx, text: item.text, range: NSRange(item.range, in: text))
+        }
     }
     public func play(_ text: String) {
         stop(); state = .preparing; segments = Self.segment(text); cursor = 0
