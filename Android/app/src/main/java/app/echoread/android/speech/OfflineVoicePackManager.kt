@@ -379,17 +379,17 @@ object SherpaOnnxEngine {
         }
     }
 
-    fun splitClausesForKokoro(text: String, maxChars: Int = 42): List<String> {
+    fun splitClausesForKokoro(text: String, maxChars: Int = 34, firstClauseMaxChars: Int = 18): List<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return emptyList()
-        if (trimmed.length <= maxChars) return listOf(trimmed)
+        if (trimmed.length <= firstClauseMaxChars) return listOf(trimmed)
 
         val breakChars = setOf('，', ',', '；', ';', '：', ':', '、', '—', '…')
         val rawPieces = mutableListOf<String>()
         val cur = StringBuilder()
         for (ch in trimmed) {
             cur.append(ch)
-            if (ch in breakChars && cur.length >= 12) {
+            if (ch in breakChars && cur.length >= 6) {
                 rawPieces.add(cur.toString())
                 cur.clear()
             }
@@ -398,19 +398,23 @@ object SherpaOnnxEngine {
 
         val merged = mutableListOf<String>()
         val buf = StringBuilder()
+        fun limit(): Int = if (merged.isEmpty()) firstClauseMaxChars else maxChars
+
         for (piece in rawPieces) {
-            if (buf.isNotEmpty() && buf.length + piece.length > maxChars) {
+            if (buf.isNotEmpty() && buf.length + piece.length > limit()) {
                 merged.add(buf.toString())
                 buf.clear()
             }
-            if (piece.length > maxChars) {
+            val activeLimit = limit()
+            if (piece.length > activeLimit) {
                 if (buf.isNotEmpty()) {
                     merged.add(buf.toString())
                     buf.clear()
                 }
                 var i = 0
                 while (i < piece.length) {
-                    val end = (i + maxChars).coerceAtMost(piece.length)
+                    val step = if (merged.isEmpty()) firstClauseMaxChars else maxChars
+                    val end = (i + step).coerceAtMost(piece.length)
                     merged.add(piece.substring(i, end))
                     i = end
                 }
@@ -420,6 +424,31 @@ object SherpaOnnxEngine {
         }
         if (buf.isNotEmpty()) merged.add(buf.toString())
         return merged.filter { it.isNotBlank() }
+    }
+
+    suspend fun synthesizeSingleClauseToWavFile(
+        context: Context,
+        clause: String,
+        speakerId: Int,
+        cacheName: String
+    ): File = withContext(Dispatchers.IO) {
+        val modelDir = OfflineVoicePackManager.resolvedModelDir(context)
+            ?: throw IllegalStateException("尚未下载阅声离线自然语音包，请在「音色」中一键下载或本地导入")
+        val myToken = cancelToken.get()
+        val (samples, sampleRate) = synchronized(lock) {
+            if (cancelToken.get() != myToken) throw CancellationException("Superseded")
+            val engine = ensureLoadedLocked(modelDir)
+            val audio = engine.generate(text = clause, sid = speakerId, speed = 1.0f)
+            audio.samples to audio.sampleRate
+        }
+        if (samples.isEmpty() || sampleRate <= 0) {
+            throw IllegalStateException("离线语音合成失败")
+        }
+        val trimmed = trimEdgeSilence(samples, sampleRate)
+        val outDir = File(context.cacheDir, "tts_audio").apply { mkdirs() }
+        val outFile = File(outDir, cacheName)
+        writePCM16Wav(trimmed, sampleRate, outFile)
+        outFile
     }
 
     suspend fun synthesizeToWavFile(

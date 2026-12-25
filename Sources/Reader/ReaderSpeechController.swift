@@ -83,11 +83,18 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     public var nowPlayingChapterTitle: String = ""
 
     private let synthesizer = AVSpeechSynthesizer()
+    private struct ClauseKey: Hashable {
+        let sentenceIndex: Int
+        let clauseIndex: Int
+    }
+
     private var audioPlayer: AVAudioPlayer?
     private var audioProgressTimer: Timer?
     private var activeAudioTask: Task<Void, Never>?
-    private var inFlightPrefetch: (index: Int, voiceID: String, task: Task<Data, Error>)?
-    private var prefetchedAudio: [Int: Data] = [:]
+    private var inFlightPrefetch: (key: ClauseKey, voiceID: String, task: Task<Data, Error>)?
+    private var prefetchedAudio: [ClauseKey: Data] = [:]
+    private var currentClauseList: [String] = []
+    private var currentClauseIndex: Int = 0
     private var audioSessionActive = false
     private var remoteCommandsInstalled = false
     private var segments: [SpeechSegment] = []
@@ -766,11 +773,23 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
-    private func synthesizeSentenceAudio(spokenText: String, voiceID: String) async throws -> Data {
+    private func clausesForSentence(at sentenceIndex: Int, voiceID: String) -> [String] {
+        guard sentenceIndex >= 0, sentenceIndex < segments.count else { return [] }
+        let raw = segments[sentenceIndex].text
+        let spoken = isEnglishBook ? raw : Self.correctChinesePronunciation(raw)
+        if voiceID == CustomTTSClient.voiceIdentifier {
+            return [spoken]
+        }
+        let prepared = SherpaOnnxOfflineTTS.preprocessForKokoro(spoken)
+        let clauses = SherpaOnnxOfflineTTS.splitClausesForKokoro(prepared)
+        return clauses.isEmpty ? [prepared] : clauses
+    }
+
+    private func synthesizeClauseAudio(clauseText: String, voiceID: String) async throws -> Data {
         if voiceID == CustomTTSClient.voiceIdentifier {
             return try await CustomTTSClient.synthesize(
-                text: spokenText,
-                speed: 1.0, // 语速交由 AVAudioPlayer.rate 实时无变调控制，改语速无需重新请求
+                text: clauseText,
+                speed: 1.0,
                 config: customTTSConfig
             )
         }
@@ -778,8 +797,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         guard let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() else {
             throw SherpaOnnxOfflineTTS.EngineError.voicePackNotInstalled
         }
-        return try await SherpaOnnxOfflineTTS.shared.synthesizeWAV(
-            text: spokenText,
+        return try await SherpaOnnxOfflineTTS.shared.synthesizeSingleClauseWAV(
+            clause: clauseText,
             speakerID: sid,
             speed: 1.0,
             modelDirectory: modelDir
@@ -788,23 +807,34 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     private func speakCurrentWithExternalEngine(spokenText: String, sentenceIndex: Int, token: Int) {
         let voiceID = selectedVoiceIdentifier
-        if let cached = prefetchedAudio.removeValue(forKey: sentenceIndex) {
+        currentClauseList = clausesForSentence(at: sentenceIndex, voiceID: voiceID)
+        currentClauseIndex = 0
+        speakClause(sentenceIndex: sentenceIndex, clauseIndex: 0, voiceID: voiceID, token: token)
+    }
+
+    private func speakClause(sentenceIndex: Int, clauseIndex: Int, voiceID: String, token: Int) {
+        guard clauseIndex >= 0, clauseIndex < currentClauseList.count else { return }
+        let key = ClauseKey(sentenceIndex: sentenceIndex, clauseIndex: clauseIndex)
+        let clauseText = currentClauseList[clauseIndex]
+
+        if let cached = prefetchedAudio.removeValue(forKey: key) {
             playSynthesizedAudio(cached, sentenceIndex: sentenceIndex, token: token)
-            schedulePrefetch(after: sentenceIndex, voiceID: voiceID)
+            scheduleNextClausePrefetch(after: key, voiceID: voiceID)
             return
         }
 
-        // 关键：如果上一句触发的后台预合成正在合成当前句，直接复用并等待该任务结果，
-        // 绝不在串行 C++ 推理队列上重复排队二次合成（根治短句接长句卡顿好几秒的问题）！
+        // 复用正在合成同一子句的在途任务，绝不二次排队
         let existingTask: Task<Data, Error>?
-        if let inflight = inFlightPrefetch, inflight.index == sentenceIndex, inflight.voiceID == voiceID {
+        if let inflight = inFlightPrefetch, inflight.key == key, inflight.voiceID == voiceID {
             existingTask = inflight.task
             inFlightPrefetch = nil
         } else {
             existingTask = nil
         }
 
-        state = .preparing
+        if clauseIndex == 0 {
+            state = .preparing
+        }
         activeAudioTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -812,11 +842,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 if let existingTask {
                     data = try await existingTask.value
                 } else {
-                    data = try await self.synthesizeSentenceAudio(spokenText: spokenText, voiceID: voiceID)
+                    data = try await self.synthesizeClauseAudio(clauseText: clauseText, voiceID: voiceID)
                 }
                 guard !Task.isCancelled, self.generation == token else { return }
                 self.playSynthesizedAudio(data, sentenceIndex: sentenceIndex, token: token)
-                self.schedulePrefetch(after: sentenceIndex, voiceID: voiceID)
+                self.scheduleNextClausePrefetch(after: key, voiceID: voiceID)
             } catch {
                 guard !Task.isCancelled, self.generation == token else { return }
                 self.state = .failed
@@ -826,39 +856,50 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
-    private func schedulePrefetch(after sentenceIndex: Int, voiceID: String) {
-        // 优先预合成下一句（i+1），如果 i+1 已在缓存里则继续预合成 i+2，确保连读不断流
-        let candidateIndices = [sentenceIndex + 1, sentenceIndex + 2]
-        guard let targetIdx = candidateIndices.first(where: { $0 < segments.count && prefetchedAudio[$0] == nil }) else {
-            return
+    private func nextClauseKeys(after key: ClauseKey, voiceID: String) -> [(ClauseKey, String)] {
+        var result: [(ClauseKey, String)] = []
+        var sIdx = key.sentenceIndex
+        var cIdx = key.clauseIndex + 1
+        while result.count < 2 && sIdx < segments.count {
+            let list = (sIdx == key.sentenceIndex && !currentClauseList.isEmpty)
+                ? currentClauseList
+                : clausesForSentence(at: sIdx, voiceID: voiceID)
+            while cIdx < list.count && result.count < 2 {
+                result.append((ClauseKey(sentenceIndex: sIdx, clauseIndex: cIdx), list[cIdx]))
+                cIdx += 1
+            }
+            sIdx += 1
+            cIdx = 0
         }
-        if let inflight = inFlightPrefetch, inflight.index == targetIdx, inflight.voiceID == voiceID {
+        return result
+    }
+
+    private func scheduleNextClausePrefetch(after key: ClauseKey, voiceID: String) {
+        let upcoming = nextClauseKeys(after: key, voiceID: voiceID)
+        guard let target = upcoming.first(where: { prefetchedAudio[$0.0] == nil }) else { return }
+        if let inflight = inFlightPrefetch, inflight.key == target.0, inflight.voiceID == voiceID {
             return
         }
         inFlightPrefetch?.task.cancel()
-        let nextSentence = segments[targetIdx].text
-        let nextSpoken = isEnglishBook ? nextSentence : Self.correctChinesePronunciation(nextSentence)
-
         let task = Task<Data, Error> { [weak self] in
             guard let self else { throw CancellationError() }
-            return try await self.synthesizeSentenceAudio(spokenText: nextSpoken, voiceID: voiceID)
+            return try await self.synthesizeClauseAudio(clauseText: target.1, voiceID: voiceID)
         }
-        inFlightPrefetch = (index: targetIdx, voiceID: voiceID, task: task)
+        inFlightPrefetch = (key: target.0, voiceID: voiceID, task: task)
 
         Task { [weak self] in
             guard let self else { return }
             if let data = try? await task.value {
                 guard self.selectedVoiceIdentifier == voiceID, self.state != .idle else { return }
-                if self.inFlightPrefetch?.index == targetIdx {
+                if self.inFlightPrefetch?.key == target.0 {
                     self.inFlightPrefetch = nil
                 }
-                if self.prefetchedAudio.count > 3 {
-                    self.prefetchedAudio = self.prefetchedAudio.filter { $0.key >= self.currentIndex }
+                if self.prefetchedAudio.count > 4 {
+                    self.prefetchedAudio = self.prefetchedAudio.filter { $0.key.sentenceIndex >= self.currentIndex }
                 }
-                self.prefetchedAudio[targetIdx] = data
-                // 预合成完 i+1 后顺手再预合成 i+2，形成两句双缓冲
-                if targetIdx == sentenceIndex + 1 && self.state == .playing {
-                    self.schedulePrefetch(after: sentenceIndex, voiceID: voiceID)
+                self.prefetchedAudio[target.0] = data
+                if self.state == .playing {
+                    self.scheduleNextClausePrefetch(after: key, voiceID: voiceID)
                 }
             }
         }
@@ -906,7 +947,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             self.audioProgressTimer = nil
             self.audioPlayer = nil
             guard self.state == .playing else { return }
-            if self.currentIndex + 1 < self.segments.count {
+            // 如果当前句还有未播完的后续子句，无缝续播下一子句（不跳聚光灯、不切句号）
+            if self.currentClauseIndex + 1 < self.currentClauseList.count {
+                self.currentClauseIndex += 1
+                self.speakClause(
+                    sentenceIndex: self.currentIndex,
+                    clauseIndex: self.currentClauseIndex,
+                    voiceID: self.selectedVoiceIdentifier,
+                    token: self.generation
+                )
+            } else if self.currentIndex + 1 < self.segments.count {
                 self.currentIndex += 1
                 self.speakCurrent()
             } else {

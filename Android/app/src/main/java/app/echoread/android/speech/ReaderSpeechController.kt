@@ -54,13 +54,17 @@ class ReaderSpeechController(private val context: Context) {
     private val generation = AtomicLong(0)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private data class ClauseKey(val sentenceIdx: Int, val clauseIdx: Int)
+
     private var tts: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
     private var activeSynthJob: Job? = null
-    private var inFlightPrefetchIdx: Int? = null
+    private var inFlightPrefetchKey: ClauseKey? = null
     private var inFlightPrefetchVoice: String? = null
     private var inFlightPrefetchDeferred: Deferred<File>? = null
-    private val prefetchedFiles = ConcurrentHashMap<Int, File>()
+    private val prefetchedFiles = ConcurrentHashMap<ClauseKey, File>()
+    private var currentClauses: List<String> = emptyList()
+    private var currentClauseIdx: Int = 0
 
     private var isReady = false
     private var pendingStart: (() -> Unit)? = null
@@ -327,29 +331,39 @@ class ReaderSpeechController(private val context: Context) {
     private fun clearPrefetchCache() {
         inFlightPrefetchDeferred?.cancel()
         inFlightPrefetchDeferred = null
-        inFlightPrefetchIdx = null
+        inFlightPrefetchKey = null
         inFlightPrefetchVoice = null
         SherpaOnnxEngine.invalidatePendingSynthesis()
         prefetchedFiles.values.forEach { runCatching { it.delete() } }
         prefetchedFiles.clear()
     }
 
-    private suspend fun synthesizeExternalAudio(spokenText: String, voiceId: String, sentenceIndex: Int): File {
+    private fun clausesForSentence(sentenceIdx: Int, voiceId: String): List<String> {
+        if (sentenceIdx !in segments.indices) return emptyList()
+        val raw = segments[sentenceIdx]
+        val spoken = if (isEnglishBook) raw else polyphones.prepareForSpeech(raw)
+        if (voiceId == CustomTTSClient.VOICE_ID) return listOf(spoken)
+        val prepared = SherpaOnnxEngine.preprocessForKokoro(spoken)
+        val clauses = SherpaOnnxEngine.splitClausesForKokoro(prepared)
+        return clauses.ifEmpty { listOf(prepared) }
+    }
+
+    private suspend fun synthesizeClauseAudio(clauseText: String, voiceId: String, key: ClauseKey): File {
         return if (voiceId == CustomTTSClient.VOICE_ID) {
             CustomTTSClient.synthesizeToFile(
                 context = context,
-                text = spokenText,
+                text = clauseText,
                 speed = 1.0f,
                 config = _customTTSConfig.value,
-                cacheName = "custom_${sentenceIndex}_${System.nanoTime()}.mp3"
+                cacheName = "custom_${key.sentenceIdx}_${System.nanoTime()}.mp3"
             )
         } else {
             val sid = if (voiceId == OfflineVoicePackManager.MALE_VOICE_ID) 1 else 0
-            SherpaOnnxEngine.synthesizeToWavFile(
+            SherpaOnnxEngine.synthesizeSingleClauseToWavFile(
                 context = context,
-                text = spokenText,
+                clause = clauseText,
                 speakerId = sid,
-                cacheName = "sherpa_${sid}_${sentenceIndex}_${System.nanoTime()}.wav"
+                cacheName = "sherpa_${sid}_${key.sentenceIdx}_${key.clauseIdx}_${System.nanoTime()}.wav"
             )
         }
     }
@@ -396,31 +410,40 @@ class ReaderSpeechController(private val context: Context) {
     }
 
     private fun speakCurrentExternal(spokenText: String, voiceId: String, idx: Int, token: Long) {
-        val cached = prefetchedFiles.remove(idx)
+        currentClauses = clausesForSentence(idx, voiceId)
+        currentClauseIdx = 0
+        speakClause(idx, 0, voiceId, token)
+    }
+
+    private fun speakClause(sentenceIdx: Int, clauseIdx: Int, voiceId: String, token: Long) {
+        if (clauseIdx !in currentClauses.indices) return
+        val key = ClauseKey(sentenceIdx, clauseIdx)
+        val clauseText = currentClauses[clauseIdx]
+
+        val cached = prefetchedFiles.remove(key)
         if (cached != null && cached.exists()) {
-            playAudioFile(cached, idx, voiceId, token)
-            schedulePrefetch(idx, voiceId)
+            playAudioFile(cached, sentenceIdx, clauseIdx, voiceId, token)
+            scheduleNextClausePrefetch(key, voiceId)
             return
         }
 
-        // 复用正在进行中的同句预合成任务，绝不在串行推理锁上重复二次合成
-        val reuseDeferred = if (inFlightPrefetchIdx == idx && inFlightPrefetchVoice == voiceId) {
+        val reuseDeferred = if (inFlightPrefetchKey == key && inFlightPrefetchVoice == voiceId) {
             val d = inFlightPrefetchDeferred
             inFlightPrefetchDeferred = null
-            inFlightPrefetchIdx = null
+            inFlightPrefetchKey = null
             inFlightPrefetchVoice = null
             d
         } else null
 
         activeSynthJob = scope.launch {
             try {
-                val file = reuseDeferred?.await() ?: synthesizeExternalAudio(spokenText, voiceId, idx)
+                val file = reuseDeferred?.await() ?: synthesizeClauseAudio(clauseText, voiceId, key)
                 if (generation.get() != token || _uiState.value.state != SpeechPlayState.PLAYING) {
                     file.delete()
                     return@launch
                 }
-                playAudioFile(file, idx, voiceId, token)
-                schedulePrefetch(idx, voiceId)
+                playAudioFile(file, sentenceIdx, clauseIdx, voiceId, token)
+                scheduleNextClausePrefetch(key, voiceId)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -434,29 +457,42 @@ class ReaderSpeechController(private val context: Context) {
         }
     }
 
-    private fun schedulePrefetch(sentenceIdx: Int, voiceId: String) {
-        val targetIdx = listOf(sentenceIdx + 1, sentenceIdx + 2)
-            .firstOrNull { it < segments.size && !prefetchedFiles.containsKey(it) } ?: return
-        if (inFlightPrefetchIdx == targetIdx && inFlightPrefetchVoice == voiceId) return
+    private fun nextClauseTargets(after: ClauseKey, voiceId: String): List<Pair<ClauseKey, String>> {
+        val out = mutableListOf<Pair<ClauseKey, String>>()
+        var s = after.sentenceIdx
+        var c = after.clauseIdx + 1
+        while (out.size < 2 && s < segments.size) {
+            val list = if (s == after.sentenceIdx && currentClauses.isNotEmpty()) currentClauses else clausesForSentence(s, voiceId)
+            while (c < list.size && out.size < 2) {
+                out.add(ClauseKey(s, c) to list[c])
+                c++
+            }
+            s++
+            c = 0
+        }
+        return out
+    }
+
+    private fun scheduleNextClausePrefetch(after: ClauseKey, voiceId: String) {
+        val target = nextClauseTargets(after, voiceId).firstOrNull { !prefetchedFiles.containsKey(it.first) } ?: return
+        if (inFlightPrefetchKey == target.first && inFlightPrefetchVoice == voiceId) return
         inFlightPrefetchDeferred?.cancel()
-        val nextRaw = segments[targetIdx]
-        val nextSpoken = if (isEnglishBook) nextRaw else polyphones.prepareForSpeech(nextRaw)
-        val deferred = scope.async { synthesizeExternalAudio(nextSpoken, voiceId, targetIdx) }
-        inFlightPrefetchIdx = targetIdx
+        val deferred = scope.async { synthesizeClauseAudio(target.second, voiceId, target.first) }
+        inFlightPrefetchKey = target.first
         inFlightPrefetchVoice = voiceId
         inFlightPrefetchDeferred = deferred
         scope.launch {
             try {
                 val file = deferred.await()
                 if (selectedVoiceName == voiceId && _uiState.value.state != SpeechPlayState.IDLE) {
-                    if (inFlightPrefetchIdx == targetIdx) {
-                        inFlightPrefetchIdx = null
+                    if (inFlightPrefetchKey == target.first) {
+                        inFlightPrefetchKey = null
                         inFlightPrefetchVoice = null
                         inFlightPrefetchDeferred = null
                     }
-                    prefetchedFiles[targetIdx] = file
-                    if (targetIdx == sentenceIdx + 1 && _uiState.value.state == SpeechPlayState.PLAYING) {
-                        schedulePrefetch(sentenceIdx, voiceId)
+                    prefetchedFiles[target.first] = file
+                    if (_uiState.value.state == SpeechPlayState.PLAYING) {
+                        scheduleNextClausePrefetch(after, voiceId)
                     }
                 } else {
                     file.delete()
@@ -466,7 +502,7 @@ class ReaderSpeechController(private val context: Context) {
         }
     }
 
-    private fun playAudioFile(file: File, idx: Int, voiceId: String, token: Long) {
+    private fun playAudioFile(file: File, idx: Int, clauseIdx: Int, voiceId: String, token: Long) {
         if (generation.get() != token) {
             file.delete()
             return
@@ -495,8 +531,13 @@ class ReaderSpeechController(private val context: Context) {
                             stop()
                             return@post
                         }
-                        currentIdx = idx + 1
-                        speakCurrent()
+                        if (clauseIdx + 1 < currentClauses.size) {
+                            currentClauseIdx = clauseIdx + 1
+                            speakClause(idx, currentClauseIdx, voiceId, token)
+                        } else {
+                            currentIdx = idx + 1
+                            speakCurrent()
+                        }
                     }
                 }
                 setOnErrorListener { player, _, _ ->

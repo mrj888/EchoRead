@@ -184,37 +184,42 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         return result
     }
 
-    /// 针对 Kokoro Transformer O(L²) 推理耗时：把超过 42 字的长句按自然逗号/分号/冒号拆成短气口分块合成后再无缝拼接 PCM，
-    /// 长句总耗时直降 2.5~3.5 倍，让后台双缓冲永远追得上播放速度。
-    public static func splitClausesForKokoro(_ text: String, maxChars: Int = 42) -> [String] {
+    /// 针对 Kokoro 子句级流式首播：首子句控制在 ~18 字（~1.5 秒即可先出声），后续子句控制在 ~34 字，
+    /// 按自然逗号/分号/冒号切分，把跳句首字等待从 8 秒压到 ~1.5~2 秒。
+    public static func splitClausesForKokoro(_ text: String, maxChars: Int = 34, firstClauseMaxChars: Int = 18) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count > maxChars else { return trimmed.isEmpty ? [] : [trimmed] }
+        guard !trimmed.isEmpty else { return [] }
+        if trimmed.count <= firstClauseMaxChars { return [trimmed] }
 
         let breakChars: Set<Character> = ["，", ",", "；", ";", "：", ":", "、", "—", "…"]
         var rawPieces: [String] = []
         var current = ""
         for ch in trimmed {
             current.append(ch)
-            if breakChars.contains(ch) && current.count >= 12 {
+            if breakChars.contains(ch) && current.count >= 6 {
                 rawPieces.append(current)
                 current = ""
             }
         }
         if !current.isEmpty { rawPieces.append(current) }
 
-        // 合并过短碎片，同时硬切仍超过 maxChars 的极长无标点段
         var merged: [String] = []
         var buf = ""
+        func currentLimit() -> Int { merged.isEmpty ? firstClauseMaxChars : maxChars }
+
         for piece in rawPieces {
-            if !buf.isEmpty && buf.count + piece.count > maxChars {
+            let limit = currentLimit()
+            if !buf.isEmpty && buf.count + piece.count > limit {
                 merged.append(buf)
                 buf = ""
             }
-            if piece.count > maxChars {
+            let activeLimit = currentLimit()
+            if piece.count > activeLimit {
                 if !buf.isEmpty { merged.append(buf); buf = "" }
                 var idx = piece.startIndex
                 while idx < piece.endIndex {
-                    let end = piece.index(idx, offsetBy: maxChars, limitedBy: piece.endIndex) ?? piece.endIndex
+                    let step = merged.isEmpty ? firstClauseMaxChars : maxChars
+                    let end = piece.index(idx, offsetBy: step, limitedBy: piece.endIndex) ?? piece.endIndex
                     merged.append(String(piece[idx..<end]))
                     idx = end
                 }
@@ -224,6 +229,46 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         }
         if !buf.isEmpty { merged.append(buf) }
         return merged.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// 合成单个短子句的 WAV 数据（用于子句级流式首播，单次调用 ~1.2~2s 即返回音频）
+    public func synthesizeSingleClauseWAV(clause: String, speakerID: Int, speed: Float, modelDirectory: URL) async throws -> Data {
+        let myToken = currentCancelToken()
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: EngineError.synthesisFailed)
+                    return
+                }
+                guard self.currentCancelToken() == myToken else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                #if canImport(SherpaOnnx)
+                do {
+                    let wrapper = try self.ensureLoadedLocked(modelDirectory: modelDirectory)
+                    let clampedSpeed = min(max(speed, 0.5), 2.0)
+                    let audio = wrapper.generate(text: clause, sid: speakerID, speed: clampedSpeed)
+                    let count = Int(audio.n)
+                    let sr = Int(audio.sampleRate)
+                    guard count > 0, sr > 0, let rawSamples = audio.audio?.pointee.samples else {
+                        throw EngineError.synthesisFailed
+                    }
+                    let samples = Array(UnsafeBufferPointer(start: rawSamples, count: count))
+                    let trimmed = Self.trimEdgeSilence(samples, sampleRate: sr)
+                    let wav = trimmed.withUnsafeBufferPointer { buf in
+                        Self.encodePCM16WAV(samples: buf.baseAddress!, count: buf.count, sampleRate: sr)
+                    }
+                    continuation.resume(returning: wav)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+                #else
+                _ = clause
+                continuation.resume(throwing: EngineError.runtimeNotLinked)
+                #endif
+            }
+        }
     }
 
     /// 递增取消令牌：用户切句/选新位置/暂停时，立刻打断正在队列中排队或处于子句循环中的旧合成任务
