@@ -26,14 +26,18 @@ class VoiceUpgradeTest {
     }
 
     @Test
-    fun kokoroPreprocessSplitsCamelCaseEnglishWords() {
+    fun kokoroPreprocessSplitsCamelCaseAndNormalizesChineseNumbers() {
         assertEquals(
             "欢迎使用 Echo Read 阅读器",
             SherpaOnnxEngine.preprocessForKokoro("欢迎使用 EchoRead 阅读器")
         )
         assertEquals(
-            "Voice Studio 和 Open AI",
-            SherpaOnnxEngine.preprocessForKokoro("VoiceStudio 和 OpenAI")
+            "他存了一千元，在二零二六年增长了百分之九十八点五。",
+            SherpaOnnxEngine.preprocessForKokoro("他存了1000元，在2026年增长了98.5%。")
+        )
+        assertEquals(
+            "There are 1000 pages in Echo Read",
+            SherpaOnnxEngine.preprocessForKokoro("There are 1000 pages in EchoRead")
         )
     }
 

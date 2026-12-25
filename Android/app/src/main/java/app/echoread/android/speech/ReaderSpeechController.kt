@@ -278,7 +278,9 @@ class ReaderSpeechController(private val context: Context) {
         selectedVoiceName = voiceName
         clearPrefetchCache()
         _uiState.value = _uiState.value.copy(selectedVoiceId = voiceName, errorMessage = null)
-        if (voiceName.isNotEmpty() && !isExternalVoice(voiceName)) {
+        if (voiceName == OfflineVoicePackManager.FEMALE_VOICE_ID || voiceName == OfflineVoicePackManager.MALE_VOICE_ID) {
+            SherpaOnnxEngine.warmUpIfNeeded(context)
+        } else if (voiceName.isNotEmpty() && !isExternalVoice(voiceName)) {
             try {
                 val match = tts?.voices?.firstOrNull { it.name == voiceName }
                 if (match != null) tts?.voice = match

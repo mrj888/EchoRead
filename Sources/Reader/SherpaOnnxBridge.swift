@@ -56,11 +56,130 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         }
     }
 
-    /// 预处理文本：把驼峰英文词（如 `EchoRead`）拆成 `Echo Read`，避免 Kokoro 英文词典跳过 OOV 复合词
+    /// 静默后台预热模型，避免第一次点击听书时卡顿 1~2 秒
+    public func warmUpIfNeeded(modelDirectory: URL) {
+        queue.async { [weak self] in
+            #if canImport(SherpaOnnx)
+            _ = try? self?.ensureLoadedLocked(modelDirectory: modelDirectory)
+            #endif
+        }
+    }
+
+    /// 预处理文本：
+    /// 1. 拆分驼峰英文词（`EchoRead` -> `Echo Read`），避免 Kokoro 词典跳过 OOV；
+    /// 2. 将正文中的常见阿拉伯数字/百分比（如 `1000` -> `一千`、`98%` -> `百分之九十八`）规范化为自然中文读法，避免误读成电话号码 `一零零零`。
     public static func preprocessForKokoro(_ text: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: "([a-z])([A-Z])") else { return text }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return re.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "$1 $2")
+        var result = text
+        if let camelRe = try? NSRegularExpression(pattern: "([a-z])([A-Z])") {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = camelRe.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "$1 $2")
+        }
+        // 仅在包含中文字符的句子里做中文数字规范化（纯英文句子保留英文数字读法）
+        let hasHan = result.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        guard hasHan else { return result }
+
+        // 1. 百分比：如 50% -> 百分之五十，3.5% -> 百分之三点五
+        if let pctRe = try? NSRegularExpression(pattern: #"(?<![0-9A-Za-z])(\d+(?:\.\d+)?)%"#) {
+            let matches = pctRe.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let fullRange = Range(m.range, in: result), let numRange = Range(m.range(at: 1), in: result) {
+                    let numStr = String(result[numRange])
+                    result.replaceSubrange(fullRange, with: "百分之" + chineseNumberString(numStr))
+                }
+            }
+        }
+
+        // 2. 年份（1900~2099 年）：保持逐字念法（如 2026年 -> 二零二六年），不转成两千零二十六
+        if let yearRe = try? NSRegularExpression(pattern: #"(?<![0-9])(19\d{2}|20\d{2})(?=年)"#) {
+            let matches = yearRe.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let r = Range(m.range(at: 1), in: result) {
+                    let digits = result[r].map { digitToHan($0) }.joined()
+                    result.replaceSubrange(r, with: digits)
+                }
+            }
+        }
+
+        // 3. 普通整数/小数（1~8 位，排除带前导 0 的编号如 007）：如 1000 -> 一千，2500 -> 两千五百，3.14 -> 三点一四
+        if let numRe = try? NSRegularExpression(pattern: #"(?<![0-9A-Za-z\.])([1-9]\d{0,7}(?:\.\d+)?|0\.\d+)(?![0-9A-Za-z\.])"#) {
+            let matches = numRe.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for m in matches.reversed() {
+                if let r = Range(m.range(at: 1), in: result) {
+                    let raw = String(result[r])
+                    result.replaceSubrange(r, with: chineseNumberString(raw))
+                }
+            }
+        }
+        return result
+    }
+
+    private static func digitToHan(_ ch: Character) -> String {
+        switch ch {
+        case "0": return "零"
+        case "1": return "一"
+        case "2": return "二"
+        case "3": return "三"
+        case "4": return "四"
+        case "5": return "五"
+        case "6": return "六"
+        case "7": return "七"
+        case "8": return "八"
+        case "9": return "九"
+        default: return String(ch)
+        }
+    }
+
+    private static func chineseNumberString(_ raw: String) -> String {
+        let parts = raw.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let intPart = Int(parts[0]) ?? 0
+        var out = intToChinese(intPart)
+        if parts.count == 2 && !parts[1].isEmpty {
+            out += "点" + parts[1].map { digitToHan($0) }.joined()
+        }
+        return out
+    }
+
+    private static func intToChinese(_ n: Int) -> String {
+        if n == 0 { return "零" }
+        let digits = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
+        func section(_ val: Int) -> String {
+            var v = val
+            let units = ["", "十", "百", "千"]
+            var res = ""
+            var unitPos = 0
+            var zero = true
+            while v > 0 {
+                let d = v % 10
+                if d == 0 {
+                    if !zero {
+                        zero = true
+                        res = "零" + res
+                    }
+                } else {
+                    zero = false
+                    res = digits[d] + units[unitPos] + res
+                }
+                unitPos += 1
+                v /= 10
+            }
+            return res
+        }
+        let wan = n / 10_000
+        let rest = n % 10_000
+        var result = ""
+        if wan > 0 {
+            result += section(wan) + "万"
+            if rest > 0 && rest < 1000 {
+                result += "零"
+            }
+        }
+        if rest > 0 {
+            result += section(rest)
+        }
+        if result.hasPrefix("一十") {
+            result.removeFirst()
+        }
+        return result
     }
 
     /// 异步合成单句 WAV 数据（`speakerID`: 0 = `zf_001` 女声, 1 = `zm_009` 男声）
@@ -114,8 +233,7 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
         ].joined(separator: ",")
         let ruleFstsPath = [
             modelDirectory.appendingPathComponent("date-zh.fst").path,
-            modelDirectory.appendingPathComponent("number-zh.fst").path,
-            modelDirectory.appendingPathComponent("phone-zh.fst").path
+            modelDirectory.appendingPathComponent("number-zh.fst").path
         ].joined(separator: ",")
 
         let numThreads = min(max(ProcessInfo.processInfo.activeProcessorCount / 2, 2), 4)

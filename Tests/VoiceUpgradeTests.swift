@@ -19,10 +19,18 @@ final class VoiceUpgradeTests: XCTestCase {
         XCTAssertNil(CustomTTSConfig(endpointURL: "   ").normalizedSpeechURL())
     }
 
-    func testKokoroCamelCasePreprocessing() {
+    func testKokoroCamelCaseAndChineseNumberPreprocessing() {
         XCTAssertEqual(
             SherpaOnnxOfflineTTS.preprocessForKokoro("欢迎使用 EchoRead 阅读器"),
             "欢迎使用 Echo Read 阅读器"
+        )
+        XCTAssertEqual(
+            SherpaOnnxOfflineTTS.preprocessForKokoro("他存了1000元，在2026年增长了98.5%。"),
+            "他存了一千元，在二零二六年增长了百分之九十八点五。"
+        )
+        XCTAssertEqual(
+            SherpaOnnxOfflineTTS.preprocessForKokoro("There are 1000 pages in EchoRead"),
+            "There are 1000 pages in Echo Read"
         )
     }
 

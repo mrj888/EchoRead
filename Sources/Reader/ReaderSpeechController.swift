@@ -55,6 +55,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "echoread.speech.voice")
             errorMessage = nil
             clearPrefetchCache()
+            if (selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+                || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID),
+               let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
+                SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
+            }
             if state == .playing { restartCurrentSentence() }
         }
     }
@@ -110,6 +115,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             self.selectedVoiceIdentifier = ""
         } else {
             self.selectedVoiceIdentifier = savedVoice
+            if (savedVoice == OfflineVoicePackManager.femaleVoiceID
+                || savedVoice == OfflineVoicePackManager.maleVoiceID),
+               let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
+                SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
+            }
         }
     }
 

@@ -289,9 +289,81 @@ object SherpaOnnxEngine {
     private var tts: OfflineTts? = null
     private var loadedDir: String? = null
     private val camelCaseRegex = Regex("([a-z])([A-Z])")
+    private val pctRegex = Regex("(?<![0-9A-Za-z])(\\d+(?:\\.\\d+)?)%")
+    private val yearRegex = Regex("(?<![0-9])(19\\d{2}|20\\d{2})(?=年)")
+    private val numRegex = Regex("(?<![0-9A-Za-z.])([1-9]\\d{0,7}(?:\\.\\d+)?|0\\.\\d+)(?![0-9A-Za-z.])")
 
-    fun preprocessForKokoro(text: String): String =
-        camelCaseRegex.replace(text, "$1 $2")
+    fun warmUpIfNeeded(context: Context) {
+        val dir = OfflineVoicePackManager.resolvedModelDir(context) ?: return
+        Thread {
+            synchronized(lock) {
+                runCatching { ensureLoadedLocked(dir) }
+            }
+        }.start()
+    }
+
+    fun preprocessForKokoro(text: String): String {
+        var result = camelCaseRegex.replace(text, "$1 $2")
+        val hasHan = result.any { it.code in 0x4E00..0x9FFF }
+        if (!hasHan) return result
+        result = pctRegex.replace(result) { "百分之" + chineseNumberString(it.groupValues[1]) }
+        result = yearRegex.replace(result) { m -> m.groupValues[1].map { digitToHan(it) }.joinToString("") }
+        result = numRegex.replace(result) { chineseNumberString(it.groupValues[1]) }
+        return result
+    }
+
+    private fun digitToHan(ch: Char): String = when (ch) {
+        '0' -> "零"; '1' -> "一"; '2' -> "二"; '3' -> "三"; '4' -> "四"
+        '5' -> "五"; '6' -> "六"; '7' -> "七"; '8' -> "八"; '9' -> "九"
+        else -> ch.toString()
+    }
+
+    private fun chineseNumberString(raw: String): String {
+        val parts = raw.split(".", limit = 2)
+        val intPart = parts[0].toIntOrNull() ?: 0
+        val head = intToChinese(intPart)
+        return if (parts.size == 2 && parts[1].isNotEmpty()) {
+            head + "点" + parts[1].map { digitToHan(it) }.joinToString("")
+        } else head
+    }
+
+    private fun intToChinese(n: Int): String {
+        if (n == 0) return "零"
+        val digits = arrayOf("零", "一", "二", "三", "四", "五", "六", "七", "八", "九")
+        fun section(value: Int): String {
+            var v = value
+            val units = arrayOf("", "十", "百", "千")
+            val sb = StringBuilder()
+            var pos = 0
+            var zero = true
+            while (v > 0) {
+                val d = v % 10
+                if (d == 0) {
+                    if (!zero) {
+                        zero = true
+                        sb.insert(0, "零")
+                    }
+                } else {
+                    zero = false
+                    sb.insert(0, digits[d] + units[pos])
+                }
+                pos++
+                v /= 10
+            }
+            return sb.toString()
+        }
+        val wan = n / 10_000
+        val rest = n % 10_000
+        val sb = StringBuilder()
+        if (wan > 0) {
+            sb.append(section(wan)).append("万")
+            if (rest in 1..999) sb.append("零")
+        }
+        if (rest > 0) sb.append(section(rest))
+        var out = sb.toString()
+        if (out.startsWith("一十")) out = out.removePrefix("一")
+        return out
+    }
 
     fun release() {
         synchronized(lock) {
@@ -346,7 +418,7 @@ object SherpaOnnxEngine {
                 debug = false,
                 provider = "cpu"
             ),
-            ruleFsts = listOf("date-zh.fst", "number-zh.fst", "phone-zh.fst")
+            ruleFsts = listOf("date-zh.fst", "number-zh.fst")
                 .map { File(dir, it).absolutePath }
                 .joinToString(","),
             maxNumSentences = 1
