@@ -96,7 +96,7 @@ public enum FB2Parser {
                 if bookTitle.isEmpty { bookTitle = text }
                 captureTag = nil
             case "first-name", "last-name" where captureTag == name:
-                if !text.isEmpty { authorParts.append(text) }
+                if !text.isEmpty && !authorParts.contains(text) { authorParts.append(text) }
                 captureTag = nil
             case "title" where inSection: inSectionTitle = false
             case "p" where captureTag == "p":

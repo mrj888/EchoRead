@@ -392,8 +392,10 @@ function parseFB2(buf, fallbackTitle) {
   const xml = decodeTextSmart(buf);
   const titleMatch = xml.match(/<book-title[^>]*>([\s\S]*?)<\/book-title>/i);
   const title = titleMatch ? stripTags(titleMatch[1]) || fallbackTitle : fallbackTitle;
-  const authorParts = [...xml.matchAll(/<(?:first-name|last-name)[^>]*>([\s\S]*?)<\/(?:first-name|last-name)>/gi)]
-    .map(m => stripTags(m[1])).filter(Boolean);
+  const authorParts = [...new Set(
+    [...xml.matchAll(/<(?:first-name|last-name)[^>]*>([\s\S]*?)<\/(?:first-name|last-name)>/gi)]
+      .map(m => stripTags(m[1]).trim()).filter(Boolean)
+  )];
   const author = authorParts.slice(0, 2).join(' ') || '未知作者';
 
   const sections = [...xml.matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/gi)];
@@ -401,8 +403,13 @@ function parseFB2(buf, fallbackTitle) {
   for (const s of sections) {
     const secXml = s[1];
     const tMatch = secXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    const chapTitle = tMatch ? stripTags(tMatch[1]) : `第 ${chapters.length + 1} 节`;
+    let chapTitle = tMatch ? stripTags(tMatch[1]).trim() : '';
     const bodyText = stripTags(secXml.replace(/<title[\s\S]*?<\/title>/i, ''));
+    if (!chapTitle && bodyText) {
+      const firstLine = bodyText.split(/\r?\n/).map(l => l.trim()).find(Boolean) || '';
+      if (firstLine && firstLine.length <= 36) chapTitle = firstLine;
+    }
+    if (!chapTitle) chapTitle = `第 ${chapters.length + 1} 节`;
     if (bodyText) {
       chapters.push({ title: chapTitle, html: `<h2>${escapeHtml(chapTitle)}</h2>\n${textToHtml(bodyText)}`, text: bodyText });
     }
@@ -458,11 +465,48 @@ async function parseODT(buf, fallbackTitle) {
   return { format: 'epub', title: fallbackTitle, author: '未知作者', coverDataUrl: null, chapters: splitPlainTextChapters(plain, fallbackTitle) };
 }
 
+function stripRtfIgnoredGroups(input) {
+  const skipPrefixes = [
+    '\\*', '\\fonttbl', '\\colortbl', '\\stylesheet', '\\info',
+    '\\header', '\\footer', '\\pict', '\\object', '\\nonshppict',
+    '\\listtable', '\\listoverridetable', '\\revtbl', '\\rsidtbl'
+  ];
+  const out = [];
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    if (input[i] === '{') {
+      let j = i + 1;
+      while (j < n && (input[j] === ' ' || input[j] === '\r' || input[j] === '\n' || input[j] === '\t')) j++;
+      const head = input.slice(j, j + 24).toLowerCase();
+      const shouldSkip = skipPrefixes.some(kw => head.startsWith(kw));
+      if (shouldSkip) {
+        let depth = 1;
+        i++;
+        while (i < n && depth > 0) {
+          if (input[i] === '\\' && i + 1 < n) {
+            i += 2;
+            continue;
+          }
+          if (input[i] === '{') depth++;
+          else if (input[i] === '}') depth--;
+          i++;
+        }
+        out.push(' ');
+        continue;
+      }
+    }
+    out.push(input[i]);
+    i++;
+  }
+  return out.join('');
+}
+
 function parseRTF(buf, fallbackTitle) {
-  const raw = buf.toString('latin1')
-    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|header|footer)\b[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, '');
+  const raw = stripRtfIgnoredGroups(buf.toString('latin1'));
   const plain = raw
-    .replace(/\\par[d]?/g, '\n')
+    .replace(/\\par[d]?\b/g, '\n')
+    .replace(/\\line\b/g, '\n')
     .replace(/\\u(-?\d+)(?:\\'[0-9a-fA-F]{2}|\?)?/g, (_, n) => {
       const code = Number(n);
       return String.fromCharCode(code < 0 ? code + 65536 : code);

@@ -289,20 +289,23 @@ object BookParser {
         val title = Regex("""<book-title[^>]*>(.*?)</book-title>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
             .find(xml)?.groupValues?.getOrNull(1)?.let { stripHtml(it).trim() }?.takeIf { it.isNotEmpty() } ?: fallbackTitle
         val authorParts = Regex("""<(?:first-name|last-name)[^>]*>(.*?)</(?:first-name|last-name)>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-            .findAll(xml).map { stripHtml(it.groupValues[1]).trim() }.filter { it.isNotEmpty() }.take(2).toList()
+            .findAll(xml).map { stripHtml(it.groupValues[1]).trim() }.filter { it.isNotEmpty() }.distinct().take(2).toList()
         val author = authorParts.joinToString(" ").ifBlank { "未知作者" }
 
         val chapters = ArrayList<BookChapter>()
         val sectionRe = Regex("""<section\b[^>]*>(.*?)</section>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         for (m in sectionRe.findAll(xml)) {
             val sec = m.groupValues[1]
-            val secTitle = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+            var secTitle = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .find(sec)?.groupValues?.getOrNull(1)?.let { stripHtml(it).trim() }?.takeIf { it.isNotEmpty() }
-                ?: "第 ${chapters.size + 1} 节"
             val bodyNoTitle = sec.replace(Regex("""<title[^>]*>.*?</title>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
             val paras = Regex("""<p[^>]*>(.*?)</p>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
                 .findAll(bodyNoTitle).map { stripHtml(it.groupValues[1]).trim() }.filter { it.isNotEmpty() }.toList()
             val text = if (paras.isNotEmpty()) paras.joinToString("\n") else htmlToPlainText(bodyNoTitle)
+            if (secTitle == null) {
+                val firstLine = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+                secTitle = if (firstLine != null && firstLine.length <= 36) firstLine else "第 ${chapters.size + 1} 节"
+            }
             if (text.isNotBlank()) {
                 val html = buildString {
                     append("<h2>").append(escapeHtml(secTitle)).append("</h2>")
@@ -344,18 +347,29 @@ object BookParser {
     // ==================== RTF ====================
 
     private fun stripRtfMetadataGroups(input: String): String {
-        val groupKeywords = listOf("\\fonttbl", "\\colortbl", "\\stylesheet", "\\info", "\\header", "\\footer")
+        val groupKeywords = listOf(
+            "\\*", "\\fonttbl", "\\colortbl", "\\stylesheet", "\\info",
+            "\\header", "\\footer", "\\pict", "\\object", "\\nonshppict",
+            "\\listtable", "\\listoverridetable", "\\revtbl", "\\rsidtbl"
+        )
         val out = StringBuilder(input.length)
         var i = 0
-        while (i < input.length) {
+        val n = input.length
+        while (i < n) {
             if (input[i] == '{') {
+                var j = i + 1
+                while (j < n && (input[j] == ' ' || input[j] == '\r' || input[j] == '\n' || input[j] == '\t')) j++
                 val matched = groupKeywords.any { kw ->
-                    input.regionMatches(i + 1, kw, 0, kw.length, ignoreCase = true)
+                    input.regionMatches(j, kw, 0, kw.length, ignoreCase = true)
                 }
                 if (matched) {
                     var depth = 1
                     i++
-                    while (i < input.length && depth > 0) {
+                    while (i < n && depth > 0) {
+                        if (input[i] == '\\' && i + 1 < n) {
+                            i += 2
+                            continue
+                        }
                         when (input[i]) {
                             '{' -> depth++
                             '}' -> depth--
