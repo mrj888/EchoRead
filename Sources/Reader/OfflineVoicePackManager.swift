@@ -14,10 +14,11 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
     public static let maleVoiceID = "sherpa:zm_009"
     public static let expectedArchiveSizeMB = 101
 
-    /// 国内直连加速镜像优先，失败自动回退 GitHub 官方直链
-    public static let mirrorDownloadURLs: [URL] = [
-        URL(string: "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!,
-        URL(string: "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!
+    /// 候选下载源：点击下载时先并发竞速（4s 超时 Range 探针），自动选择最快连通的线路，其余按顺序兜底
+    public static let mirrorSources: [(label: String, url: URL)] = [
+        ("GitHub 直连", URL(string: "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!),
+        ("国内镜像 1", URL(string: "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!),
+        ("国内镜像 2", URL(string: "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip")!)
     ]
 
     public enum PackStatus: Equatable {
@@ -98,13 +99,16 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
         downloadTask?.cancel()
         downloadTask = Task { [weak self] in
             guard let self else { return }
+            self.status = .downloading(progress: 0, detail: L10n.t("正在并发测速，自动匹配最快线路…", "Probing fastest download mirror…"))
+            let ordered = await self.rankMirrorsBySpeed()
+            if Task.isCancelled { return }
+
             var lastError: String = L10n.t("下载失败，请检查网络或改用本地导入语音包。", "Download failed. Check network or import local zip.")
-            for (idx, url) in Self.mirrorDownloadURLs.enumerated() {
+            for source in ordered {
                 if Task.isCancelled { return }
-                let sourceLabel = idx == 0 ? L10n.t("国内镜像", "Mirror") : L10n.t("GitHub 官方", "GitHub")
-                self.status = .downloading(progress: 0, detail: L10n.t("连接 \(sourceLabel)…", "Connecting \(sourceLabel)…"))
+                self.status = .downloading(progress: 0, detail: L10n.t("连接 \(source.label)…", "Connecting \(source.label)…"))
                 do {
-                    let tempZip = try await self.downloadFile(from: url, sourceLabel: sourceLabel)
+                    let tempZip = try await self.downloadFile(from: source.url, sourceLabel: source.label)
                     if Task.isCancelled {
                         try? FileManager.default.removeItem(at: tempZip)
                         return
@@ -114,10 +118,47 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
                     return
                 } catch {
                     if Task.isCancelled { return }
-                    lastError = error.localizedDescription
+                    lastError = "\(source.label)：\(error.localizedDescription)"
                 }
             }
             self.status = .failed(lastError)
+        }
+    }
+
+    /// 并发向所有候选线路发起 64KB Range 极速探针（4 秒超时），谁先响应且测速最快就优先走谁
+    private func rankMirrorsBySpeed() async -> [(label: String, url: URL)] {
+        let sources = Self.mirrorSources
+        return await withTaskGroup(of: (Int, Double)?.self) { group in
+            for (idx, src) in sources.enumerated() {
+                group.addTask {
+                    let cfg = URLSessionConfiguration.ephemeral
+                    cfg.timeoutIntervalForRequest = 4
+                    cfg.timeoutIntervalForResource = 5
+                    let session = URLSession(configuration: cfg)
+                    defer { session.invalidateAndCancel() }
+                    var req = URLRequest(url: src.url)
+                    req.httpMethod = "GET"
+                    req.setValue("bytes=0-65535", forHTTPHeaderField: "Range")
+                    let t0 = Date()
+                    do {
+                        let (data, resp) = try await session.data(for: req)
+                        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode), !data.isEmpty else {
+                            return nil
+                        }
+                        return (idx, Date().timeIntervalSince(t0))
+                    } catch {
+                        return nil
+                    }
+                }
+            }
+            var winners: [(Int, Double)] = []
+            for await res in group {
+                if let r = res { winners.append(r) }
+            }
+            winners.sort { $0.1 < $1.1 }
+            let winnerIndices = winners.map(\.0)
+            let remaining = sources.indices.filter { !winnerIndices.contains($0) }
+            return (winnerIndices + remaining).map { sources[$0] }
         }
     }
 
@@ -191,7 +232,13 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
     }
 
     private func downloadFile(from url: URL, sourceLabel: String) async throws -> URL {
-        let (bytes, response) = try await URLSession.shared.bytes(from: url)
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 600
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
+
+        let (bytes, response) = try await session.bytes(from: url)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw NSError(
                 domain: "EchoReadVoicePack",
@@ -208,6 +255,7 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
         var received: Int64 = 0
         var buffer = Data()
         buffer.reserveCapacity(256 * 1024)
+        let startTime = Date()
         var lastReport = Date.distantPast
 
         for try await byte in bytes {
@@ -226,9 +274,11 @@ public final class OfflineVoicePackManager: NSObject, ObservableObject {
                     let progress = min(max(Double(received) / Double(expectedLength), 0), 0.99)
                     let recvMB = Double(received) / 1_048_576.0
                     let totMB = Double(expectedLength) / 1_048_576.0
+                    let elapsed = max(now.timeIntervalSince(startTime), 0.2)
+                    let speedMBs = recvMB / elapsed
                     self.status = .downloading(
                         progress: progress,
-                        detail: String(format: "%@ %.1f / %.0f MB", sourceLabel, recvMB, totMB)
+                        detail: String(format: "%@ · %.1f / %.0f MB · %.1f MB/s", sourceLabel, recvMB, totMB, speedMBs)
                     )
                 }
             }

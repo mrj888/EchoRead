@@ -11,6 +11,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,8 +46,9 @@ object OfflineVoicePackManager {
     private const val EXPECTED_SIZE_BYTES = 101L * 1024L * 1024L
 
     private val MIRROR_URLS = listOf(
-        "国内镜像" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
-        "GitHub 官方" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip"
+        "GitHub 直连" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
+        "国内镜像 1" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
+        "国内镜像 2" to "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip"
     )
 
     private val REQUIRED_FILES = listOf(
@@ -88,8 +92,10 @@ object OfflineVoicePackManager {
         val appCtx = context.applicationContext
         activeJob?.cancel()
         activeJob = scope.launch {
+            _status.value = VoicePackStatus.Downloading(0f, "正在并发测速，自动匹配最快线路…")
+            val ordered = rankMirrorsBySpeed()
             var lastErr = "下载失败，请检查网络或改用本地导入语音包"
-            for ((label, urlStr) in MIRROR_URLS) {
+            for ((label, urlStr) in ordered) {
                 try {
                     _status.value = VoicePackStatus.Downloading(0f, "连接 $label…")
                     val tempZip = File(appCtx.cacheDir, "echoread-voicepack.zip")
@@ -106,6 +112,36 @@ object OfflineVoicePackManager {
             }
             _status.value = VoicePackStatus.Failed(lastErr)
         }
+    }
+
+    private suspend fun rankMirrorsBySpeed(): List<Pair<String, String>> = coroutineScope {
+        val probes = MIRROR_URLS.mapIndexed { idx, (_, urlStr) ->
+            async(Dispatchers.IO) {
+                val t0 = System.currentTimeMillis()
+                runCatching {
+                    val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 4_000
+                        readTimeout = 4_000
+                        setRequestProperty("Range", "bytes=0-65535")
+                    }
+                    try {
+                        val code = conn.responseCode
+                        if (code in 200..299) {
+                            val buf = ByteArray(16 * 1024)
+                            val read = conn.inputStream.read(buf)
+                            if (read > 0) idx to (System.currentTimeMillis() - t0) else null
+                        } else null
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+            }
+        }.awaitAll().filterNotNull().sortedBy { it.second }
+
+        val winnerIndices = probes.map { it.first }
+        val remaining = MIRROR_URLS.indices.filter { it !in winnerIndices }
+        (winnerIndices + remaining).map { MIRROR_URLS[it] }
     }
 
     fun importLocalZip(context: Context, uri: Uri) {
@@ -155,6 +191,7 @@ object OfflineVoicePackManager {
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: EXPECTED_SIZE_BYTES
             var downloaded = 0L
+            val startMs = System.currentTimeMillis()
             var lastEmit = 0L
             val buf = ByteArray(64 * 1024)
             BufferedInputStream(conn.inputStream).use { input ->
@@ -170,9 +207,11 @@ object OfflineVoicePackManager {
                             val frac = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 0.99f)
                             val recvMB = downloaded / 1_048_576.0
                             val totMB = total / 1_048_576.0
+                            val elapsedSec = ((now - startMs).coerceAtLeast(200L)) / 1000.0
+                            val speedMBs = recvMB / elapsedSec
                             _status.value = VoicePackStatus.Downloading(
                                 frac,
-                                String.format("%s %.1f / %.0f MB", label, recvMB, totMB)
+                                String.format("%s · %.1f / %.0f MB · %.1f MB/s", label, recvMB, totMB, speedMBs)
                             )
                         }
                     }
