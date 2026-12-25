@@ -3828,8 +3828,8 @@ public struct BookReaderView: View {
                     .padding(.vertical, 4)
 
                     Text(L10n.t(
-                        "提示：也可保留系统免费人声（在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载 悦 / 丽莲 / 翰）。",
-                        "Tip: You can also keep Apple system voices (Settings → Accessibility → Spoken Content → Voices)."
+                        "苹果设备优先推荐免费系统高品质人声「悦 (Premium)」（设置 → 辅助功能 → 朗读内容 → 声音 → 中文），音质最自然且零卡顿；阅声离线语音包适合免系统设置或 Android / Windows 端使用。",
+                        "Tip: On Apple devices, Apple's free Premium voice 'Yue' (Settings → Accessibility → Spoken Content → Voices) offers the highest quality with zero latency. EchoRead's offline pack is ideal for Android/Windows or quick setup."
                     ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -3988,7 +3988,7 @@ public struct BookReaderView: View {
 
                         switch voicePack.status {
                         case .notInstalled:
-                            Text(L10n.t("约 101 MB，含精选温润女声与沉稳男声（中英混读，Apache-2.0），下载后飞行模式永久离线可用。", "~101 MB (1 Female + 1 Male, ZH+EN). 100% offline in airplane mode."))
+                            Text(L10n.t("约 101 MB（温润女声 + 沉稳男声，中英混读，飞行模式永久离线）。注：苹果设备更推荐系统免费「悦 (Premium)」音质更佳，本离线包主要适合 Android / Windows 或免系统设置开箱使用。", "~101 MB (Female + Male, ZH+EN, 100% offline). Tip: On Apple devices, Apple's free 'Yue (Premium)' voice is recommended for best quality; this pack is ideal for Android/Windows."))
                                 .font(.caption)
                                 .foregroundStyle(settings.theme.textColor.opacity(0.68))
                             HStack(spacing: 10) {
