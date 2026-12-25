@@ -348,12 +348,22 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         var items: [CuratedVoice] = []
         var seenBase = Set<String>()
         var seenLabel = Set<String>()
+        var englishCount = 0
+        let preferredEnglishKeys = ["zoe", "evan", "nora", "samantha", "daniel", "ava", "allison", "nicky", "aaron", "arthur"]
 
         for c in candidates {
+            if c.voice.language.hasPrefix("en") {
+                let lowerName = c.voice.name.lowercased()
+                let lowerID = c.voice.identifier.lowercased()
+                let isPreferred = c.isNeural || c.isPremium || c.isEnhanced
+                    || preferredEnglishKeys.contains(where: { lowerID.contains($0) || lowerName.contains($0) })
+                guard isPreferred, englishCount < 2 else { continue }
+            }
             guard seenBase.insert(c.dedupKey).inserted else { continue }
             let label = friendlyVoiceLabel(voice: c.voice, isNeural: c.isNeural, isPremium: c.isPremium, isEnhanced: c.isEnhanced)
             let labelKey = "\(c.voice.language)|\(label)"
             guard seenLabel.insert(labelKey).inserted else { continue }
+            if c.voice.language.hasPrefix("en") { englishCount += 1 }
             items.append(CuratedVoice(id: c.voice.identifier, displayName: label, language: c.voice.language, rank: c.rank))
         }
 
