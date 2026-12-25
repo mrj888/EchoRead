@@ -17,7 +17,16 @@ private enum ReaderPanel: String, Identifiable {
     case annotations
     case bookmarks
     case settings
+    case voiceSettings
     var id: String { rawValue }
+}
+
+private struct SelectionBarSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
 }
 
 private struct SearchHit: Identifiable {
@@ -34,6 +43,7 @@ public struct BookReaderView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @ObservedObject private var settings = ReaderSettingsStore.shared
+    @ObservedObject private var voicePack = OfflineVoicePackManager.shared
     @StateObject private var speech = ReaderSpeechController()
     @StateObject private var webBridge = EPUBWebBridge()
 
@@ -50,6 +60,8 @@ public struct BookReaderView: View {
     public let onClose: () -> Void
 
     private enum CompactDrawerTab: Equatable {
+        case toc
+        case notes
         case progress
         case theme
         case typography
@@ -62,6 +74,8 @@ public struct BookReaderView: View {
     @State private var pdfPageIndex: Int = 0
     @State private var scrollRatio: Double = 0
     @State private var selectedText: String = ""
+    @State private var selectionRect: CGRect? = nil
+    @State private var selectionBarSize: CGSize = .zero
     @State private var activePanel: ReaderPanel?
     @State private var compactDrawerTab: CompactDrawerTab? = nil
     @State private var compactFontStripExpanded = false
@@ -76,6 +90,9 @@ public struct BookReaderView: View {
     @State private var showChrome = true
     @State private var showLeftRail = true
     @State private var showSpeechSettings = false
+    @State private var showVoicePackImporter = false
+    @State private var isTestingCustomTTS = false
+    @State private var customTTSTestStatus: String? = nil
     @State private var customSleepMinutesText = ""
     @State private var sliderDragFraction: Double? = nil
     @State private var toastMessage: String?
@@ -189,23 +206,37 @@ public struct BookReaderView: View {
                             .ignoresSafeArea(.keyboard, edges: .bottom)
                             #endif
 
-                        VStack(spacing: 10) {
-                            if let toast = toastMessage {
-                                Text(toast)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(settings.theme.backgroundColor)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(settings.theme.textColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                    .transition(.opacity)
-                            }
-
-                            if !selectedText.isEmpty && book.bookFormat == .epub {
+                        if !selectedText.isEmpty && book.bookFormat == .epub {
+                            GeometryReader { geo in
+                                let pos = floatingSelectionBarPosition(in: geo.size)
                                 selectionActionBar
+                                    .background(
+                                        GeometryReader { barGeo in
+                                            Color.clear.preference(key: SelectionBarSizeKey.self, value: barGeo.size)
+                                        }
+                                    )
+                                    .onPreferenceChange(SelectionBarSizeKey.self) { size in
+                                        if size.width > 0 && size.height > 0 {
+                                            selectionBarSize = size
+                                        }
+                                    }
+                                    .position(x: pos.x, y: pos.y)
+                                    .animation(.easeOut(duration: 0.14), value: selectionRect)
                             }
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+
+                        if let toast = toastMessage {
+                            Text(toast)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.backgroundColor)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(settings.theme.textColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 12)
+                                .transition(.opacity)
+                        }
                     }
 
                     if isSpeechBarVisible && showChrome {
@@ -251,6 +282,7 @@ public struct BookReaderView: View {
                     case .annotations: annotationsSheet
                     case .bookmarks: bookmarksSheet
                     case .settings: settingsSheet
+                    case .voiceSettings: voiceSettingsSheet
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -290,7 +322,13 @@ public struct BookReaderView: View {
                     }
                 }
                 book.progressFraction = computeProgressFraction()
-                try? modelContext.save()
+                // Avoid flushing SQLite synchronously on MainActor every 2-3s during playback;
+                // readingTicker (15s), pause/stop, resignActive, and onDisappear persist to disk.
+            }
+            speech.onWordProgress = { progress in
+                if settings.effectivePaginated && speech.state == .playing && spokenChapterIndex == chapterIndex {
+                    webBridge.updateSpokenProgress(progress)
+                }
             }
             recomputeChapterEstimate()
         }
@@ -323,11 +361,6 @@ public struct BookReaderView: View {
                 persistProgress()
             }
         }
-        .onChange(of: speech.currentWordProgress) { _, progress in
-            if speech.state == .playing && spokenChapterIndex == chapterIndex {
-                webBridge.updateSpokenProgress(progress)
-            }
-        }
         .background(keyboardShortcutsLayer)
         .fileExporter(
             isPresented: $showMarkdownExporter,
@@ -336,8 +369,8 @@ public struct BookReaderView: View {
             defaultFilename: "\(book.title)-阅声笔记.md"
         ) { result in
             switch result {
-            case .success: showToast("已导出 Markdown 笔记文件")
-            case .failure(let err): showToast("导出失败：\(err.localizedDescription)")
+            case .success: showToast(L10n.t("已导出 Markdown 笔记文件", "Exported Markdown notes"))
+            case .failure(let err): showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"))
             }
         }
         #if os(iOS)
@@ -349,13 +382,14 @@ public struct BookReaderView: View {
                 case .annotations: annotationsSheet
                 case .bookmarks: bookmarksSheet
                 case .settings: settingsSheet
+                case .voiceSettings: voiceSettingsSheet
                 }
             }
             .scrollContentBackground(.hidden)
             .foregroundStyle(settings.theme.textColor)
             .tint(settings.theme.detailColor)
-            .presentationBackground(settings.theme.popupColor)
-            .presentationDetents([.medium, .large])
+            .presentationBackground(settings.theme.sideColor)
+            .presentationDetents(panel == .voiceSettings ? [.fraction(0.82), .large] : [.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationDragIndicator(.visible)
         }
@@ -390,11 +424,39 @@ public struct BookReaderView: View {
             #if os(iOS)
             if !isPresented && reopenAnnotationsAfterEdit {
                 reopenAnnotationsAfterEdit = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    activePanel = .annotations
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    if isCompactLayout && !isSpeechBarVisible {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            compactDrawerTab = .notes
+                        }
+                    } else {
+                        activePanel = .annotations
+                    }
                 }
             }
             #endif
+        }
+        .confirmationDialog(
+            L10n.t("确定删除这条笔记吗？", "Delete this note?"),
+            isPresented: Binding(
+                get: { pendingDeleteHighlight != nil && activePanel == nil },
+                set: { if !$0 { pendingDeleteHighlight = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.t("删除", "Delete"), role: .destructive) {
+                if let target = pendingDeleteHighlight {
+                    modelContext.delete(target)
+                    try? modelContext.save()
+                    selectedHighlightIDs.remove(target.id)
+                    refreshAnnotations()
+                    showToast(L10n.t("已删除笔记", "Note deleted"))
+                }
+                pendingDeleteHighlight = nil
+            }
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                pendingDeleteHighlight = nil
+            }
         }
     }
 
@@ -575,7 +637,14 @@ public struct BookReaderView: View {
                         .foregroundStyle(settings.theme.textColor.opacity(0.85))
                 } else if isCompactLayout {
                     Button {
-                        togglePanel(.toc)
+                        if !isSpeechBarVisible {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                compactDrawerTab = (compactDrawerTab == .toc) ? nil : .toc
+                                compactFontStripExpanded = false
+                            }
+                        } else {
+                            togglePanel(.toc)
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 4) {
@@ -695,7 +764,7 @@ public struct BookReaderView: View {
     @ViewBuilder
     private var readerCanvas: some View {
         if let loadError {
-            ContentUnavailableView("无法打开书籍", systemImage: "exclamationmark.triangle", description: Text(loadError))
+            ContentUnavailableView(L10n.t("无法打开书籍", "Unable to Open Book"), systemImage: "exclamationmark.triangle", description: Text(loadError))
         } else if let epub, epub.chapters.indices.contains(chapterIndex) {
             let chapterURL = epub.root.appendingPathComponent(epub.chapters[chapterIndex].resource)
             EPUBReaderWebView(
@@ -706,8 +775,9 @@ public struct BookReaderView: View {
                 spokenSentence: speech.currentSentence,
                 initialScrollRatio: scrollRatio,
                 bridge: webBridge,
-                onSelectionChanged: { text in
+                onSelectionChanged: { text, rect in
                     selectedText = text
+                    selectionRect = text.isEmpty ? nil : rect
                 },
                 onScrollRatioChanged: { ratio in
                     scrollRatio = ratio
@@ -775,12 +845,59 @@ public struct BookReaderView: View {
                 persistProgress()
             }
         } else {
-            ProgressView("正在加载书籍…")
+            ProgressView(L10n.t("正在加载书籍…", "Loading book…"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     // MARK: - Selection Floating Action Bar
+
+    /// 智能计算划词功能条锚点：
+    /// - macOS：优先贴在选区**下方**（让豆包/PopClip/Bob 等第三方工具条自然显示在选区上方，上下分离互不遮挡）
+    /// - iOS：优先贴在选区**上方**（避开系统拷贝/查询/翻译气泡在选区下方的位置，上下分离互不遮挡）
+    private func floatingSelectionBarPosition(in container: CGSize) -> CGPoint {
+        let barW = selectionBarSize.width > 0 ? selectionBarSize.width : (isCompactLayout ? 316 : 580)
+        let barH = selectionBarSize.height > 0 ? selectionBarSize.height : (isCompactLayout ? 60 : 44)
+        let edgePadX: CGFloat = isCompactLayout ? 10 : 16
+        let edgePadY: CGFloat = 12
+
+        guard let rect = selectionRect, container.width > 0, container.height > 0 else {
+            return CGPoint(
+                x: container.width / 2,
+                y: max(barH / 2 + edgePadY, container.height - barH / 2 - 14)
+            )
+        }
+
+        let minX = min(container.width / 2, barW / 2 + edgePadX)
+        let maxX = max(container.width / 2, container.width - barW / 2 - edgePadX)
+        let clampedX = min(max(rect.midX, minX), maxX)
+
+        let minY = barH / 2 + edgePadY
+        let maxY = max(minY, container.height - barH / 2 - edgePadY)
+
+        let desiredY: CGFloat
+        if isCompactLayout {
+            // iOS 已屏蔽多余的系统白底编辑菜单（保留选词手柄），阅声深色 6 键气泡优先贴在选区上方，靠顶时自动翻到下方，零重叠
+            let aboveY = rect.minY - 18 - barH / 2
+            if aboveY >= minY {
+                desiredY = aboveY
+            } else {
+                desiredY = min(rect.maxY + 22 + barH / 2, maxY)
+            }
+        } else {
+            // macOS：优先放在选区下方，让豆包/PopClip 等第三方划词栏稳居选区上方
+            let belowY = rect.maxY + 14 + barH / 2
+            if belowY <= maxY {
+                desiredY = belowY
+            } else {
+                // 选区贴近窗口底边时，翻到选区上方并留出第三方工具栏高度
+                let aboveWithClearanceY = rect.minY - 58 - barH / 2
+                desiredY = aboveWithClearanceY >= minY ? aboveWithClearanceY : max(minY, rect.minY - 14 - barH / 2)
+            }
+        }
+
+        return CGPoint(x: clampedX, y: min(max(desiredY, minY), maxY))
+    }
 
     private var selectionActionBar: some View {
         Group {
@@ -923,7 +1040,7 @@ public struct BookReaderView: View {
                     Button {
                         openNoteEditor(forQuote: selectedText)
                     } label: {
-                        Label("批注/评论", systemImage: "square.and.pencil")
+                        Label(L10n.t("批注/评论", "Note"), systemImage: "square.and.pencil")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -936,7 +1053,7 @@ public struct BookReaderView: View {
                         speech.nowPlayingChapterTitle = currentChapterTitle
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     } label: {
-                        Label("从这里朗读", systemImage: "play.fill")
+                        Label(L10n.t("从这里朗读", "Speak Here"), systemImage: "play.fill")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -961,9 +1078,9 @@ public struct BookReaderView: View {
                         copyToClipboard(selectedText)
                         selectedText = ""
                         webBridge.clearSelection()
-                        showToast("已复制选中文字")
+                        showToast(L10n.t("已复制选中文字", "Copied selection"))
                     } label: {
-                        Label("复制", systemImage: "doc.on.doc")
+                        Label(L10n.t("复制", "Copy"), systemImage: "doc.on.doc")
                             .font(.caption.weight(.medium))
                     }
                     .buttonStyle(.plain)
@@ -986,7 +1103,7 @@ public struct BookReaderView: View {
                 Button("\(String(format: "%.2gx", rate))") { speech.speedMultiplier = rate }
             }
         } label: {
-            Text(isCompactLayout ? "语速 \(String(format: "%.2gx", speech.speedMultiplier))" : "\(String(format: "%.2gx", speech.speedMultiplier))")
+            Text(isCompactLayout ? L10n.t("语速 \(String(format: "%.2gx", speech.speedMultiplier))", "Speed \(String(format: "%.2gx", speech.speedMultiplier))") : "\(String(format: "%.2gx", speech.speedMultiplier))")
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -996,19 +1113,67 @@ public struct BookReaderView: View {
 
     private var speechVoiceMenu: some View {
         Menu {
+            if SherpaOnnxOfflineTTS.isRuntimeAvailable {
+                if voicePack.status.isInstalled {
+                    Button {
+                        speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                    } label: {
+                        HStack {
+                            Text(L10n.t("阅声离线 · 温润女声（自然）", "EchoRead Offline · Female"))
+                            if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID { Image(systemName: "checkmark") }
+                        }
+                    }
+                    Button {
+                        speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
+                    } label: {
+                        HStack {
+                            Text(L10n.t("阅声离线 · 沉稳男声（自然）", "EchoRead Offline · Male"))
+                            if speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID { Image(systemName: "checkmark") }
+                        }
+                    }
+                    Divider()
+                } else {
+                    Button {
+                        togglePanel(.voiceSettings)
+                    } label: {
+                        Label(L10n.t("下载阅声离线自然人声（1男1女）…", "Download Offline Natural Voices…"), systemImage: "arrow.down.circle")
+                    }
+                    Divider()
+                }
+            }
+
+            if speech.customTTSConfig.isConfigured {
+                Button {
+                    speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
+                } label: {
+                    HStack {
+                        Text(L10n.t("自定义接口 · \(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)", "Custom API · \(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)"))
+                        if speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier { Image(systemName: "checkmark") }
+                    }
+                }
+                Divider()
+            }
+
+            Button {
+                togglePanel(.voiceSettings)
+            } label: {
+                Label(L10n.t("语音包与自定义接口设置…", "Voice Pack & Custom TTS…"), systemImage: "slider.horizontal.3")
+            }
+            Divider()
+
             Button {
                 speech.selectedVoiceIdentifier = ""
             } label: {
                 HStack {
-                    Text("自动优选（中文书不切英文，英文书自动切英文）")
+                    Text(L10n.t("系统自动优选（中文书不切英文）", "System Auto (Match Book Language)"))
                     if speech.selectedVoiceIdentifier.isEmpty { Image(systemName: "checkmark") }
                 }
             }
             Divider()
             let voices = ReaderSpeechController.curatedVoices()
             if !voices.contains(where: { $0.language.hasPrefix("zh") }) {
-                Text("未检测到已下载的高品质中文人声")
-                Text("请到系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」免费下载 悦 / 丽莲 / 翰")
+                Text(L10n.t("未检测到已下载的高品质中文人声", "No downloaded high-quality voices found"))
+                Text(L10n.t("请到系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」免费下载 悦 / 丽莲 / 翰", "Download free Apple voices in System Settings → Accessibility → Spoken Content → Voices"))
                 Divider()
             }
             ForEach(voices) { voice in
@@ -1093,7 +1258,7 @@ public struct BookReaderView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("点击回到正在朗读的位置")
+                    .help(L10n.t("点击回到正在朗读的位置", "Jump to current spoken sentence"))
 
                     if isCompactLayout {
                         Button { speech.stop() } label: {
@@ -1299,7 +1464,14 @@ public struct BookReaderView: View {
                     .foregroundStyle(settings.theme.textColor.opacity(0.85))
                 Spacer()
                 Picker("", selection: $speech.selectedVoiceIdentifier) {
-                    Text(L10n.t("自动优选", "Auto")).tag("")
+                    if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
+                        Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
+                        Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                    }
+                    if speech.customTTSConfig.isConfigured {
+                        Text(L10n.t("自定义接口 · \(speech.customTTSConfig.voice.isEmpty ? "TTS" : speech.customTTSConfig.voice)", "Custom · \(speech.customTTSConfig.voice.isEmpty ? "TTS" : speech.customTTSConfig.voice)")).tag(CustomTTSClient.voiceIdentifier)
+                    }
+                    Text(L10n.t("系统自动优选", "System Auto")).tag("")
                     ForEach(ReaderSpeechController.curatedVoices()) { voice in
                         Text(voice.displayName).tag(voice.id)
                     }
@@ -1307,6 +1479,28 @@ public struct BookReaderView: View {
                 .labelsHidden()
                 .frame(maxWidth: 190)
             }
+
+            Button {
+                showSpeechSettings = false
+                togglePanel(.voiceSettings)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform.badge.mic")
+                        .font(.system(size: 12, weight: .medium))
+                    Text(voicePack.status.isInstalled
+                         ? L10n.t("管理离线语音包 · 自定义 TTS 接口", "Manage Offline Voices & Custom TTS")
+                         : L10n.t("下载阅声离线自然人声（1男1女）· 自定义 TTS", "Download Offline Voices & Custom TTS"))
+                        .font(.caption.weight(.medium))
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(settings.theme.detailColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(settings.theme.textColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
 
             Divider().opacity(0.25)
 
@@ -1383,8 +1577,8 @@ public struct BookReaderView: View {
             .tint(settings.theme.detailColor)
         }
         .padding(16)
-        .frame(width: 310)
-        .background(settings.theme.popupColor)
+        .frame(width: 320)
+        .background(settings.theme.sideColor)
     }
 
     // MARK: - Bottom Progress Bar
@@ -1393,57 +1587,75 @@ public struct BookReaderView: View {
         Group {
             if isCompactLayout {
                 VStack(spacing: 0) {
-                    // 右下角悬浮极简圆形「听」按钮（随时一键开听，不占底栏）
-                    HStack {
-                        Spacer()
-                        Button {
-                            compactDrawerTab = nil
-                            toggleSpeechWithResume()
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(Color(red: 0.20, green: 0.20, blue: 0.22).opacity(0.90))
-                                    .frame(width: 44, height: 44)
-                                    .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-                                if speech.state == .playing {
-                                    Image(systemName: "waveform")
-                                        .font(.system(size: 17, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                } else {
-                                    Text(L10n.t("听", "TTS"))
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(.white)
+                    // 右下角悬浮极简圆形「听」按钮（抽屉收起时显示，不压抽屉）
+                    if compactDrawerTab == nil {
+                        HStack {
+                            Spacer()
+                            Button {
+                                compactDrawerTab = nil
+                                toggleSpeechWithResume()
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color(red: 0.20, green: 0.20, blue: 0.22).opacity(0.90))
+                                        .frame(width: 44, height: 44)
+                                        .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                                    if speech.state == .playing {
+                                        Image(systemName: "waveform")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    } else {
+                                        Text(L10n.t("听", "TTS"))
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    }
                                 }
                             }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 18)
+                            .padding(.bottom, 12)
                         }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 18)
-                        .padding(.bottom, 12)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
 
-                    // 底部「所见即所得」半屏抽屉（上半屏正文保持实时可见）
+                    // 底部统一主题色抽屉（目录 / 笔记 / 进度 / 主题 / 排版 视觉完全一致）
                     VStack(spacing: 0) {
                         if let tab = compactDrawerTab {
+                            Capsule()
+                                .fill(settings.theme.textColor.opacity(0.18))
+                                .frame(width: 36, height: 4)
+                                .padding(.top, 8)
+                                .padding(.bottom, 4)
+
                             compactWYSIWYGDrawerContent(for: tab)
                                 .padding(.horizontal, 18)
-                                .padding(.top, 14)
-                                .padding(.bottom, 12)
+                                .padding(.top, 6)
+                                .padding(.bottom, 10)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                            Rectangle()
+                                .fill(settings.theme.textColor.opacity(0.08))
+                                .frame(height: 0.5)
                         }
 
                         // 底部 5 图标 Dock：目录 | 笔记 | 进度 | 主题 | 排版
                         HStack(spacing: 0) {
-                            compactDockIconButton("list.bullet", label: L10n.t("目录", "Contents"), active: false) {
-                                compactDrawerTab = nil
-                                togglePanel(.toc)
+                            compactDockIconButton("list.bullet", label: L10n.t("目录", "Contents"), active: compactDrawerTab == .toc) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    compactDrawerTab = (compactDrawerTab == .toc) ? nil : .toc
+                                    compactFontStripExpanded = false
+                                }
                             }
-                            compactDockIconButton("highlighter", label: L10n.t("笔记", "Notes"), active: false) {
-                                compactDrawerTab = nil
-                                togglePanel(.annotations)
+                            compactDockIconButton("highlighter", label: L10n.t("笔记", "Notes"), active: compactDrawerTab == .notes) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    compactDrawerTab = (compactDrawerTab == .notes) ? nil : .notes
+                                    compactFontStripExpanded = false
+                                }
                             }
                             compactDockIconButton("scope", label: L10n.t("进度", "Progress"), active: compactDrawerTab == .progress) {
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     compactDrawerTab = (compactDrawerTab == .progress) ? nil : .progress
+                                    compactFontStripExpanded = false
                                 }
                             }
                             compactDockIconButton("sun.max", label: L10n.t("主题", "Theme"), active: compactDrawerTab == .theme) {
@@ -1452,6 +1664,7 @@ public struct BookReaderView: View {
                                 #endif
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     compactDrawerTab = (compactDrawerTab == .theme) ? nil : .theme
+                                    compactFontStripExpanded = false
                                 }
                             }
                             compactDockIconButton("textformat.size", label: L10n.t("排版", "Font"), active: compactDrawerTab == .typography) {
@@ -1497,7 +1710,7 @@ public struct BookReaderView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                        .help(settings.effectivePaginated ? "上一页" : "上一屏")
+                        .help(settings.effectivePaginated ? L10n.t("上一页", "Previous Page") : L10n.t("上一屏", "Scroll Up"))
 
                         Slider(
                             value: Binding(
@@ -1514,7 +1727,7 @@ public struct BookReaderView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                        .help(settings.effectivePaginated ? "下一页" : "下一屏")
+                        .help(settings.effectivePaginated ? L10n.t("下一页", "Next Page") : L10n.t("下一屏", "Scroll Down"))
 
                         Button(L10n.t("下一章", "Next")) { goToChapter(chapterIndex + 1) }
                             .disabled(chapterIndex >= epub.chapters.count - 1)
@@ -1528,7 +1741,7 @@ public struct BookReaderView: View {
                             .foregroundStyle(settings.theme.textColor.opacity(0.7))
                             .fixedSize()
                     } else if let pdf {
-                        Button("上一页") { pdfPageIndex = max(0, pdfPageIndex - 1) }
+                        Button(L10n.t("上一页", "Prev")) { pdfPageIndex = max(0, pdfPageIndex - 1) }
                             .disabled(pdfPageIndex <= 0)
                             .buttonStyle(.plain)
                             .foregroundStyle(pdfPageIndex > 0 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -1543,7 +1756,7 @@ public struct BookReaderView: View {
                         )
                         .tint(settings.theme.accent)
 
-                        Button("下一页") { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
+                        Button(L10n.t("下一页", "Next")) { pdfPageIndex = min(pdf.pageCount - 1, pdfPageIndex + 1) }
                             .disabled(pdfPageIndex >= pdf.pageCount - 1)
                             .buttonStyle(.plain)
                             .foregroundStyle(pdfPageIndex < pdf.pageCount - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
@@ -1643,6 +1856,359 @@ public struct BookReaderView: View {
         let knobTextColor = settings.theme.textColor
 
         switch tab {
+        case .toc:
+            let totalCount = book.bookFormat == .pdf ? (pdf?.pageCount ?? 0) : (epub?.chapters.count ?? 0)
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(L10n.t("全书目录", "Table of Contents"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    if totalCount > 0 {
+                        Text(book.bookFormat == .pdf
+                             ? L10n.t("共 \(totalCount) 页", "\(totalCount) pages")
+                             : L10n.t("共 \(totalCount) 章", "\(totalCount) chapters"))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(settings.theme.textColor.opacity(0.5))
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { compactDrawerTab = nil }
+                        togglePanel(.search)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(L10n.t("搜本书", "Search"))
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(trackFill, in: Capsule())
+                        .foregroundStyle(settings.theme.textColor.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollViewReader { proxy in
+                    ZStack(alignment: .bottom) {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            LazyVStack(spacing: 0) {
+                                if let epub {
+                                    ForEach(Array(epub.chapters.enumerated()), id: \.offset) { idx, chapter in
+                                        let isCurrent = idx == chapterIndex
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Button {
+                                                goToChapter(idx)
+                                                withAnimation(.easeInOut(duration: 0.2)) {
+                                                    compactDrawerTab = nil
+                                                }
+                                            } label: {
+                                                HStack(spacing: 8) {
+                                                    Text(chapter.title)
+                                                        .padding(.leading, CGFloat(min(chapter.depth, 3) * 14))
+                                                        .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
+                                                        .foregroundStyle(isCurrent ? settings.theme.detailColor : settings.theme.textColor.opacity(0.88))
+                                                        .multilineTextAlignment(.leading)
+                                                    Spacer(minLength: 8)
+                                                    if isSpeechBarVisible && idx == spokenChapterIndex {
+                                                        Label(L10n.t("朗读中", "Speaking"), systemImage: "speaker.wave.2.fill")
+                                                            .font(.caption2.weight(.medium))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
+                                                    Text("\(idx + 1)")
+                                                        .font(.caption2.monospacedDigit())
+                                                        .foregroundStyle(settings.theme.textColor.opacity(0.45))
+                                                }
+                                                .padding(.vertical, 11)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            if isCurrent {
+                                                HStack(spacing: 12) {
+                                                    Label(L10n.t("当前读到", "Reading Here"), systemImage: "book.fill")
+                                                        .font(.caption.weight(.semibold))
+                                                        .foregroundStyle(settings.theme.detailColor)
+                                                    Button {
+                                                        toggleBookmark()
+                                                    } label: {
+                                                        Text(isCurrentLocationBookmarked ? L10n.t("已加书签", "Bookmarked") : L10n.t("添加书签", "Bookmark"))
+                                                            .font(.caption.weight(.medium))
+                                                            .padding(.horizontal, 8)
+                                                            .padding(.vertical, 3)
+                                                            .background(trackFill, in: Capsule())
+                                                            .foregroundStyle(settings.theme.textColor.opacity(0.78))
+                                                    }
+                                                    .buttonStyle(.plain)
+                                                }
+                                                .padding(.leading, CGFloat(min(chapter.depth, 3) * 14) + 2)
+                                                .padding(.bottom, 8)
+                                            }
+
+                                            Rectangle()
+                                                .fill(settings.theme.textColor.opacity(0.08))
+                                                .frame(height: 0.5)
+                                        }
+                                        .id(idx)
+                                    }
+                                } else if let pdf {
+                                    ForEach(0..<pdf.pageCount, id: \.self) { idx in
+                                        let isCurrent = idx == pdfPageIndex
+                                        VStack(spacing: 0) {
+                                            Button {
+                                                pdfPageIndex = idx
+                                                withAnimation(.easeInOut(duration: 0.2)) {
+                                                    compactDrawerTab = nil
+                                                }
+                                            } label: {
+                                                HStack {
+                                                    Text(L10n.t("第 \(idx + 1) 页", "Page \(idx + 1)"))
+                                                        .font(isCurrent ? .subheadline.weight(.semibold) : .subheadline)
+                                                        .foregroundStyle(isCurrent ? settings.theme.detailColor : settings.theme.textColor.opacity(0.88))
+                                                    Spacer()
+                                                    if isSpeechBarVisible && idx == spokenChapterIndex {
+                                                        Label(L10n.t("朗读中", "Speaking"), systemImage: "speaker.wave.2.fill")
+                                                            .font(.caption2.weight(.medium))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
+                                                    if isCurrent {
+                                                        Label(L10n.t("当前读到", "Here"), systemImage: "book.fill")
+                                                            .font(.caption2.weight(.semibold))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
+                                                }
+                                                .padding(.vertical, 11)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Rectangle()
+                                                .fill(settings.theme.textColor.opacity(0.08))
+                                                .frame(height: 0.5)
+                                        }
+                                        .id(idx)
+                                    }
+                                }
+                            }
+                            .padding(.bottom, totalCount >= 12 ? 44 : 4)
+                        }
+                        .onAppear {
+                            let target = book.bookFormat == .pdf ? pdfPageIndex : chapterIndex
+                            tocAtBottom = totalCount > 2 && target > totalCount / 2
+                            DispatchQueue.main.async {
+                                proxy.scrollTo(target, anchor: .center)
+                            }
+                        }
+
+                        if totalCount >= 12 {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.25)) {
+                                    if tocAtBottom {
+                                        proxy.scrollTo(0, anchor: .top)
+                                        tocAtBottom = false
+                                    } else {
+                                        proxy.scrollTo(totalCount - 1, anchor: .bottom)
+                                        tocAtBottom = true
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    tocAtBottom ? L10n.t("回顶部", "Top") : L10n.t("去底部", "Bottom"),
+                                    systemImage: tocAtBottom ? "arrow.up.to.line" : "arrow.down.to.line"
+                                )
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.textColor)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(settings.theme.backgroundColor.opacity(0.94), in: Capsule())
+                                .overlay(Capsule().stroke(settings.theme.textColor.opacity(0.14), lineWidth: 0.75))
+                                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.bottom, 6)
+                        }
+                    }
+                }
+                .frame(height: 340)
+            }
+
+        case .notes:
+            let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.62)
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(L10n.t("本书笔记", "Notes"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                    Text("\(highlights.count)")
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(trackFill, in: Capsule())
+                        .foregroundStyle(settings.theme.textColor.opacity(0.7))
+                    Spacer()
+                    Menu {
+                        Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            exportMarkdownDoc = MarkdownExportDocument(text: md)
+                            compactDrawerTab = nil
+                            showMarkdownExporter = true
+                        }
+                        Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
+                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            copyToClipboard(md)
+                            showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(L10n.t("导出", "Export"))
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(trackFill, in: Capsule())
+                        .foregroundStyle((highlights.isEmpty && bookmarks.isEmpty) ? settings.theme.textColor.opacity(0.32) : settings.theme.textColor.opacity(0.85))
+                    }
+                    .disabled(highlights.isEmpty && bookmarks.isEmpty)
+                }
+
+                // 手账风顶部书籍概览卡（与当前阅读配色完全融合）
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(book.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(settings.theme.textColor)
+                            .lineLimit(1)
+                        HStack(spacing: 8) {
+                            Text(L10n.t("已读 \(progressPercent)%", "\(progressPercent)%"))
+                            Text("·")
+                            Text(L10n.t("阅读 \(formattedReadingDuration)", "Read \(formattedReadingDuration)"))
+                                .foregroundStyle(settings.theme.detailColor)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                    }
+                    Spacer(minLength: 6)
+                    readerBookCoverThumbnail
+                        .frame(width: 34, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(cardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    if highlights.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "highlighter")
+                                .font(.system(size: 24, weight: .light))
+                                .foregroundStyle(settings.theme.textColor.opacity(0.35))
+                            Text(L10n.t("在正文中选中文字即可划线或写想法。", "Select text in the book to highlight or add a note."))
+                                .font(.caption)
+                                .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 72)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(highlights) { item in
+                                let hlColor = HighlightColor.decode(item.color).color.swiftUIColor
+                                VStack(alignment: .leading, spacing: 7) {
+                                    HStack(spacing: 8) {
+                                        Circle()
+                                            .fill(hlColor)
+                                            .frame(width: 8, height: 8)
+                                        Text(item.chapterTitle)
+                                            .font(.caption2)
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Button(L10n.t("卡片", "Card")) {
+                                            let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
+                                            let payload = QuoteCardPayload(
+                                                quote: item.quote,
+                                                contextBefore: ctx.before,
+                                                contextAfter: ctx.after,
+                                                note: item.note,
+                                                bookTitle: book.title,
+                                                author: book.author,
+                                                chapterTitle: item.chapterTitle
+                                            )
+                                            quoteCardPayload = payload
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(settings.theme.detailColor)
+
+                                        Button(L10n.t("编辑", "Edit")) {
+                                            editingHighlight = item
+                                            draftNoteText = item.note
+                                            let decoded = HighlightColor.decode(item.color)
+                                            draftHighlightColor = decoded.color
+                                            draftHighlightStyle = decoded.style
+                                            reopenAnnotationsAfterEdit = true
+                                            showNoteEditor = true
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(settings.theme.textColor.opacity(0.7))
+
+                                        Button(L10n.t("删除", "Delete")) {
+                                            pendingDeleteHighlight = item
+                                        }
+                                        .buttonStyle(.plain)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.red.opacity(0.85))
+                                    }
+
+                                    Text(item.quote)
+                                        .font(.subheadline)
+                                        .foregroundStyle(settings.theme.textColor)
+                                        .lineLimit(4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        Text(L10n.t("想法：\(item.note)", "Note: \(item.note)"))
+                                            .font(.caption)
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 6)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(trackFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                }
+                                .padding(12)
+                                .background(cardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                        .fill(hlColor.opacity(0.85))
+                                        .frame(width: 3)
+                                        .padding(.vertical, 10)
+                                        .padding(.leading, 3)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if item.chapterIndex == chapterIndex {
+                                        webBridge.scrollToQuote(item.quote)
+                                    } else {
+                                        webBridge.scrollToQuote(item.quote)
+                                        goToChapter(item.chapterIndex)
+                                    }
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        compactDrawerTab = nil
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.bottom, 6)
+                    }
+                }
+                .frame(height: 274)
+            }
+
         case .progress:
             VStack(spacing: 16) {
                 HStack(spacing: 0) {
@@ -1836,7 +2402,7 @@ public struct BookReaderView: View {
                 HStack(spacing: 10) {
                     ReaderCapsuleSlider(
                         value: $settings.horizontalPadding,
-                        range: 16...72,
+                        range: 12...64,
                         step: 4,
                         leadingLabel: L10n.t("小", "S"),
                         trailingLabel: L10n.t("大", "L"),
@@ -1962,21 +2528,39 @@ public struct BookReaderView: View {
                     .buttonStyle(.plain)
                 }
 
-                // 5. 更多设置入口（音色、聚光灯、语言）
-                Button {
-                    compactDrawerTab = nil
-                    togglePanel(.settings)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(L10n.t("听书音色 · 聚光灯 · 语言设置", "Voice · Spotlight · Language"))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .medium))
+                // 5. 更多设置入口（音色、聚光灯、自定义接口）
+                HStack(spacing: 16) {
+                    Button {
+                        compactDrawerTab = nil
+                        togglePanel(.voiceSettings)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "waveform.badge.mic")
+                                .font(.system(size: 10, weight: .medium))
+                            Text(L10n.t("离线语音包 · 自定义 TTS", "Offline Voices · Custom TTS"))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(settings.theme.detailColor)
                     }
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
-                    .padding(.top, 2)
+                    .buttonStyle(.plain)
+
+                    Button {
+                        compactDrawerTab = nil
+                        togglePanel(.settings)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(L10n.t("更多设置", "More"))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .medium))
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
         }
     }
@@ -2176,6 +2760,7 @@ public struct BookReaderView: View {
                                     }
                                 }
                                 .padding(.vertical, 2)
+                                .listRowBackground(Color.clear)
                                 .id(idx)
                             }
                         } else if let pdf {
@@ -2185,7 +2770,7 @@ public struct BookReaderView: View {
                                     activePanel = nil
                                 } label: {
                                     HStack {
-                                        Text("第 \(idx + 1) 页")
+                                        Text(L10n.t("第 \(idx + 1) 页", "Page \(idx + 1)"))
                                             .font(idx == pdfPageIndex ? .body.weight(.semibold) : .body)
                                             .foregroundStyle(idx == pdfPageIndex ? settings.theme.detailColor : .primary)
                                         Spacer()
@@ -2203,6 +2788,7 @@ public struct BookReaderView: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .listRowBackground(Color.clear)
                                 .id(idx)
                             }
                         }
@@ -2256,10 +2842,10 @@ public struct BookReaderView: View {
         NavigationStack {
             VStack(spacing: 12) {
                 HStack {
-                    TextField("搜索本书内容（支持中英文）", text: $searchQuery)
+                    TextField(L10n.t("搜索本书内容（支持中英文）", "Search in book…"), text: $searchQuery)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { performFullTextSearch() }
-                    Button("搜索") { performFullTextSearch() }
+                    Button(L10n.t("搜索", "Search")) { performFullTextSearch() }
                         .buttonStyle(.borderedProminent)
                         .tint(settings.theme.accent)
                 }
@@ -2267,9 +2853,9 @@ public struct BookReaderView: View {
                 .padding(.top, 8)
 
                 if isSearching {
-                    ProgressView("正在索引与检索…").padding()
+                    ProgressView(L10n.t("正在索引与检索…", "Searching…")).padding()
                 } else if searchHits.isEmpty && !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                    ContentUnavailableView("未找到匹配内容", systemImage: "magnifyingglass")
+                    ContentUnavailableView(L10n.t("未找到匹配内容", "No Matches Found"), systemImage: "magnifyingglass")
                 } else {
                     List(searchHits) { hit in
                         Button {
@@ -2296,7 +2882,12 @@ public struct BookReaderView: View {
             }
             .navigationTitle(L10n.t("全书搜索", "Search"))
             .toolbar { Button(L10n.t("关闭", "Close")) { activePanel = nil } }
+            #if os(iOS)
+            .toolbarBackground(settings.theme.sideColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            #endif
         }
+        .background(settings.theme.sideColor)
         #if os(macOS)
         .frame(minWidth: 440, minHeight: 500)
         #endif
@@ -2795,8 +3386,10 @@ public struct BookReaderView: View {
     }
 
     private var settingsSheet: some View {
-        NavigationStack {
+        let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
+        return NavigationStack {
             Form {
+                Group {
                 Section {
                     // 1. 跨设备人体工学 4 档预设：小 / 标准 / 偏大 / 超大
                     HStack(spacing: 8) {
@@ -3088,21 +3681,236 @@ public struct BookReaderView: View {
                     Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
                         .tint(settings.theme.detailColor)
                     Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
-                        Text(L10n.t("自动优选（中文书不切英文，英文书自动切英文）", "Auto (Match Book Language)")).tag("")
+                        if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
+                            Text(L10n.t("阅声离线 · 温润女声（Kokoro 自然）", "EchoRead Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
+                            Text(L10n.t("阅声离线 · 沉稳男声（Kokoro 自然）", "EchoRead Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                        }
+                        if speech.customTTSConfig.isConfigured {
+                            Text(L10n.t("自定义 TTS 接口（\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)）", "Custom TTS (\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice))")).tag(CustomTTSClient.voiceIdentifier)
+                        }
+                        Text(L10n.t("系统自动优选（中文书不切英文）", "System Auto (Match Book Language)")).tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in
                             Text(voice.displayName).tag(voice.id)
                         }
                     }
+
+                    // 阅声离线自然语音包（仅在链接了 sherpa-onnx 运行时的平台显示）
+                    if SherpaOnnxOfflineTTS.isRuntimeAvailable {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            if case .installed(let mb) = voicePack.status {
+                                Text(L10n.t("已安装 · \(mb) MB", "Installed · \(mb) MB"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(settings.theme.detailColor)
+                            }
+                        }
+
+                        switch voicePack.status {
+                        case .notInstalled:
+                            Text(L10n.t("约 101 MB，含精选温润女声与沉稳男声（中英混读），下载后飞行模式永久离线可用。", "~101 MB (1 Female + 1 Male, ZH+EN). 100% offline in airplane mode."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button {
+                                voicePack.startDownload()
+                            } label: {
+                                Label(L10n.t("一键下载", "Download"), systemImage: "arrow.down.circle.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(settings.theme.backgroundColor)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(settings.theme.detailColor, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                showVoicePackImporter = true
+                            } label: {
+                                Label(L10n.t("本地导入 .zip", "Import .zip"), systemImage: "folder")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(settings.theme.textColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(settings.theme.textColor.opacity(0.10), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                        case .downloading(let progress, let detail):
+                            ProgressView(value: progress)
+                                .tint(settings.theme.detailColor)
+                            HStack {
+                                Text(detail)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                                    voicePack.cancelDownload()
+                                }
+                                .font(.caption)
+                            }
+
+                        case .installing:
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(L10n.t("正在解压并校验离线模型…", "Extracting & verifying model…"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                        case .installed:
+                            HStack(spacing: 8) {
+                                Button {
+                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                                } label: {
+                                    Text(L10n.t("温润女声", "Female"))
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID ? settings.theme.detailColor : .secondary)
+
+                                Button {
+                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
+                                } label: {
+                                    Text(L10n.t("沉稳男声", "Male"))
+                                        .font(.caption.weight(.medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID ? settings.theme.detailColor : .secondary)
+
+                                Spacer()
+
+                                Button(L10n.t("删除语音包", "Remove"), role: .destructive) {
+                                    if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+                                        || speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
+                                        speech.selectedVoiceIdentifier = ""
+                                    }
+                                    voicePack.deleteVoicePack()
+                                }
+                                .font(.caption)
+                            }
+
+                        case .failed(let msg):
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            HStack(spacing: 10) {
+                                Button {
+                                    voicePack.startDownload()
+                                } label: {
+                                    Text(L10n.t("重试下载", "Retry"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(settings.theme.backgroundColor)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(settings.theme.detailColor, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    showVoicePackImporter = true
+                                } label: {
+                                    Text(L10n.t("本地导入 .zip", "Import .zip"))
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(settings.theme.textColor)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(settings.theme.textColor.opacity(0.10), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    }
+
                     Text(L10n.t(
-                        "说明：「自动优选」按整章语言匹配人声，中文书中出现英文段落不会中途切换人声；检测到整本英文书时自动使用英文人声。标注「仅读英文书」的音色仅适用于英文书籍。",
-                        "Auto matches the book's language per chapter without switching mid-sentence on mixed text."
+                        "推荐在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」下载免费高品质人声（悦 / 丽莲 / 翰），零延迟、不发热且支持高倍速。",
+                        "Tip: Download Apple's free Premium voices (Yue / Lilian / Han) in Settings → Accessibility → Spoken Content → Voices for zero-latency playback."
                     ))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(L10n.t(
-                        "提示：如需更多免费自然人声（如 悦、丽莲、翰），可在系统「设置 → 辅助功能 → 朗读内容 → 声音 → 中文」中下载苹果高品质语音，重启阅声即可使用。",
-                        "Tip: Download free Apple Premium voices in System Settings → Accessibility → Spoken Content → Voices."
-                    ))
+                }
+
+                Section(L10n.t("自定义 TTS 接口（OpenAI /v1/audio/speech）", "Custom TTS API (/v1/audio/speech)")) {
+                    TextField(L10n.t("接口地址（如 http://127.0.0.1:8880/v1/audio/speech）", "Endpoint URL (e.g. http://127.0.0.1:8880/v1/audio/speech)"), text: $speech.customTTSConfig.endpointURL)
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    TextField(L10n.t("Model（如 kokoro / tts-1 / cosyvoice）", "Model (e.g. kokoro / tts-1)"), text: $speech.customTTSConfig.model)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    TextField(L10n.t("Voice 音色名（如 zf_001 / zm_009 / alloy）", "Voice (e.g. zf_001 / alloy)"), text: $speech.customTTSConfig.voice)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    SecureField(L10n.t("API Key（本机/局域网服务可留空）", "API Key (optional for local server)"), text: $speech.customTTSConfig.apiKey)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            guard !isTestingCustomTTS else { return }
+                            isTestingCustomTTS = true
+                            customTTSTestStatus = nil
+                            let cfg = speech.customTTSConfig
+                            Task {
+                                do {
+                                    try await speech.previewCustomTTS(config: cfg)
+                                    customTTSTestStatus = L10n.t("✓ 试听成功，接口正常", "✓ Test succeeded")
+                                } catch {
+                                    customTTSTestStatus = "✕ \(error.localizedDescription)"
+                                }
+                                isTestingCustomTTS = false
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isTestingCustomTTS {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "play.circle")
+                                }
+                                Text(L10n.t("试听测试", "Test Voice"))
+                            }
+                            .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
+
+                        Button {
+                            speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
+                            showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
+                        } label: {
+                            Text(speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(speech.customTTSConfig.isConfigured ? settings.theme.backgroundColor : settings.theme.textColor.opacity(0.35))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(
+                                    speech.customTTSConfig.isConfigured ? settings.theme.detailColor : settings.theme.textColor.opacity(0.10),
+                                    in: Capsule()
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!speech.customTTSConfig.isConfigured)
+                    }
+
+                    if let statusText = customTTSTestStatus {
+                        Text(statusText)
+                            .font(.caption)
+                            .foregroundStyle(statusText.hasPrefix("✓") ? settings.theme.detailColor : .red)
+                    }
+
+                    Text(L10n.t("支持本机或局域网运行的 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或任意 OpenAI 兼容服务。", "Compatible with local/LAN Kokoro-FastAPI, VoiceStudio, CosyVoice, Fish Speech, GPT-SoVITS, or OpenAI."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -3115,13 +3923,353 @@ public struct BookReaderView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                }
+                .listRowBackground(cardFill)
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .background(settings.theme.sideColor)
             .navigationTitle(L10n.t("排版与主题", "Appearance"))
             .toolbar { Button(L10n.t("完成", "Done")) { activePanel = nil } }
+            #if os(iOS)
+            .toolbarBackground(settings.theme.sideColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            #endif
+            .fileImporter(
+                isPresented: $showVoicePackImporter,
+                allowedContentTypes: [.zip],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    voicePack.importLocalZip(from: url)
+                }
+            }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)
+        #endif
+    }
+
+    /// 专属「听书与语音设置」弹窗：直达离线语音包下载/导入与自定义 `/v1/audio/speech` 接口，100% 统一当前阅读主题配色
+    private var voiceSettingsSheet: some View {
+        let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
+        let chipFill = settings.theme.textColor.opacity(settings.theme.isDark ? 0.16 : 0.09)
+        return VStack(spacing: 0) {
+            HStack {
+                Text(L10n.t("听书音色与离线语音包", "Speech & Offline Voices"))
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(settings.theme.textColor)
+                Spacer()
+                Button(L10n.t("完成", "Done")) { activePanel = nil }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(settings.theme.detailColor)
+                    .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            Rectangle()
+                .fill(settings.theme.textColor.opacity(0.08))
+                .frame(height: 0.5)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    // 1. 阅声离线自然人声包（仅在链接了 sherpa-onnx 运行时的平台显示）
+                    if SherpaOnnxOfflineTTS.isRuntimeAvailable {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(settings.theme.textColor)
+                            Spacer()
+                            if case .installed(let mb) = voicePack.status {
+                                Text(L10n.t("已安装 · \(mb) MB", "Installed · \(mb) MB"))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(settings.theme.detailColor)
+                            }
+                        }
+
+                        switch voicePack.status {
+                        case .notInstalled:
+                            Text(L10n.t("约 101 MB（温润女声 + 沉稳男声，中英混读，飞行模式永久离线）。注：苹果设备更推荐系统免费「悦 (Premium)」音质更佳，本离线包主要适合 Android / Windows 或免系统设置开箱使用。", "~101 MB (Female + Male, ZH+EN, 100% offline). Tip: On Apple devices, Apple's free 'Yue (Premium)' voice is recommended for best quality; this pack is ideal for Android/Windows."))
+                                .font(.caption)
+                                .foregroundStyle(settings.theme.textColor.opacity(0.68))
+                            HStack(spacing: 10) {
+                                Button {
+                                    voicePack.startDownload()
+                                } label: {
+                                    Label(L10n.t("一键下载", "Download"), systemImage: "arrow.down.circle.fill")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(settings.theme.backgroundColor)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .background(settings.theme.detailColor, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    showVoicePackImporter = true
+                                } label: {
+                                    Label(L10n.t("本地导入 .zip", "Import .zip"), systemImage: "folder")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(settings.theme.textColor)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .background(chipFill, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                        case .downloading(let progress, let detail):
+                            ProgressView(value: progress)
+                                .tint(settings.theme.detailColor)
+                            HStack {
+                                Text(detail)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.72))
+                                Spacer()
+                                Button {
+                                    voicePack.cancelDownload()
+                                } label: {
+                                    Text(L10n.t("取消", "Cancel"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(settings.theme.detailColor)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(chipFill, in: Capsule())
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                        case .installing:
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text(L10n.t("正在解压并校验离线模型…", "Extracting & verifying model…"))
+                                    .font(.caption)
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.72))
+                            }
+
+                        case .installed:
+                            HStack(spacing: 10) {
+                                let femActive = speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+                                Button {
+                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                                } label: {
+                                    Text(L10n.t("温润女声", "Female"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(femActive ? settings.theme.backgroundColor : settings.theme.textColor)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(femActive ? settings.theme.detailColor : chipFill, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+
+                                let maleActive = speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID
+                                Button {
+                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
+                                } label: {
+                                    Text(L10n.t("沉稳男声", "Male"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(maleActive ? settings.theme.backgroundColor : settings.theme.textColor)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(maleActive ? settings.theme.detailColor : chipFill, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+
+                                Spacer()
+
+                                Button(L10n.t("删除", "Remove")) {
+                                    if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+                                        || speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
+                                        speech.selectedVoiceIdentifier = ""
+                                    }
+                                    voicePack.deleteVoicePack()
+                                }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.red)
+                                .buttonStyle(.plain)
+                            }
+
+                        case .failed(let msg):
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                            HStack(spacing: 10) {
+                                Button {
+                                    voicePack.startDownload()
+                                } label: {
+                                    Text(L10n.t("重试下载", "Retry"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(settings.theme.backgroundColor)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .background(settings.theme.detailColor, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    showVoicePackImporter = true
+                                } label: {
+                                    Text(L10n.t("本地导入 .zip", "Import .zip"))
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(settings.theme.textColor)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(chipFill, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    // 2. 聚光灯 + 当前朗读人声
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
+                            .font(.subheadline)
+                            .tint(settings.theme.detailColor)
+
+                        Rectangle().fill(settings.theme.textColor.opacity(0.08)).frame(height: 0.5)
+
+                        HStack {
+                            Text(L10n.t("朗读人声", "Voice"))
+                                .font(.subheadline)
+                                .foregroundStyle(settings.theme.textColor)
+                            Spacer()
+                            Picker("", selection: $speech.selectedVoiceIdentifier) {
+                                if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
+                                    Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
+                                    Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                                }
+                                if speech.customTTSConfig.isConfigured {
+                                    Text(L10n.t("自定义接口（\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)）", "Custom (\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice))")).tag(CustomTTSClient.voiceIdentifier)
+                                }
+                                Text(L10n.t("系统自动优选", "System Auto")).tag("")
+                                ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                                    Text(voice.displayName).tag(voice.id)
+                                }
+                            }
+                            .labelsHidden()
+                            .tint(settings.theme.detailColor)
+                        }
+                    }
+                    .padding(14)
+                    .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    // 3. 自定义 TTS 接口（OpenAI /v1/audio/speech）
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.t("自定义 TTS 接口（OpenAI /v1/audio/speech）", "Custom TTS API (/v1/audio/speech)"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(settings.theme.textColor)
+
+                        Group {
+                            TextField(L10n.t("接口地址（如 http://127.0.0.1:8880/v1/audio/speech）", "Endpoint URL"), text: $speech.customTTSConfig.endpointURL)
+                                #if os(iOS)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                #endif
+                            TextField(L10n.t("Model（如 kokoro / tts-1 / cosyvoice）", "Model"), text: $speech.customTTSConfig.model)
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                #endif
+                            TextField(L10n.t("Voice 音色名（如 zf_001 / zm_009 / alloy）", "Voice"), text: $speech.customTTSConfig.voice)
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                #endif
+                            SecureField(L10n.t("API Key（本机/局域网服务可留空）", "API Key (optional)"), text: $speech.customTTSConfig.apiKey)
+                        }
+                        .font(.subheadline)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(chipFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                        HStack(spacing: 10) {
+                            Button {
+                                guard !isTestingCustomTTS else { return }
+                                isTestingCustomTTS = true
+                                customTTSTestStatus = nil
+                                let cfg = speech.customTTSConfig
+                                Task {
+                                    do {
+                                        try await speech.previewCustomTTS(config: cfg)
+                                        customTTSTestStatus = L10n.t("✓ 试听成功，接口正常", "✓ Test succeeded")
+                                    } catch {
+                                        customTTSTestStatus = "✕ \(error.localizedDescription)"
+                                    }
+                                    isTestingCustomTTS = false
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isTestingCustomTTS {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "play.circle")
+                                    }
+                                    Text(L10n.t("试听测试", "Test Voice"))
+                                }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.textColor)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(chipFill, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
+
+                            Button {
+                                speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
+                                showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
+                            } label: {
+                                Text(speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(speech.customTTSConfig.isConfigured ? settings.theme.backgroundColor : settings.theme.textColor.opacity(0.35))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        speech.customTTSConfig.isConfigured ? settings.theme.detailColor : chipFill,
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!speech.customTTSConfig.isConfigured)
+                        }
+
+                        if let statusText = customTTSTestStatus {
+                            Text(statusText)
+                                .font(.caption)
+                                .foregroundStyle(statusText.hasPrefix("✓") ? settings.theme.detailColor : .red)
+                        }
+
+                        Text(L10n.t("支持本机或局域网运行的 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或任意 OpenAI 兼容服务。", "Compatible with Kokoro-FastAPI, VoiceStudio, CosyVoice, Fish Speech, GPT-SoVITS, or OpenAI."))
+                            .font(.caption)
+                            .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                    }
+                    .padding(14)
+                    .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .padding(16)
+            }
+        }
+        .background(settings.theme.sideColor)
+        .fileImporter(
+            isPresented: $showVoicePackImporter,
+            allowedContentTypes: [.zip],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                voicePack.importLocalZip(from: url)
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 500)
         #endif
     }
 
@@ -3403,7 +4551,7 @@ public struct BookReaderView: View {
             if pdfPageIndex != spokenChapterIndex {
                 pdfPageIndex = spokenChapterIndex
             }
-            showToast("已回到朗读位置")
+            showToast(L10n.t("已回到朗读位置", "Jumped to spoken location"))
             return
         }
         if chapterIndex != spokenChapterIndex {
@@ -3414,7 +4562,7 @@ public struct BookReaderView: View {
         } else {
             webBridge.scrollToSpokenSentence()
         }
-        showToast("已回到朗读处")
+        showToast(L10n.t("已回到朗读处", "Jumped to spoken location"))
     }
 
     private func recomputeChapterEstimate() {
@@ -3746,7 +4894,7 @@ public struct BookReaderView: View {
             }
             try? modelContext.save()
             refreshAnnotations()
-            showToast(note.isEmpty ? "已更新划线样式" : "已保存划线与想法")
+            showToast(note.isEmpty ? L10n.t("已更新划线样式", "Highlight style updated") : L10n.t("已保存划线与想法", "Highlight & note saved"))
             return
         }
         let record = HighlightRecord(
@@ -3760,7 +4908,7 @@ public struct BookReaderView: View {
         modelContext.insert(record)
         try? modelContext.save()
         refreshAnnotations()
-        showToast(note.isEmpty ? "已添加划线" : "已保存划线与想法")
+        showToast(note.isEmpty ? L10n.t("已添加划线", "Highlight added") : L10n.t("已保存划线与想法", "Highlight & note saved"))
     }
 
     private func toggleBookmark() {
@@ -3769,7 +4917,7 @@ public struct BookReaderView: View {
                 modelContext.delete(existing)
                 try? modelContext.save()
                 refreshAnnotations()
-                showToast("已取消书签")
+                showToast(L10n.t("已取消书签", "Bookmark removed"))
                 return
             }
             let excerpt = String((pdf?.page(at: pdfPageIndex)?.string ?? "").prefix(60))

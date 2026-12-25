@@ -25,7 +25,7 @@ public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
 }
 
 @MainActor
-public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     public struct CuratedVoice: Identifiable, Hashable, Sendable {
         public let id: String
         public let displayName: String
@@ -37,19 +37,38 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     @Published public private(set) var currentSentence: String = ""
     @Published public private(set) var currentIndex: Int = 0
     @Published public private(set) var totalSentences: Int = 0
-    @Published public private(set) var currentWordProgress: Double = 0
+    /// Intentionally NOT @Published: fires 5-15x/sec during playback and would otherwise re-render
+    /// the entire BookReaderView SwiftUI hierarchy on every spoken word. Use `onWordProgress` instead.
+    public private(set) var currentWordProgress: Double = 0
     @Published public private(set) var errorMessage: String? = nil
     @Published public var speedMultiplier: Float = 1.0 {
         didSet {
             UserDefaults.standard.set(speedMultiplier, forKey: "echoread.speech.speed")
-            if state == .playing { restartCurrentSentence() }
+            if let player = audioPlayer, player.isPlaying {
+                player.rate = min(max(speedMultiplier, 0.5), 2.0)
+                updateNowPlaying(isPlaying: true)
+            } else if state == .playing {
+                restartCurrentSentence()
+            }
         }
     }
     @Published public var selectedVoiceIdentifier: String = "" {
         didSet {
             UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "echoread.speech.voice")
             errorMessage = nil
+            clearPrefetchCache()
+            if (selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+                || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID),
+               let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
+                SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
+            }
             if state == .playing { restartCurrentSentence() }
+        }
+    }
+    @Published public var customTTSConfig: CustomTTSConfig = CustomTTSConfig.load() {
+        didSet {
+            customTTSConfig.save()
+            clearPrefetchCache()
         }
     }
     @Published public var sleepOption: SleepTimerOption = .off {
@@ -59,10 +78,25 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     public var onChapterFinished: (() -> Void)?
     public var onSentenceChanged: ((Int) -> Void)?
+    public var onWordProgress: ((Double) -> Void)?
     public var nowPlayingBookTitle: String = "阅声"
     public var nowPlayingChapterTitle: String = ""
 
     private let synthesizer = AVSpeechSynthesizer()
+    private struct ClauseKey: Hashable {
+        let sentenceIndex: Int
+        let clauseIndex: Int
+    }
+
+    private var audioPlayer: AVAudioPlayer?
+    private var preparedNextPlayer: (key: ClauseKey, player: AVAudioPlayer)?
+    private var audioProgressTimer: Timer?
+    private var activeAudioTask: Task<Void, Never>?
+    private var inFlightPrefetch: (key: ClauseKey, voiceID: String, task: Task<Data, Error>)?
+    private var prefetchedAudio: [ClauseKey: Data] = [:]
+    private var currentClauseList: [String] = []
+    private var currentClauseIndex: Int = 0
+    private var audioSessionActive = false
     private var remoteCommandsInstalled = false
     private var segments: [SpeechSegment] = []
     private var isEnglishBook: Bool = false
@@ -89,10 +123,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         let savedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
         let lowerSaved = savedVoice.lowercased()
-        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia") {
+        let isOfflineVoice = (savedVoice == OfflineVoicePackManager.femaleVoiceID || savedVoice == OfflineVoicePackManager.maleVoiceID)
+        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia")
+            || (isOfflineVoice && !SherpaOnnxOfflineTTS.isRuntimeAvailable) {
             self.selectedVoiceIdentifier = ""
         } else {
             self.selectedVoiceIdentifier = savedVoice
+            if isOfflineVoice,
+               let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
+                SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
+            }
         }
     }
 
@@ -105,9 +145,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             )
         }
         #elseif os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [])
-        try? session.setActive(true)
+        if !audioSessionActive {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [])
+            try? session.setActive(true)
+            audioSessionActive = true
+        }
         #endif
     }
 
@@ -120,6 +163,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         #elseif os(iOS)
         if deactivateAudioSession {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            audioSessionActive = false
         }
         #endif
     }
@@ -172,10 +216,60 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     #endif
 
     public var activeVoiceLabel: String {
+        if selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID {
+            return L10n.t("阅声离线 · 温润女声", "EchoRead Offline · Female")
+        }
+        if selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
+            return L10n.t("阅声离线 · 沉稳男声", "EchoRead Offline · Male")
+        }
+        if selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier {
+            let v = customTTSConfig.voice.trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? L10n.t("自定义 TTS", "Custom TTS") : L10n.t("自定义 · \(v)", "Custom · \(v)")
+        }
         if let curated = Self.curatedVoices().first(where: { $0.id == selectedVoiceIdentifier }) {
             return curated.displayName
         }
-        return "自动优选"
+        return L10n.t("自动优选", "Auto")
+    }
+
+    private var isExternalAudioEngineSelected: Bool {
+        selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier
+            || selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
+            || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID
+    }
+
+    private func clearPrefetchCache() {
+        inFlightPrefetch?.task.cancel()
+        inFlightPrefetch = nil
+        preparedNextPlayer = nil
+        prefetchedAudio.removeAll()
+        SherpaOnnxOfflineTTS.shared.invalidatePendingSynthesis()
+    }
+
+    private func stopAudioPlayerOnly(clearPrepared: Bool = true) {
+        activeAudioTask?.cancel()
+        activeAudioTask = nil
+        audioProgressTimer?.invalidate()
+        audioProgressTimer = nil
+        audioPlayer?.stop()
+        audioPlayer = nil
+        if clearPrepared {
+            preparedNextPlayer = nil
+        }
+    }
+
+    /// 试听自定义 `/v1/audio/speech` 接口或本地离线语音包
+    public func previewCustomTTS(config: CustomTTSConfig) async throws {
+        let sample = L10n.t("你好，这里是阅声自定义语音试听测试，祝你阅读愉快。", "Hello, this is an EchoRead custom voice test.")
+        let data = try await CustomTTSClient.synthesize(text: sample, speed: speedMultiplier, config: config)
+        beginBackgroundPlaybackProtection()
+        stopAudioPlayerOnly(clearPrepared: false)
+        let player = try AVAudioPlayer(data: data)
+        player.enableRate = true
+        player.rate = min(max(speedMultiplier, 0.5), 2.0)
+        player.prepareToPlay()
+        self.audioPlayer = player
+        player.play()
     }
 
     private static var cachedCuratedVoices: [CuratedVoice]?
@@ -254,12 +348,22 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         var items: [CuratedVoice] = []
         var seenBase = Set<String>()
         var seenLabel = Set<String>()
+        var englishCount = 0
+        let preferredEnglishKeys = ["zoe", "evan", "nora", "samantha", "daniel", "ava", "allison", "nicky", "aaron", "arthur"]
 
         for c in candidates {
+            if c.voice.language.hasPrefix("en") {
+                let lowerName = c.voice.name.lowercased()
+                let lowerID = c.voice.identifier.lowercased()
+                let isPreferred = c.isNeural || c.isPremium || c.isEnhanced
+                    || preferredEnglishKeys.contains(where: { lowerID.contains($0) || lowerName.contains($0) })
+                guard isPreferred, englishCount < 2 else { continue }
+            }
             guard seenBase.insert(c.dedupKey).inserted else { continue }
             let label = friendlyVoiceLabel(voice: c.voice, isNeural: c.isNeural, isPremium: c.isPremium, isEnhanced: c.isEnhanced)
             let labelKey = "\(c.voice.language)|\(label)"
             guard seenLabel.insert(labelKey).inserted else { continue }
+            if c.voice.language.hasPrefix("en") { englishCount += 1 }
             items.append(CuratedVoice(id: c.voice.identifier, displayName: label, language: c.voice.language, rank: c.rank))
         }
 
@@ -375,12 +479,13 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     public func pause() {
-        guard state == .playing else { return }
+        guard state == .playing || state == .preparing else { return }
         // 避开 Apple AVSpeechSynthesizer pauseSpeaking/continueSpeaking 在飞行模式或音频路由切换后复读单字的底层 Bug：
         // 暂停时直接安全清空底层音频缓冲并保留当前句索引，继续播放时从当前句干净重播。
         generation += 1
         activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
+        stopAudioPlayerOnly(clearPrepared: false)
         state = .paused
         endBackgroundPlaybackProtection(deactivateAudioSession: false)
         updateNowPlaying(isPlaying: false)
@@ -415,6 +520,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         generation += 1
         activeUtterance = nil
         synthesizer.stopSpeaking(at: .immediate)
+        stopAudioPlayerOnly(clearPrepared: false)
+        clearPrefetchCache()
         state = .idle
         currentSentence = ""
         errorMessage = nil
@@ -503,15 +610,24 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if wasActive {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        stopAudioPlayerOnly(clearPrepared: false)
         errorMessage = nil
 
         let sentence = segments[currentIndex].text
         currentSentence = sentence
         onSentenceChanged?(currentIndex)
         beginBackgroundPlaybackProtection()
-        updateNowPlaying(isPlaying: true)
+        if currentIndex == 0 || currentIndex % 5 == 0 || state != .playing {
+            updateNowPlaying(isPlaying: true)
+        }
 
         let spokenText = isEnglishBook ? sentence : Self.correctChinesePronunciation(sentence)
+
+        if isExternalAudioEngineSelected {
+            speakCurrentWithExternalEngine(spokenText: spokenText, sentenceIndex: currentIndex, token: token)
+            return
+        }
+
         let utterance = AVSpeechUtterance(string: spokenText)
         utterance.voice = resolveVoice(for: sentence)
         utterance.volume = 1.0
@@ -673,14 +789,239 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
+    private func clausesForSentence(at sentenceIndex: Int, voiceID: String) -> [String] {
+        guard sentenceIndex >= 0, sentenceIndex < segments.count else { return [] }
+        let raw = segments[sentenceIndex].text
+        let spoken = isEnglishBook ? raw : Self.correctChinesePronunciation(raw)
+        if voiceID == CustomTTSClient.voiceIdentifier {
+            return [spoken]
+        }
+        let prepared = SherpaOnnxOfflineTTS.preprocessForKokoro(spoken)
+        let clauses = SherpaOnnxOfflineTTS.splitClausesForKokoro(prepared)
+        return clauses.isEmpty ? [prepared] : clauses
+    }
+
+    private func synthesizeClauseAudio(clauseText: String, voiceID: String) async throws -> Data {
+        if voiceID == CustomTTSClient.voiceIdentifier {
+            return try await CustomTTSClient.synthesize(
+                text: clauseText,
+                speed: 1.0,
+                config: customTTSConfig
+            )
+        }
+        let sid = (voiceID == OfflineVoicePackManager.maleVoiceID) ? 1 : 0
+        guard let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() else {
+            throw SherpaOnnxOfflineTTS.EngineError.voicePackNotInstalled
+        }
+        return try await SherpaOnnxOfflineTTS.shared.synthesizeSingleClauseWAV(
+            clause: clauseText,
+            speakerID: sid,
+            speed: 1.0,
+            modelDirectory: modelDir
+        )
+    }
+
+    private func speakCurrentWithExternalEngine(spokenText: String, sentenceIndex: Int, token: Int) {
+        let voiceID = selectedVoiceIdentifier
+        currentClauseList = clausesForSentence(at: sentenceIndex, voiceID: voiceID)
+        currentClauseIndex = 0
+        speakClause(sentenceIndex: sentenceIndex, clauseIndex: 0, voiceID: voiceID, token: token)
+    }
+
+    private func speakClause(sentenceIndex: Int, clauseIndex: Int, voiceID: String, token: Int) {
+        guard clauseIndex >= 0, clauseIndex < currentClauseList.count else { return }
+        let key = ClauseKey(sentenceIndex: sentenceIndex, clauseIndex: clauseIndex)
+        let clauseText = currentClauseList[clauseIndex]
+
+        // 零延迟直切已预热的下一子句 AVAudioPlayer，消除标点与段落衔接咔顿
+        if let ready = preparedNextPlayer, ready.key == key {
+            preparedNextPlayer = nil
+            prefetchedAudio.removeValue(forKey: key)
+            playPrebuiltAudioPlayer(ready.player, key: key, voiceID: voiceID, token: token)
+            scheduleNextClausePrefetch(after: key, voiceID: voiceID)
+            return
+        }
+
+        if let cached = prefetchedAudio.removeValue(forKey: key) {
+            playSynthesizedAudio(cached, key: key, voiceID: voiceID, token: token)
+            scheduleNextClausePrefetch(after: key, voiceID: voiceID)
+            return
+        }
+
+        // 复用正在合成同一子句的在途任务，绝不二次排队
+        let existingTask: Task<Data, Error>?
+        if let inflight = inFlightPrefetch, inflight.key == key, inflight.voiceID == voiceID {
+            existingTask = inflight.task
+            inFlightPrefetch = nil
+        } else {
+            existingTask = nil
+        }
+
+        if clauseIndex == 0 {
+            state = .preparing
+        }
+        activeAudioTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let data: Data
+                if let existingTask {
+                    data = try await existingTask.value
+                } else {
+                    data = try await self.synthesizeClauseAudio(clauseText: clauseText, voiceID: voiceID)
+                }
+                guard !Task.isCancelled, self.generation == token else { return }
+                self.playSynthesizedAudio(data, key: key, voiceID: voiceID, token: token)
+                self.scheduleNextClausePrefetch(after: key, voiceID: voiceID)
+            } catch {
+                guard !Task.isCancelled, self.generation == token else { return }
+                self.state = .failed
+                self.errorMessage = error.localizedDescription
+                self.updateNowPlaying(isPlaying: false)
+            }
+        }
+    }
+
+    private func nextClauseKeys(after key: ClauseKey, voiceID: String) -> [(ClauseKey, String)] {
+        var result: [(ClauseKey, String)] = []
+        var sIdx = key.sentenceIndex
+        var cIdx = key.clauseIndex + 1
+        while result.count < 5 && sIdx < segments.count {
+            let list = (sIdx == key.sentenceIndex && !currentClauseList.isEmpty)
+                ? currentClauseList
+                : clausesForSentence(at: sIdx, voiceID: voiceID)
+            while cIdx < list.count && result.count < 5 {
+                result.append((ClauseKey(sentenceIndex: sIdx, clauseIndex: cIdx), list[cIdx]))
+                cIdx += 1
+            }
+            sIdx += 1
+            cIdx = 0
+        }
+        return result
+    }
+
+    private func prepareImmediateNextPlayerIfCached(after key: ClauseKey, voiceID: String) {
+        guard let immediateNext = nextClauseKeys(after: key, voiceID: voiceID).first?.0 else { return }
+        if preparedNextPlayer?.key == immediateNext { return }
+        guard let nextData = prefetchedAudio[immediateNext] else { return }
+        if let player = try? AVAudioPlayer(data: nextData) {
+            player.delegate = self
+            player.enableRate = true
+            player.rate = min(max(speedMultiplier, 0.5), 2.0)
+            player.prepareToPlay()
+            preparedNextPlayer = (key: immediateNext, player: player)
+        }
+    }
+
+    private func scheduleNextClausePrefetch(after key: ClauseKey, voiceID: String) {
+        let upcoming = nextClauseKeys(after: key, voiceID: voiceID)
+        prepareImmediateNextPlayerIfCached(after: key, voiceID: voiceID)
+        guard let target = upcoming.first(where: { prefetchedAudio[$0.0] == nil }) else { return }
+        if let inflight = inFlightPrefetch, inflight.key == target.0, inflight.voiceID == voiceID {
+            return
+        }
+        inFlightPrefetch?.task.cancel()
+        let task = Task<Data, Error> { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.synthesizeClauseAudio(clauseText: target.1, voiceID: voiceID)
+        }
+        inFlightPrefetch = (key: target.0, voiceID: voiceID, task: task)
+
+        Task { [weak self] in
+            guard let self else { return }
+            if let data = try? await task.value {
+                guard self.selectedVoiceIdentifier == voiceID, self.state != .idle else { return }
+                if self.inFlightPrefetch?.key == target.0 {
+                    self.inFlightPrefetch = nil
+                }
+                if self.prefetchedAudio.count > 10 {
+                    self.prefetchedAudio = self.prefetchedAudio.filter { $0.key.sentenceIndex >= self.currentIndex }
+                }
+                self.prefetchedAudio[target.0] = data
+                let liveAnchor = ClauseKey(sentenceIndex: self.currentIndex, clauseIndex: self.currentClauseIndex)
+                self.prepareImmediateNextPlayerIfCached(after: liveAnchor, voiceID: voiceID)
+                if self.state == .playing {
+                    self.scheduleNextClausePrefetch(after: liveAnchor, voiceID: voiceID)
+                }
+            }
+        }
+    }
+
+    private func playSynthesizedAudio(_ data: Data, key: ClauseKey, voiceID: String, token: Int) {
+        guard generation == token else { return }
+        do {
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            player.enableRate = true
+            player.rate = min(max(speedMultiplier, 0.5), 2.0)
+            player.prepareToPlay()
+            playPrebuiltAudioPlayer(player, key: key, voiceID: voiceID, token: token)
+        } catch {
+            state = .failed
+            errorMessage = L10n.t("音频解码失败：\(error.localizedDescription)", "Audio decode failed: \(error.localizedDescription)")
+            updateNowPlaying(isPlaying: false)
+        }
+    }
+
+    private func playPrebuiltAudioPlayer(_ player: AVAudioPlayer, key: ClauseKey, voiceID: String, token: Int) {
+        guard generation == token else { return }
+        player.rate = min(max(speedMultiplier, 0.5), 2.0)
+        audioPlayer = player
+        let wasAlreadyPlaying = (state == .playing)
+        state = .playing
+        errorMessage = nil
+        if !wasAlreadyPlaying {
+            updateNowPlaying(isPlaying: true)
+        }
+        player.play()
+        prepareImmediateNextPlayerIfCached(after: key, voiceID: voiceID)
+
+        audioProgressTimer?.invalidate()
+        audioProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == token, let p = self.audioPlayer, p.duration > 0 else { return }
+                let ratio = min(max(p.currentTime / p.duration, 0), 1)
+                if abs(ratio - self.currentWordProgress) >= 0.06 || ratio == 0 {
+                    self.currentWordProgress = ratio
+                    self.onWordProgress?(ratio)
+                }
+            }
+        }
+    }
+
+    nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            guard self.audioPlayer === player else { return }
+            self.audioProgressTimer?.invalidate()
+            self.audioProgressTimer = nil
+            self.audioPlayer = nil
+            guard self.state == .playing else { return }
+            // 如果当前句还有未播完的后续子句，无缝续播下一子句（不跳聚光灯、不切句号）
+            if self.currentClauseIndex + 1 < self.currentClauseList.count {
+                self.currentClauseIndex += 1
+                self.speakClause(
+                    sentenceIndex: self.currentIndex,
+                    clauseIndex: self.currentClauseIndex,
+                    voiceID: self.selectedVoiceIdentifier,
+                    token: self.generation
+                )
+            } else if self.currentIndex + 1 < self.segments.count {
+                self.currentIndex += 1
+                self.speakCurrent()
+            } else {
+                self.handleEndOfChapter()
+            }
+        }
+    }
+
     nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
         let total = (utterance.speechString as NSString).length
         guard total > 0 else { return }
         let ratio = min(max(Double(characterRange.location) / Double(total), 0), 1)
         Task { @MainActor in
             guard self.activeUtterance === utterance else { return }
-            if abs(ratio - self.currentWordProgress) >= 0.04 || ratio == 0 {
+            if abs(ratio - self.currentWordProgress) >= 0.06 || ratio == 0 {
                 self.currentWordProgress = ratio
+                self.onWordProgress?(ratio)
             }
         }
     }

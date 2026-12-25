@@ -10,7 +10,9 @@ run() {
     local name="$1"; shift
     "$@" 2>&1 | tee "$output/$name.log"
 }
-run core swift run --package-path Verification Verify "$PWD/Tests/Fixtures"
+run core-build swift build --package-path Verification --product Verify
+codesign --force --sign - Verification/.build/debug/Verify 2>/dev/null || true
+run core Verification/.build/debug/Verify "$PWD/Tests/Fixtures"
 if [ "$mode" = '--core-only' ]; then
     echo "Core checks passed. Full M0 acceptance is still required. Logs: $output"
     exit 0

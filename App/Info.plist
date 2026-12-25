@@ -21,5 +21,10 @@
 	<string>0TDQjemGb0gZ7E5heJCYYkuKa7a2WzyrzlvHpy+SuLQ=</string>
 	<key>SUEnableInstallerLauncherService</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

@@ -161,3 +161,18 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
 - 四色修订：中性灰替换燕麦棕，旧 oat 偏好映射到 gray。独立 Swift 编译、四色读回与样式快照、旧值迁移、预览选择逻辑检查通过。未打包，完整 Xcode 限制同上。
 
 - 最终配色按深灰、护眼、棕色、暖白排列，默认暖白。恢复深灰时的深色控件和旧版浅绿色护眼背景。独立 Swift 编译、偏好迁移及读写、阅读样式快照、Swift 语法和预览按钮检查通过。完整构建仍需 Xcode，未替换已安装应用。
+
+## 2026-12-24 Android 版（`feat/android-v1`）真机自测与验收
+- **工具链**：本地安装 `openjdk@17`、`adb`（platform-tools 37.0.3）、Android SDK 35 + build-tools 35.0.0，在 `Android/` 生成 Gradle 8.11.1 `./gradlew`。
+- **真机环境**：实测连接华为 `EML-AL00`（Android 10 / SDK 29、`arm64-v8a`、1080×2244 @ 480dpi，序列号 `VED0218626004740`）。
+- **代码补齐与修复**：
+  - 新增 `LibraryManifestInterop.kt` 接入 `BookStore.kt`，对齐跨平台规范 `library-data.json` v2（`exportedAt` ISO-8601、`bookID`、`collections` 对象数组、`fontSize`/`horizontalPadding` 双精度、`speechVoice`），并向后兼容旧版 Android 字段。
+  - `BookParser.kt` 补齐前导 `/` 相对路径与数字 HTML 实体（`&#160;`、`&#x...;`）解码。
+  - `LibraryScreen.kt` / `ReaderScreen.kt`：修复 `rememberUpdatedState` 避免定时器和进度回写读到旧 `book`；修复排版抽屉 `"Inter 现代".take(4)` 截断问题（改为居中 `文楷 / 宋体 / Inter / 楷体`）；空状态提示语居中；所有 `FilterChip`、`Slider` 未选轨道统一为当前阅读主题配色（去除默认紫色）；半屏抽屉打开时自动隐藏浮动「听」按钮避免压边。
+- **测试补齐与全绿结果**：
+  - `testDebugUnitTest`：**11/11 通过**（`PolyphoneEngineTest` 4、`ManifestInteropTest` 3、`BookParserTest` 4；覆盖 60 词词典完整性、最长词优先、边界排除、逐词等长对齐、v2 manifest 读写往返与旧版兼容、真实仓库 EPUB 样本与合成 EPUB/TXT GB18030 解析）。
+  - `assembleDebug`：生成 `Android/app/build/outputs/apk/debug/app-debug.apk` 并 `adb install -r` 成功。
+  - `connectedDebugAndroidTest`（`EML-AL00 - 10`）：**4/4 通过**（真机 asset 多音字加载与等长对齐、`library-data.json` v2 读写、真实 `Html.fromHtml` EPUB 解析、Compose 启动渲染书架）。
+- **真机截图与日志**：
+  - 已截取并逐张确认书架（含已导入 EPUB 卡片）、阅读页（LXGW WenKai 渲染）、排版半屏抽屉（修复复截后无紫色/无遮挡）、听书聚光灯（真机离线 TTS 自动读至第 `4/9` 句）、真全屏（顶栏/听书栏/系统状态栏与导航栏全隐）5 张关键页面，无错位无遮挡。
+  - `adb logcat -d '*:E'` 确认应用零崩溃、零 FATAL/AndroidRuntime 异常（仅常规系统/Chromium 首次空缓存日志）。

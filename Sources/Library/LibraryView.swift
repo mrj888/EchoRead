@@ -209,7 +209,7 @@ public struct LibraryView: View {
                         case .success(let urls):
                             importURLs(urls)
                         case .failure(let error):
-                            showStatus("导入失败：\(error.localizedDescription)")
+                            showStatus(L10n.t("导入失败：\(error.localizedDescription)", "Import failed: \(error.localizedDescription)"))
                         }
                     case .backup:
                         switch result {
@@ -219,11 +219,11 @@ public struct LibraryView: View {
                                     let summary = try BookStore.restoreBackup(from: url, context: modelContext)
                                     showStatus(summary)
                                 } catch {
-                                    showStatus("恢复失败：\(error.localizedDescription)")
+                                    showStatus(L10n.t("恢复失败：\(error.localizedDescription)", "Restore failed: \(error.localizedDescription)"))
                                 }
                             }
                         case .failure(let err):
-                            showStatus("恢复失败：\(err.localizedDescription)")
+                            showStatus(L10n.t("恢复失败：\(err.localizedDescription)", "Restore failed: \(err.localizedDescription)"))
                         }
                     }
                 }
@@ -235,15 +235,15 @@ public struct LibraryView: View {
                     defaultFilename: backupDefaultFilename()
                 ) { result in
                     switch result {
-                    case .success: showStatus("本地书库与笔记备份已导出")
-                    case .failure(let err): showStatus("备份导出失败：\(err.localizedDescription)")
+                    case .success: showStatus(L10n.t("本地书库与笔记备份已导出", "Library & notes backup exported"))
+                    case .failure(let err): showStatus(L10n.t("备份导出失败：\(err.localizedDescription)", "Backup export failed: \(err.localizedDescription)"))
                     }
                 }
         }
-        .alert("新建分组", isPresented: $showNewCollection) {
-            TextField("分组名称", text: $newCollectionName)
-            Button("取消", role: .cancel) { newCollectionName = "" }
-            Button("创建") {
+        .alert(L10n.t("新建分组", "New Collection"), isPresented: $showNewCollection) {
+            TextField(L10n.t("分组名称", "Collection Name"), text: $newCollectionName)
+            Button(L10n.t("取消", "Cancel"), role: .cancel) { newCollectionName = "" }
+            Button(L10n.t("创建", "Create")) {
                 let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !name.isEmpty, !collections.contains(where: { $0.name == name }) {
                     modelContext.insert(CollectionRecord(name: name))
@@ -308,7 +308,7 @@ public struct LibraryView: View {
                 if ProcessInfo.processInfo.arguments.contains("-EchoReadShowProbe") {
                     Section {
                         Button { showProbe = true } label: {
-                            Label("开发诊断", systemImage: "wrench.and.screwdriver")
+                            Label(L10n.t("开发诊断", "Diagnostics"), systemImage: "wrench.and.screwdriver")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -638,7 +638,7 @@ public struct LibraryView: View {
                             Circle()
                                 .fill(HighlightColor.decode(item.color).color.swiftUIColor)
                                 .frame(width: 10, height: 10)
-                            Text(ownerBook?.title ?? "已删除书籍")
+                            Text(ownerBook?.title ?? L10n.t("已删除书籍", "Deleted Book"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(settings.theme.accent)
                             if !item.chapterTitle.isEmpty {
@@ -649,7 +649,7 @@ public struct LibraryView: View {
                             }
                             Spacer()
                             if let ownerBook {
-                                Button("跳转原文") {
+                                Button(L10n.t("跳转原文", "Jump to Passage")) {
                                     activeInitialChapter = item.chapterIndex
                                     activeBook = ownerBook
                                 }
@@ -682,9 +682,12 @@ public struct LibraryView: View {
 
     private var emptyStateView: some View {
         ContentUnavailableView {
-            Label("书架空空，阅读待续", systemImage: "books.vertical")
+            Label(L10n.t("书架空空，阅读待续", "Your Bookshelf Is Empty"), systemImage: "books.vertical")
         } description: {
-            Text("点击下方按钮或直接拖入本地电子书开始阅读。\n支持 EPUB、PDF、MOBI/AZW3、FB2、CBZ、TXT、Markdown、HTML、RTF、DOC/DOCX、ODT。")
+            Text(L10n.t(
+                "点击下方按钮或直接拖入本地电子书开始阅读。\n支持 EPUB、PDF、MOBI/AZW3、FB2、CBZ、TXT、Markdown、HTML、RTF、DOC/DOCX、ODT。",
+                "Tap below or drag local e-books here to start reading.\nSupports EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT, Markdown, HTML, RTF, DOC/DOCX & ODT."
+            ))
         } actions: {
             HStack(spacing: 12) {
                 Button {
@@ -872,14 +875,14 @@ public struct LibraryView: View {
         }
 
         if let lastError, importedCount == 0 && existingCount == 0 {
-            showStatus("导入失败：\(lastError)")
+            showStatus(L10n.t("导入失败：\(lastError)", "Import failed: \(lastError)"))
         } else if importedCount == 1 && existingCount == 0, let single = lastBook {
-            showStatus("已导入《\(single.title)》")
+            showStatus(L10n.t("已导入《\(single.title)》", "Imported \"\(single.title)\""))
         } else {
             var parts: [String] = []
-            if importedCount > 0 { parts.append("新增 \(importedCount) 本") }
-            if existingCount > 0 { parts.append("已存在 \(existingCount) 本") }
-            showStatus(parts.joined(separator: "，"))
+            if importedCount > 0 { parts.append(L10n.t("新增 \(importedCount) 本", "Added \(importedCount)")) }
+            if existingCount > 0 { parts.append(L10n.t("已存在 \(existingCount) 本", "\(existingCount) already in library")) }
+            showStatus(parts.joined(separator: L10n.t("，", ", ")))
         }
     }
 

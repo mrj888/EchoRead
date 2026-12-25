@@ -356,7 +356,7 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     public let spokenSentence: String
     public let initialScrollRatio: Double
     public let bridge: EPUBWebBridge
-    public let onSelectionChanged: (String) -> Void
+    public let onSelectionChanged: (String, CGRect?) -> Void
     public let onScrollRatioChanged: (Double) -> Void
     public let onContextAction: (ReaderContextAction) -> Void
 
@@ -389,6 +389,25 @@ public struct EPUBReaderWebView: NSViewRepresentable {
     }
 }
 #else
+#if os(iOS)
+/// 隐藏 iOS WKWebView 选词时多余的系统白底「拷贝/查询/翻译」菜单（保留选词拖动手柄），
+/// 让阅声自带的深色 6 键气泡（复制/划线/写想法/分享/查词/听当前）像微信读书一样干净悬浮、零重叠。
+private final class EchoReaderIOSWKWebView: WKWebView {
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        false
+    }
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.remove(menu: .standardEdit)
+        builder.remove(menu: .lookup)
+        builder.remove(menu: .share)
+        builder.remove(menu: .replace)
+        builder.remove(menu: .format)
+    }
+}
+#endif
+
 public struct EPUBReaderWebView: UIViewRepresentable {
     public let url: URL
     public let root: URL
@@ -397,7 +416,7 @@ public struct EPUBReaderWebView: UIViewRepresentable {
     public let spokenSentence: String
     public let initialScrollRatio: Double
     public let bridge: EPUBWebBridge
-    public let onSelectionChanged: (String) -> Void
+    public let onSelectionChanged: (String, CGRect?) -> Void
     public let onScrollRatioChanged: (Double) -> Void
     public let onContextAction: (ReaderContextAction) -> Void
 
@@ -434,7 +453,7 @@ public struct EPUBReaderWebView: UIViewRepresentable {
 @MainActor
 public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private let bridge: EPUBWebBridge
-    var onSelectionChanged: (String) -> Void
+    var onSelectionChanged: (String, CGRect?) -> Void
     var onScrollRatioChanged: (Double) -> Void
     var onContextAction: (ReaderContextAction) -> Void
     private var latestSelection: String = ""
@@ -447,7 +466,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     init(
         bridge: EPUBWebBridge,
-        onSelectionChanged: @escaping (String) -> Void,
+        onSelectionChanged: @escaping (String, CGRect?) -> Void,
         onScrollRatioChanged: @escaping (Double) -> Void,
         onContextAction: @escaping (ReaderContextAction) -> Void
     ) {
@@ -510,7 +529,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         webView.contextImageProvider = { [weak self] in self?.latestContextImage }
         webView.onContextAction = { [weak self] action in self?.onContextAction(action) }
         #else
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = EchoReaderIOSWKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -589,9 +608,23 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
 
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "echoSelection", let text = message.body as? String {
-            latestSelection = text
-            onSelectionChanged(text)
+        if message.name == "echoSelection" {
+            if let dict = message.body as? [String: Any], let text = dict["text"] as? String {
+                latestSelection = text
+                var rect: CGRect? = nil
+                if let r = dict["rect"] as? [String: Any],
+                   let x = (r["x"] as? NSNumber)?.doubleValue,
+                   let y = (r["y"] as? NSNumber)?.doubleValue,
+                   let w = (r["w"] as? NSNumber)?.doubleValue,
+                   let h = (r["h"] as? NSNumber)?.doubleValue,
+                   w > 0 || h > 0 {
+                    rect = CGRect(x: x, y: y, width: w, height: h)
+                }
+                onSelectionChanged(text, rect)
+            } else if let text = message.body as? String {
+                latestSelection = text
+                onSelectionChanged(text, nil)
+            }
         } else if message.name == "echoScroll", let ratio = message.body as? Double {
             onScrollRatioChanged(ratio)
         } else if message.name == "echoHighlightTap", let quote = message.body as? String {
@@ -772,11 +805,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     var isPhoneWidth = vw < 560;
     var effectiveTwoPage = cfg.twoPage && !isPhoneWidth;
     if (cfg.paginated) {
+      var maxPhonePad = Math.max(48, Math.floor(vw * 0.18));
+      var maxTwoPagePad = Math.max(48, Math.min(110, Math.floor((vw - 360) / 4)));
       var pad = isPhoneWidth
-        ? Math.min(Math.max(cfg.pad || 20, 14), 24)
+        ? Math.min(Math.max(cfg.pad || 20, 10), maxPhonePad)
         : (effectiveTwoPage
-          ? Math.min(Math.max(Math.round((cfg.pad || 44) * 0.8), 28), Math.max(28, Math.min(52, Math.floor((vw - 400) / 4))))
-          : Math.min(Math.max(cfg.pad || 48, 28), 110));
+          ? Math.min(Math.max(cfg.pad || 44, 16), maxTwoPagePad)
+          : Math.min(Math.max(cfg.pad || 48, 16), 120));
       // Keep spread pitch exact: 2 * colW + 2 * gap === vw (so gap MUST equal pad * 2)
       var gap = pad * 2;
       var colW = effectiveTwoPage
@@ -803,14 +838,17 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         '}' +
         'img, figure, blockquote { break-inside: avoid; max-height: calc(100vh - 120px) !important; object-fit: contain; }';
     } else {
-      var scrollPad = isPhoneWidth ? Math.min(Math.max(cfg.pad || 20, 14), 24) : (cfg.pad || 48);
+      var maxScrollPhonePad = Math.max(48, Math.floor(vw * 0.18));
+      var scrollPad = isPhoneWidth
+        ? Math.min(Math.max(cfg.pad || 20, 10), maxScrollPhonePad)
+        : Math.min(Math.max(cfg.pad || 48, 16), 120);
       layoutCSS =
         'html { height: auto !important; overflow-y: auto !important; overflow-x: hidden !important; }' +
         'body {' +
         '  height: auto !important;' +
         '  margin: 0 auto !important;' +
         '  padding: ' + (isPhoneWidth ? '18px ' : '32px ') + scrollPad + 'px 96px ' + scrollPad + 'px !important;' +
-        '  max-width: 720px !important;' +
+        '  max-width: ' + (isPhoneWidth ? 'none' : '820px') + ' !important;' +
         '  column-count: 1 !important;' +
         '  column-width: auto !important;' +
         '  column-rule: none !important;' +
@@ -851,7 +889,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  line-height: inherit !important;' +
       '}' +
       'b, strong { font-weight: 600 !important; }' +
-      'p { margin: ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
+      'p { margin: 0 0 ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'h1 { font-size: 1.48em !important; font-weight: 600 !important; }' +
       'h2 { font-size: 1.28em !important; font-weight: 600 !important; }' +
@@ -876,6 +914,15 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       'body.echo-spotlight-active .echo-tts-host, body.echo-spotlight-active .echo-tts-host * { opacity: 1 !important; }' +
       '#echo-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }' +
       '#echo-lightbox img { max-width: 96vw !important; max-height: 92vh !important; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 48px rgba(0,0,0,0.5); transition: transform 0.15s ease; }';
+    if (!window.__echoNormalizedIndent && document.body) {
+      window.__echoNormalizedIndent = true;
+      document.querySelectorAll('p').forEach(function(p) {
+        var first = p.firstChild;
+        if (first && first.nodeType === 3 && /^[\u3000]{2,}/.test(first.nodeValue || '')) {
+          first.nodeValue = (first.nodeValue || '').replace(/^[\u3000]+/, '');
+        }
+      });
+    }
     syncSpotlightClasses();
     setTimeout(function() {
       if (currentCfg && Math.abs(pageWidth() - vw) > 20) {
@@ -1023,13 +1070,25 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
 
     // Collect all match positions so headings and repeated short phrases always highlight
     var matchPositions = [];
-    var searchFrom = 0;
-    while (searchFrom <= haystack.length - normNeedle.length) {
-      var idx = haystack.indexOf(normNeedle, searchFrom);
-      if (idx === -1) break;
-      matchPositions.push(idx);
-      searchFrom = idx + normNeedle.length;
-      if (cls !== 'echo-hl' || matchPositions.length >= 12) break;
+    if (cls === 'echo-tts') {
+      var cursor = window.__echoLastTtsNormPos || 0;
+      var ttsIdx = haystack.indexOf(normNeedle, cursor);
+      if (ttsIdx === -1 && cursor > 0) {
+        ttsIdx = haystack.indexOf(normNeedle, 0);
+      }
+      if (ttsIdx !== -1) {
+        matchPositions.push(ttsIdx);
+        window.__echoLastTtsNormPos = ttsIdx + normNeedle.length;
+      }
+    } else {
+      var searchFrom = 0;
+      while (searchFrom <= haystack.length - normNeedle.length) {
+        var idx = haystack.indexOf(normNeedle, searchFrom);
+        if (idx === -1) break;
+        matchPositions.push(idx);
+        searchFrom = idx + normNeedle.length;
+        if (matchPositions.length >= 12) break;
+      }
     }
     if (matchPositions.length === 0) return null;
 
@@ -1439,9 +1498,19 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
   }, { passive: true });
 
   function postSelectionNow() {
-    var text = (window.getSelection() || '').toString().trim();
+    var sel = window.getSelection();
+    var text = (sel ? sel.toString() : '').trim();
+    var rect = null;
+    if (text.length > 0 && sel && sel.rangeCount > 0) {
+      try {
+        var r = sel.getRangeAt(0).getBoundingClientRect();
+        if (r && (r.width > 0 || r.height > 0)) {
+          rect = { x: r.left, y: r.top, w: r.width, h: r.height };
+        }
+      } catch (e) {}
+    }
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.echoSelection) {
-      window.webkit.messageHandlers.echoSelection.postMessage(text);
+      window.webkit.messageHandlers.echoSelection.postMessage({ text: text, rect: rect });
     }
   }
 
@@ -1623,12 +1692,18 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     clearTimeout(resizeFollowTimer);
     resizeFollowTimer = setTimeout(function() {
       ensureSpokenMarkVisible(false);
+      if ((window.getSelection() || '').toString().trim().length > 0) {
+        postSelectionNow();
+      }
     }, 140);
   });
 
   var scrollTimer = null;
   window.addEventListener('scroll', function() {
     lastUserScrollAt = Date.now();
+    if ((window.getSelection() || '').toString().trim().length > 0) {
+      postSelectionNow();
+    }
     if (Date.now() < suppressScrollReportUntil || pendingRestoreRatio !== null) return;
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function() {
