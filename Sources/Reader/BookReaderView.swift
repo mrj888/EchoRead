@@ -4003,11 +4003,17 @@ public struct BookReaderView: View {
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(settings.theme.textColor.opacity(0.72))
                                 Spacer()
-                                Button(L10n.t("取消", "Cancel")) {
+                                Button {
                                     voicePack.cancelDownload()
+                                } label: {
+                                    Text(L10n.t("取消", "Cancel"))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(settings.theme.detailColor)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(chipFill, in: Capsule())
+                                        .contentShape(Rectangle())
                                 }
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(settings.theme.detailColor)
                                 .buttonStyle(.plain)
                             }
 
