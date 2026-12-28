@@ -3,6 +3,7 @@ package app.echoread.android.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -10,6 +11,9 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -68,6 +72,19 @@ fun VoiceSettingsSheet(
 
     LaunchedEffect(Unit) {
         OfflineVoicePackManager.refreshStatus(context)
+    }
+
+    // Auto-select the newly downloaded/imported offline voice pack so users don't stay stuck on system TTS
+    var wasPackBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(packStatus) {
+        if (packStatus.isBusy) {
+            wasPackBusy = true
+        } else if (wasPackBusy && packStatus is VoicePackStatus.Installed) {
+            wasPackBusy = false
+            onSelectVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
+        } else if (packStatus is VoicePackStatus.Failed || packStatus is VoicePackStatus.NotInstalled) {
+            wasPackBusy = false
+        }
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -221,29 +238,63 @@ fun VoiceSettingsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val femaleSelected = selectedVoiceId == OfflineVoicePackManager.FEMALE_VOICE_ID
                                 FilterChip(
-                                    selected = selectedVoiceId == OfflineVoicePackManager.FEMALE_VOICE_ID,
+                                    selected = femaleSelected,
                                     onClick = {
                                         onSelectVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
                                         onDismiss()
                                     },
-                                    label = { Text(femaleLabel, fontSize = 12.sp) },
+                                    leadingIcon = if (femaleSelected) {
+                                        { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = theme.detailColor) }
+                                    } else null,
+                                    label = {
+                                        Text(
+                                            if (femaleSelected) L10n.t("$femaleLabel · 已选用", "$femaleLabel · Active") else femaleLabel,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (femaleSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = femaleSelected,
+                                        borderColor = theme.textColor.copy(alpha = 0.22f),
+                                        selectedBorderColor = theme.detailColor,
+                                        selectedBorderWidth = 1.5.dp
+                                    ),
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
+                                        selectedContainerColor = theme.detailColor.copy(alpha = 0.22f),
                                         selectedLabelColor = theme.detailColor,
                                         labelColor = theme.textColor
                                     )
                                 )
                                 if (OfflineVoicePackManager.isMultiSpeakerInstalled(context)) {
+                                    val maleSelected = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID
                                     FilterChip(
-                                        selected = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID,
+                                        selected = maleSelected,
                                         onClick = {
                                             onSelectVoice(OfflineVoicePackManager.MALE_VOICE_ID)
                                             onDismiss()
                                         },
-                                        label = { Text(L10n.t("沉稳男声", "Male Voice"), fontSize = 12.sp) },
+                                        leadingIcon = if (maleSelected) {
+                                            { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = theme.detailColor) }
+                                        } else null,
+                                        label = {
+                                            Text(
+                                                if (maleSelected) L10n.t("沉稳男声 · 已选用", "Male · Active") else L10n.t("沉稳男声", "Male Voice"),
+                                                fontSize = 12.sp,
+                                                fontWeight = if (maleSelected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = maleSelected,
+                                            borderColor = theme.textColor.copy(alpha = 0.22f),
+                                            selectedBorderColor = theme.detailColor,
+                                            selectedBorderWidth = 1.5.dp
+                                        ),
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
+                                            selectedContainerColor = theme.detailColor.copy(alpha = 0.22f),
                                             selectedLabelColor = theme.detailColor,
                                             labelColor = theme.textColor
                                         )
@@ -495,85 +546,164 @@ fun VoiceSettingsSheet(
                 }
             }
 
-            // 3. 声音选择（已下载离线自然语音直接置于顶部，便于一键切换）
+            // 3. 声音选择（已下载离线自然语音直接置于顶部，高亮选中卡片 + 「使用中」徽章，一目了然）
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = theme.bgColor.copy(alpha = 0.72f)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        L10n.t("声音选择", "Select Voice"),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = theme.textColor
-                    )
+                    val activeSummary = when (selectedVoiceId) {
+                        OfflineVoicePackManager.FEMALE_VOICE_ID -> femaleLabel
+                        OfflineVoicePackManager.MALE_VOICE_ID -> L10n.t("沉稳男声", "Male Voice")
+                        CustomTTSClient.VOICE_ID -> L10n.t("自定义 TTS", "Custom TTS")
+                        "" -> L10n.t("系统自动优选", "System Auto")
+                        else -> availableSystemVoices.firstOrNull { it.id == selectedVoiceId }?.label ?: L10n.t("系统音色", "System Voice")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            L10n.t("声音选择", "Select Voice"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = theme.textColor
+                        )
+                        Text(
+                            text = L10n.t("当前：$activeSummary", "Active: $activeSummary"),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = theme.detailColor
+                        )
+                    }
                     if (packStatus.isInstalled) {
-                        val femaleActive = selectedVoiceId == OfflineVoicePackManager.FEMALE_VOICE_ID
-                        TextButton(
+                        VoiceOptionCardRow(
+                            title = femaleLabel,
+                            subtitle = L10n.t("已下载 · 离线自然语音包", "Downloaded · Offline Neural Voice"),
+                            selected = selectedVoiceId == OfflineVoicePackManager.FEMALE_VOICE_ID,
+                            theme = theme,
                             onClick = {
                                 onSelectVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
                                 onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = (if (femaleActive) "✓ " else "") + L10n.t("$femaleLabel（已下载 · 离线）", "$femaleLabel (Offline)"),
-                                color = if (femaleActive) theme.detailColor else theme.textColor,
-                                fontWeight = if (femaleActive) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                            }
+                        )
                         if (OfflineVoicePackManager.isMultiSpeakerInstalled(context)) {
-                            val maleActive = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID
-                            TextButton(
+                            VoiceOptionCardRow(
+                                title = L10n.t("沉稳男声（24kHz 中英）", "Male Voice (24kHz ZH+EN)"),
+                                subtitle = L10n.t("已下载 · 离线自然语音包", "Downloaded · Offline Neural Voice"),
+                                selected = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID,
+                                theme = theme,
                                 onClick = {
                                     onSelectVoice(OfflineVoicePackManager.MALE_VOICE_ID)
                                     onDismiss()
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = (if (maleActive) "✓ " else "") + L10n.t("沉稳男声（已下载 · 离线）", "Male Voice (Offline)"),
-                                    color = if (maleActive) theme.detailColor else theme.textColor,
-                                    fontWeight = if (maleActive) FontWeight.SemiBold else FontWeight.Normal,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                                }
+                            )
                         }
                         HorizontalDivider(color = theme.textColor.copy(alpha = 0.1f))
                     }
-                    TextButton(
+                    if (savedCustom.isConfigured) {
+                        VoiceOptionCardRow(
+                            title = L10n.t("自定义 TTS（${savedCustom.voice.ifBlank { savedCustom.model }}）", "Custom TTS (${savedCustom.voice.ifBlank { savedCustom.model }})"),
+                            subtitle = savedCustom.endpointUrl,
+                            selected = selectedVoiceId == CustomTTSClient.VOICE_ID,
+                            theme = theme,
+                            onClick = {
+                                onSelectVoice(CustomTTSClient.VOICE_ID)
+                                onDismiss()
+                            }
+                        )
+                    }
+                    VoiceOptionCardRow(
+                        title = L10n.t("系统自动优选", "System Auto"),
+                        subtitle = L10n.t("手机内置系统语音引擎", "Built-in Android TTS engine"),
+                        selected = selectedVoiceId.isEmpty(),
+                        theme = theme,
                         onClick = {
                             onSelectVoice("")
                             onDismiss()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = (if (selectedVoiceId.isEmpty()) "✓ " else "") + L10n.t("系统自动优选", "System Auto"),
-                            color = if (selectedVoiceId.isEmpty()) theme.detailColor else theme.textColor,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                        }
+                    )
                     availableSystemVoices.take(8).forEach { v ->
-                        val active = selectedVoiceId == v.id
-                        TextButton(
+                        VoiceOptionCardRow(
+                            title = v.label,
+                            subtitle = null,
+                            selected = selectedVoiceId == v.id,
+                            theme = theme,
                             onClick = {
                                 onSelectVoice(v.id)
                                 onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = (if (active) "✓ " else "") + v.label,
-                                color = if (active) theme.detailColor else theme.textColor.copy(alpha = 0.85f),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                            }
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceOptionCardRow(
+    title: String,
+    subtitle: String?,
+    selected: Boolean,
+    theme: ReaderTheme,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) theme.detailColor.copy(alpha = 0.16f) else theme.sideColor.copy(alpha = 0.42f),
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 0.75.dp,
+            color = if (selected) theme.detailColor else theme.textColor.copy(alpha = 0.12f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (selected) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (selected) theme.detailColor else theme.textColor.copy(alpha = 0.42f),
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) theme.detailColor else theme.textColor
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = theme.textColor.copy(alpha = 0.6f),
+                        maxLines = 1
+                    )
+                }
+            }
+            if (selected) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = theme.detailColor
+                ) {
+                    Text(
+                        text = L10n.t("使用中", "Active"),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = theme.bgColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
                 }
             }
         }

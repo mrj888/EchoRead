@@ -1784,6 +1784,22 @@ fun ReaderScreen(
         )
     }
 
+    val voicePackStatus by OfflineVoicePackManager.status.collectAsState()
+    var wasVoicePackDownloading by remember { mutableStateOf(false) }
+    LaunchedEffect(voicePackStatus) {
+        if (voicePackStatus.isBusy) {
+            wasVoicePackDownloading = true
+        } else if (wasVoicePackDownloading && voicePackStatus is app.echoread.android.speech.VoicePackStatus.Installed) {
+            wasVoicePackDownloading = false
+            speech.setVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
+            onUpdateSettings(settings.copy(speechVoiceName = OfflineVoicePackManager.FEMALE_VOICE_ID))
+        } else if (voicePackStatus is app.echoread.android.speech.VoicePackStatus.Failed ||
+            voicePackStatus is app.echoread.android.speech.VoicePackStatus.NotInstalled
+        ) {
+            wasVoicePackDownloading = false
+        }
+    }
+
     if (showVoiceMenu) {
         VoiceSettingsSheet(
             theme = theme,
