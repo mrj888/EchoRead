@@ -29,8 +29,8 @@ android {
         applicationId = "app.echoread.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20402
-        versionName = "2.4.2"
+        versionCode = 20403
+        versionName = "2.4.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -113,6 +113,7 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
 
     testImplementation("junit:junit:4.13.2")

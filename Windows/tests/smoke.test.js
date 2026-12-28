@@ -60,12 +60,16 @@ async function run() {
     const rTxtGb = await parseBookFile(txtGb);
     assert.ok(rTxtGb.chapters[0].text.includes('中文编码测试'), 'TXT GB18030 should decode Chinese cleanly');
 
-    // 3. Markdown (.md)
+    // 3. Markdown (.md) multi-chapter splitting, rich blocks & clean plain text (no # or ** leaked)
     const mdFile = path.join(tmpDir, 'notes.md');
-    fs.writeFileSync(mdFile, '# 阅声笔记\n\n这是**加粗**和*斜体*与`代码`测试。', 'utf8');
+    fs.writeFileSync(mdFile, '# 阅声笔记\n\n这是**加粗**和*斜体*与`代码`测试。\n\n> 引用段落\n\n## 第二节 排版\n\n- 列表项一\n- 列表项二', 'utf8');
     const rMd = await parseBookFile(mdFile);
+    assert.strictEqual(rMd.chapters.length, 2, 'Markdown should split on #/## headings into 2 chapters');
     assert.ok(rMd.chapters[0].html.includes('<strong>加粗</strong>'));
     assert.ok(rMd.chapters[0].html.includes('<em>斜体</em>'));
+    assert.ok(rMd.chapters[0].html.includes('<blockquote>引用段落</blockquote>'));
+    assert.ok(!rMd.chapters[0].text.includes('**'), 'Markdown plain text must not leak raw ** symbols');
+    assert.ok(rMd.chapters[1].html.includes('<ul>') && rMd.chapters[1].text.includes('列表项一'));
 
     // 4. HTML (.html & .htm)
     const htmlFile = path.join(tmpDir, 'article.html');
@@ -194,7 +198,102 @@ async function run() {
     assert.strictEqual(Array.from(aligned.spoken).length, Array.from('我们的目的是按时到达目的地，主角在要塞中施展浑身解数，从不隐藏好恶，也不觉得好恶心。').length);
     assert.strictEqual(aligned.charOffsetMap.length, Array.from(aligned.spoken).length);
 
-    console.log(`ALL 16 FORMATS + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) TESTS PASSED!`);
+    // 15. Windows speech filtering, soft line-break merging, decorative dividers & exact sentence jump (from renderer/app.js)
+    const vm = require('vm');
+    const appSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
+    const fnStart = appSrc.indexOf('const DECORATIVE_DIVIDER_RE');
+    const fnEnd = appSrc.indexOf('function detectEnglishBook');
+    assert.ok(fnStart > 0 && fnEnd > fnStart, 'Speech helper block must exist in renderer/app.js');
+    const sandbox = {};
+    vm.runInNewContext(appSrc.slice(fnStart, fnEnd), sandbox);
+
+    const rawPdf = [
+      '====================',
+      '- 156 -',
+      '第 156 页',
+      '俄罗斯和边疆事务由理藩',
+      '院管理，而不是由礼部管辖[1]。',
+      '① 这是脚注引用，不应该被朗读。',
+      '注：此处引用史料原文。',
+      '这是第二段重要内容。',
+      'Page 156 of 523'
+    ].join('\n');
+    const winSegs = Array.from(sandbox.segmentText(rawPdf));
+    assert.deepStrictEqual(winSegs, [
+      '俄罗斯和边疆事务由理藩院管理，而不是由礼部管辖。',
+      '这是第二段重要内容。'
+    ]);
+
+    const enSegs = Array.from(sandbox.segmentText('Dr. Smith read 3.14 chapters, e.g. Ch. 2 on p. 15. Then he closed the book. He smiled.'));
+    assert.deepStrictEqual(enSegs, [
+      'Dr. Smith read 3.14 chapters, e.g. Ch. 2 on p. 15.',
+      'Then he closed the book.',
+      'He smiled.'
+    ]);
+
+    const disambigSegs = [
+      '阅声 Markdown 体验测试',
+      '这是第一段正文内容，用来验证 Markdown 渲染与左右翻页是否顺畅。',
+      '选中任意句子后，点击「从这里听」应当精准从那一句开始朗读。',
+      '这是第二段重要内容。'
+    ];
+    assert.strictEqual(
+      sandbox.findStartingSegmentIndex(disambigSegs, '内容', 85, 110, '这是第二段重要内容[1]。'),
+      3,
+      'Repeated word "内容" with context/offset must land on sentence 3, not 1'
+    );
+    assert.strictEqual(
+      sandbox.findStartingSegmentIndex(disambigSegs, '句', 55, 110, '选中任意句子后，点击「从这里听」应当精准从那一句开始朗读。'),
+      2,
+      'Single-character selection must land on exact sentence 2, not 0'
+    );
+    assert.strictEqual(
+      sandbox.findStartingSegmentIndex(disambigSegs, '顺畅。选中任意句子后', null, null, null),
+      1,
+      'Cross-sentence selection must start from the first selected sentence'
+    );
+
+    // 16. HTML stripTags skips headers, footers, footnotes & superscript citation numbers
+    const { stripTags, extractPdfChapters } = require('../src/parsers');
+    const htmlWithNoise = [
+      '<header>第 12 页 书眉</header>',
+      '<p>正文第一句<sup>[1]</sup>，继续讲述历史。</p>',
+      '<aside epub:type="footnote"><p>[1] 这条脚注不应该被朗读。</p></aside>',
+      '<footer>12 / 300</footer>'
+    ].join('\n');
+    const cleanedHtmlText = stripTags(htmlWithNoise);
+    assert.ok(cleanedHtmlText.includes('正文第一句，继续讲述历史。'), 'Body text must be preserved');
+    assert.ok(!cleanedHtmlText.includes('书眉'), 'Header must be stripped');
+    assert.ok(!cleanedHtmlText.includes('脚注'), 'Footnote aside must be stripped');
+    assert.ok(!cleanedHtmlText.includes('12 / 300'), 'Footer must be stripped');
+
+    // 17. Zero-dependency PDF text extraction (FlateDecode + ToUnicode CMap Chinese + literal English)
+    const zlib = require('zlib');
+    const cmapContent = Buffer.from(
+      '/CIDInit /ProcSet findresource begin\n1 beginbfchar\n<0001> <9605>\n<0002> <58F0>\nendbfchar\nend\n',
+      'latin1'
+    );
+    const streamRaw = Buffer.from('BT /F1 12 Tf <00010002> Tj ( EchoRead PDF!) Tj ET', 'latin1');
+    const streamZ = zlib.deflateSync(streamRaw);
+    const pdfParts = [
+      Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n', 'latin1'),
+      Buffer.from('2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n', 'latin1'),
+      Buffer.from('3 0 obj << /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >> endobj\n', 'latin1'),
+      Buffer.from('4 0 obj << /Type /Font /Subtype /Type0 /ToUnicode 5 0 R >> endobj\n', 'latin1'),
+      Buffer.from(`5 0 obj << /Length ${cmapContent.length} >> stream\n`, 'latin1'),
+      cmapContent,
+      Buffer.from('\nendstream endobj\n', 'latin1'),
+      Buffer.from(`6 0 obj << /Filter /FlateDecode /Length ${streamZ.length} >> stream\n`, 'latin1'),
+      streamZ,
+      Buffer.from('\nendstream endobj\n%%EOF\n', 'latin1')
+    ];
+    const syntheticPdf = Buffer.concat(pdfParts);
+    const pdfChapters = extractPdfChapters(syntheticPdf, 'PDF测试');
+    assert.strictEqual(pdfChapters.length, 1);
+    assert.ok(pdfChapters[0].text.includes('阅声'), `Expected Chinese CMap decode, got: ${pdfChapters[0].text}`);
+    assert.ok(pdfChapters[0].text.includes('EchoRead PDF!'), `Expected English decode, got: ${pdfChapters[0].text}`);
+
+    console.log(`ALL 16 FORMATS + PDF TEXT/CMAP + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) + WINDOWS SPEECH/SELECTION TESTS PASSED!`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

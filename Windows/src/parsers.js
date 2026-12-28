@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const JSZip = require('jszip');
 const iconv = require('iconv-lite');
 
@@ -26,8 +27,12 @@ function stripTags(html) {
   return String(html || '')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<(header|footer|nav)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(aside|div|p|section)\b[^>]*(?:epub:type|role|class)=["'][^"']*(?:footnote|endnote|pagebreak|pagenum|running-head|running-foot)[^"']*["'][^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<a\b[^>]*(?:epub:type|role)=["'][^"']*(?:noteref|doc-noteref)[^"']*["'][^>]*>[\s\S]*?<\/a>/gi, '')
+    .replace(/<sup\b[^>]*>\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|\(\d{1,3}\)|\d{1,3}|[\u2460-\u2473†‡*＊])\s*<\/sup>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|h[1-6]|li|blockquote|tr)>/gi, '\n')
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|tr)>/gi, '\n\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -122,15 +127,121 @@ function splitPlainTextChapters(text, fallbackTitle) {
 }
 
 function markdownToHtml(md) {
-  let html = escapeHtml(md).replace(/\r\n/g, '\n');
-  html = html.replace(/^###\s+(.+)$/gm, '<h3>$1</h3>');
-  html = html.replace(/^##\s+(.+)$/gm, '<h2>$1</h2>');
-  html = html.replace(/^#\s+(.+)$/gm, '<h1>$1</h1>');
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-  const blocks = html.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
-  return blocks.map(b => (/^<h[1-6]>/.test(b) ? b : `<p>${b.replace(/\n/g, '<br/>')}</p>`)).join('\n');
+  const lines = String(md || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const out = [];
+  let inCode = false;
+  let inUl = false;
+  let inOl = false;
+  const codeBuf = [];
+
+  const closeLists = () => {
+    if (inUl) { out.push('</ul>'); inUl = false; }
+    if (inOl) { out.push('</ol>'); inOl = false; }
+  };
+  const inlineFmt = (s) => {
+    let r = escapeHtml(s);
+    r = r.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" />');
+    r = r.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+    r = r.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    r = r.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    r = r.replace(/`([^`]+)`/g, '<code>$1</code>');
+    return r;
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      closeLists();
+      if (!inCode) {
+        inCode = true;
+        codeBuf.length = 0;
+      } else {
+        out.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`);
+        inCode = false;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeBuf.push(rawLine);
+      continue;
+    }
+    if (!trimmed) {
+      closeLists();
+      continue;
+    }
+    if (trimmed === '---' || trimmed === '***' || trimmed === '___') {
+      closeLists();
+      out.push('<hr />');
+      continue;
+    }
+    const hm = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (hm) {
+      closeLists();
+      const lvl = hm[1].length;
+      out.push(`<h${lvl}>${inlineFmt(hm[2])}</h${lvl}>`);
+      continue;
+    }
+    if (trimmed.startsWith('> ')) {
+      closeLists();
+      out.push(`<blockquote>${inlineFmt(trimmed.slice(2))}</blockquote>`);
+      continue;
+    }
+    const ulm = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (ulm) {
+      if (inOl) { out.push('</ol>'); inOl = false; }
+      if (!inUl) { out.push('<ul>'); inUl = true; }
+      out.push(`<li>${inlineFmt(ulm[1])}</li>`);
+      continue;
+    }
+    const olm = trimmed.match(/^\d+\.\s+(.+)$/);
+    if (olm) {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      if (!inOl) { out.push('<ol>'); inOl = true; }
+      out.push(`<li>${inlineFmt(olm[1])}</li>`);
+      continue;
+    }
+    closeLists();
+    out.push(`<p>${inlineFmt(trimmed)}</p>`);
+  }
+  if (inCode) {
+    out.push(`<pre><code>${escapeHtml(codeBuf.join('\n'))}</code></pre>`);
+  }
+  closeLists();
+  return out.join('\n');
+}
+
+function parseMarkdownChapters(md, fallbackTitle) {
+  const lines = String(md || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const chapters = [];
+  let currentTitle = fallbackTitle || '正文';
+  let buffer = [];
+
+  const flush = () => {
+    const rawBlock = buffer.join('\n').trim();
+    if (rawBlock) {
+      const html = `<h2>${escapeHtml(currentTitle)}</h2>\n${markdownToHtml(rawBlock)}`;
+      chapters.push({ title: currentTitle, html, text: stripTags(html) });
+    }
+    buffer = [];
+  };
+
+  for (const line of lines) {
+    const hm = line.trim().match(/^(#{1,2})\s+(.+)$/);
+    if (hm && buffer.length > 0) {
+      flush();
+      currentTitle = hm[2].trim();
+    } else if (hm && chapters.length === 0 && buffer.length === 0) {
+      currentTitle = hm[2].trim();
+    } else {
+      buffer.push(line);
+    }
+  }
+  flush();
+  if (chapters.length === 0) {
+    const html = markdownToHtml(md);
+    chapters.push({ title: fallbackTitle || '正文', html, text: stripTags(html) });
+  }
+  return chapters;
 }
 
 function resolveZipPath(baseDir, relPath) {
@@ -518,6 +629,395 @@ function parseRTF(buf, fallbackTitle) {
   return { format: 'epub', title: fallbackTitle, author: '未知作者', coverDataUrl: null, chapters: splitPlainTextChapters(plain, fallbackTitle) };
 }
 
+function decodePdfHexUnicode(hex) {
+  const clean = hex.replace(/\s+/g, '');
+  if (!clean || clean.length % 2 !== 0) return '';
+  let out = '';
+  for (let i = 0; i + 3 < clean.length; i += 4) {
+    out += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
+  }
+  return out;
+}
+
+function parseToUnicodeCMap(cmapText) {
+  const map = new Map();
+  if (!cmapText) return map;
+  const bfcharRe = /beginbfchar([\s\S]*?)endbfchar/g;
+  let m;
+  while ((m = bfcharRe.exec(cmapText)) !== null) {
+    const pairRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+    let p;
+    while ((p = pairRe.exec(m[1])) !== null) {
+      map.set(p[1].toUpperCase(), decodePdfHexUnicode(p[2]));
+    }
+  }
+  const bfrangeRe = /beginbfrange([\s\S]*?)endbfrange/g;
+  while ((m = bfrangeRe.exec(cmapText)) !== null) {
+    const lineRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(?:<([0-9A-Fa-f]+)>|\[([^\]]+)\])/g;
+    let r;
+    while ((r = lineRe.exec(m[1])) !== null) {
+      const start = parseInt(r[1], 16);
+      const end = parseInt(r[2], 16);
+      const width = r[1].length;
+      if (end < start || end - start > 4096) continue;
+      if (r[3]) {
+        const baseDst = parseInt(r[3], 16);
+        for (let c = start; c <= end; c++) {
+          const key = c.toString(16).toUpperCase().padStart(width, '0');
+          map.set(key, String.fromCharCode(baseDst + (c - start)));
+        }
+      } else if (r[4]) {
+        const dsts = [...r[4].matchAll(/<([0-9A-Fa-f]+)>/g)].map(x => decodePdfHexUnicode(x[1]));
+        for (let i = 0; i < dsts.length && start + i <= end; i++) {
+          const key = (start + i).toString(16).toUpperCase().padStart(width, '0');
+          map.set(key, dsts[i]);
+        }
+      }
+    }
+  }
+  return map;
+}
+
+function decodePdfLiteralString(raw) {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch !== '\\') {
+      out += ch;
+      continue;
+    }
+    i++;
+    if (i >= raw.length) break;
+    const esc = raw[i];
+    if (esc === 'n') out += '\n';
+    else if (esc === 'r') out += '\r';
+    else if (esc === 't') out += '\t';
+    else if (esc === 'b') out += '\b';
+    else if (esc === 'f') out += '\f';
+    else if (esc === '\r' && raw[i + 1] === '\n') { i++; }
+    else if (esc === '\n' || esc === '\r') { /* line continuation */ }
+    else if (/[0-7]/.test(esc)) {
+      let oct = esc;
+      if (/[0-7]/.test(raw[i + 1] || '')) { oct += raw[++i]; }
+      if (/[0-7]/.test(raw[i + 1] || '')) { oct += raw[++i]; }
+      out += String.fromCharCode(parseInt(oct, 8));
+    } else {
+      out += esc;
+    }
+  }
+  return out;
+}
+
+function decodePdfHexString(hexRaw, fontCMap, fallbackCMap) {
+  const hex = hexRaw.replace(/\s+/g, '').toUpperCase();
+  if (!hex) return '';
+  if (hex.startsWith('FEFF') && hex.length >= 8) {
+    return decodePdfHexUnicode(hex.slice(4));
+  }
+  const activeMap = (fontCMap && fontCMap.size > 0) ? fontCMap : fallbackCMap;
+  if (activeMap && activeMap.size > 0) {
+    // Try 4-hex-digit (2-byte CID) then 2-hex-digit (1-byte) lookup
+    if (hex.length % 4 === 0) {
+      let mapped = '';
+      let hits = 0;
+      for (let i = 0; i < hex.length; i += 4) {
+        const k = hex.slice(i, i + 4);
+        if (activeMap.has(k)) { mapped += activeMap.get(k); hits++; }
+      }
+      if (hits > 0 && hits * 2 >= (hex.length / 4)) return mapped;
+    }
+    if (hex.length % 2 === 0) {
+      let mapped = '';
+      let hits = 0;
+      for (let i = 0; i < hex.length; i += 2) {
+        const k = hex.slice(i, i + 2);
+        if (activeMap.has(k)) { mapped += activeMap.get(k); hits++; }
+      }
+      if (hits > 0 && hits * 2 >= (hex.length / 2)) return mapped;
+    }
+  }
+  if (hex.length % 2 === 0) {
+    let ascii = '';
+    let printable = 0;
+    for (let i = 0; i < hex.length; i += 2) {
+      const code = parseInt(hex.slice(i, i + 2), 16);
+      if (code >= 32 && code <= 126) printable++;
+      ascii += String.fromCharCode(code);
+    }
+    if (printable > 0 && printable >= ascii.length * 0.7) return ascii;
+  }
+  return '';
+}
+
+function extractTextFromPdfContentStream(contentStr, fontMaps, fallbackCMap) {
+  if (!contentStr) return '';
+  const chunks = [];
+  let activeFont = null;
+  let inText = false;
+  let i = 0;
+  const n = contentStr.length;
+
+  const readLiteral = () => {
+    let depth = 1;
+    let buf = '';
+    i++; // skip '('
+    while (i < n && depth > 0) {
+      const c = contentStr[i];
+      if (c === '\\') {
+        buf += c + (contentStr[i + 1] || '');
+        i += 2;
+        continue;
+      }
+      if (c === '(') depth++;
+      else if (c === ')') {
+        depth--;
+        if (depth === 0) { i++; break; }
+      }
+      buf += c;
+      i++;
+    }
+    return decodePdfLiteralString(buf);
+  };
+
+  const readHex = () => {
+    const end = contentStr.indexOf('>', i + 1);
+    if (end === -1) { i = n; return ''; }
+    const raw = contentStr.slice(i + 1, end);
+    i = end + 1;
+    const cmap = activeFont ? fontMaps.get(activeFont) : null;
+    return decodePdfHexString(raw, cmap, fallbackCMap);
+  };
+
+  let pendingStrings = [];
+  let pendingFontName = null;
+
+  while (i < n) {
+    const ch = contentStr[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '%') {
+      const nl = contentStr.indexOf('\n', i);
+      i = nl === -1 ? n : nl + 1;
+      continue;
+    }
+    if (ch === '(') {
+      const s = readLiteral();
+      if (inText) pendingStrings.push(s);
+      continue;
+    }
+    if (ch === '<' && contentStr[i + 1] !== '<') {
+      const s = readHex();
+      if (inText) pendingStrings.push(s);
+      continue;
+    }
+    if (ch === '[') {
+      i++;
+      const arrParts = [];
+      while (i < n && contentStr[i] !== ']') {
+        if (contentStr[i] === '(') arrParts.push(readLiteral());
+        else if (contentStr[i] === '<' && contentStr[i + 1] !== '<') arrParts.push(readHex());
+        else if (contentStr[i] === '-' || /[0-9.]/.test(contentStr[i])) {
+          let numStr = '';
+          while (i < n && /[-0-9.]/.test(contentStr[i])) { numStr += contentStr[i++]; }
+          const kerning = parseFloat(numStr);
+          if (!Number.isNaN(kerning) && kerning < -180 && arrParts.length > 0) arrParts.push(' ');
+        } else {
+          i++;
+        }
+      }
+      if (contentStr[i] === ']') i++;
+      if (inText && arrParts.length) pendingStrings.push(arrParts.join(''));
+      continue;
+    }
+    if (ch === '/') {
+      let name = '';
+      i++;
+      while (i < n && !/[\s<>\[\]()/%]/.test(contentStr[i])) name += contentStr[i++];
+      pendingFontName = name;
+      continue;
+    }
+    if (/[A-Za-z*'"]/.test(ch)) {
+      let op = '';
+      while (i < n && /[A-Za-z0-9*'"]/.test(contentStr[i])) op += contentStr[i++];
+      if (op === 'BT') {
+        inText = true;
+        pendingStrings = [];
+      } else if (op === 'ET') {
+        inText = false;
+        if (chunks.length && chunks[chunks.length - 1] !== '\n') chunks.push('\n');
+        pendingStrings = [];
+      } else if (op === 'Tf' && pendingFontName) {
+        activeFont = pendingFontName;
+      } else if (op === 'Tj' || op === 'TJ') {
+        if (pendingStrings.length) {
+          chunks.push(pendingStrings.join(''));
+          pendingStrings = [];
+        }
+      } else if (op === "'" || op === '"') {
+        chunks.push('\n');
+        if (pendingStrings.length) {
+          chunks.push(pendingStrings.join(''));
+          pendingStrings = [];
+        }
+      } else if (op === 'T*' || op === 'Td' || op === 'TD' || op === 'Tm') {
+        if (chunks.length && chunks[chunks.length - 1] !== '\n') chunks.push('\n');
+      }
+      continue;
+    }
+    i++;
+  }
+
+  return chunks
+    .join('')
+    .replace(/\u0000/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function inflatePdfStream(rawBuf, dict) {
+  if (!rawBuf || !rawBuf.length) return Buffer.alloc(0);
+  if (/\/FlateDecode\b/.test(dict)) {
+    try { return zlib.inflateSync(rawBuf); } catch { /* retry raw */ }
+    try { return zlib.inflateRawSync(rawBuf); } catch { return Buffer.alloc(0); }
+  }
+  return rawBuf;
+}
+
+function extractPdfChapters(buf, fallbackTitle) {
+  if (!buf || !buf.length) return [];
+  const latin = buf.toString('latin1');
+  const objects = new Map();
+  const objRe = /(\d+)\s+(\d+)\s+obj\b/g;
+  let m;
+  while ((m = objRe.exec(latin)) !== null) {
+    const num = Number(m[1]);
+    const bodyStart = m.index + m[0].length;
+    const endObjIdx = latin.indexOf('endobj', bodyStart);
+    if (endObjIdx === -1) break;
+    const bodyStr = latin.slice(bodyStart, endObjIdx);
+    const streamKwIdx = bodyStr.indexOf('stream');
+    let dict = bodyStr;
+    let streamBuf = null;
+    if (streamKwIdx !== -1) {
+      dict = bodyStr.slice(0, streamKwIdx);
+      let dataStart = bodyStart + streamKwIdx + 6;
+      if (buf[dataStart] === 0x0d && buf[dataStart + 1] === 0x0a) dataStart += 2;
+      else if (buf[dataStart] === 0x0a || buf[dataStart] === 0x0d) dataStart += 1;
+      const endStreamLocal = bodyStr.lastIndexOf('endstream');
+      if (endStreamLocal > streamKwIdx) {
+        let dataEnd = bodyStart + endStreamLocal;
+        while (dataEnd > dataStart && (buf[dataEnd - 1] === 0x0a || buf[dataEnd - 1] === 0x0d)) dataEnd--;
+        streamBuf = buf.subarray(dataStart, dataEnd);
+      }
+    }
+    objects.set(num, { num, dict, streamBuf });
+    objRe.lastIndex = endObjIdx + 6;
+  }
+
+  // Parse all ToUnicode CMaps (by object number + merged fallback)
+  const cmapByObj = new Map();
+  const fallbackCMap = new Map();
+  for (const [num, obj] of objects.entries()) {
+    if (!obj.streamBuf) continue;
+    const decoded = inflatePdfStream(obj.streamBuf, obj.dict).toString('latin1');
+    if (decoded.includes('beginbfchar') || decoded.includes('beginbfrange')) {
+      const cmap = parseToUnicodeCMap(decoded);
+      if (cmap.size > 0) {
+        cmapByObj.set(num, cmap);
+        for (const [k, v] of cmap.entries()) {
+          if (!fallbackCMap.has(k)) fallbackCMap.set(k, v);
+        }
+      }
+    }
+  }
+
+  // Map font object -> ToUnicode CMap
+  const fontObjToCMap = new Map();
+  for (const [num, obj] of objects.entries()) {
+    const tu = obj.dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+    if (tu) {
+      const cmap = cmapByObj.get(Number(tu[1]));
+      if (cmap) fontObjToCMap.set(num, cmap);
+    }
+  }
+
+  // Collect pages in document order via /Type /Pages Kids tree (fallback: object order)
+  const pageNums = [];
+  const visitedPages = new Set();
+  const walkPages = (nodeNum) => {
+    if (visitedPages.has(nodeNum)) return;
+    visitedPages.add(nodeNum);
+    const obj = objects.get(nodeNum);
+    if (!obj) return;
+    if (/\/Type\s*\/Pages\b/.test(obj.dict)) {
+      const kidsMatch = obj.dict.match(/\/Kids\s*\[([\s\S]*?)\]/);
+      if (kidsMatch) {
+        for (const km of kidsMatch[1].matchAll(/(\d+)\s+\d+\s+R/g)) {
+          walkPages(Number(km[1]));
+        }
+      }
+    } else if (/\/Type\s*\/Page\b/.test(obj.dict)) {
+      pageNums.push(nodeNum);
+    }
+  };
+  for (const [num, obj] of objects.entries()) {
+    if (/\/Type\s*\/Catalog\b/.test(obj.dict)) {
+      const pRef = obj.dict.match(/\/Pages\s+(\d+)\s+\d+\s+R/);
+      if (pRef) walkPages(Number(pRef[1]));
+    }
+  }
+  if (!pageNums.length) {
+    for (const [num, obj] of objects.entries()) {
+      if (/\/Type\s*\/Page\b(?!s)/.test(obj.dict)) pageNums.push(num);
+    }
+  }
+
+  const chapters = [];
+  pageNums.forEach((pNum, idx) => {
+    const pageObj = objects.get(pNum);
+    if (!pageObj) return;
+    const fontMaps = new Map();
+    const collectFontsFromDict = (dictStr) => {
+      if (!dictStr) return;
+      const resRef = dictStr.match(/\/Resources\s+(\d+)\s+\d+\s+R/);
+      const resDict = resRef && objects.get(Number(resRef[1])) ? objects.get(Number(resRef[1])).dict : dictStr;
+      const fontRef = resDict.match(/\/Font\s+(\d+)\s+\d+\s+R/);
+      const fontDict = fontRef && objects.get(Number(fontRef[1])) ? objects.get(Number(fontRef[1])).dict : resDict;
+      for (const fm of fontDict.matchAll(/\/([A-Za-z0-9_+-]+)\s+(\d+)\s+\d+\s+R/g)) {
+        const cmap = fontObjToCMap.get(Number(fm[2]));
+        if (cmap) fontMaps.set(fm[1], cmap);
+      }
+    };
+    collectFontsFromDict(pageObj.dict);
+
+    const contentIds = [];
+    const arrMatch = pageObj.dict.match(/\/Contents\s*\[([\s\S]*?)\]/);
+    if (arrMatch) {
+      for (const cm of arrMatch[1].matchAll(/(\d+)\s+\d+\s+R/g)) contentIds.push(Number(cm[1]));
+    } else {
+      const singleMatch = pageObj.dict.match(/\/Contents\s+(\d+)\s+\d+\s+R/);
+      if (singleMatch) contentIds.push(Number(singleMatch[1]));
+    }
+
+    const parts = [];
+    for (const cid of contentIds) {
+      const cObj = objects.get(cid);
+      if (!cObj || !cObj.streamBuf) continue;
+      const decoded = inflatePdfStream(cObj.streamBuf, cObj.dict).toString('latin1');
+      const extracted = extractTextFromPdfContentStream(decoded, fontMaps, fallbackCMap);
+      if (extracted) parts.push(extracted);
+    }
+    const pageText = parts.join('\n').trim();
+    chapters.push({
+      title: `第 ${idx + 1} 页`,
+      html: '',
+      text: pageText
+    });
+  });
+
+  return chapters;
+}
+
 async function parseBookFile(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   if (!SUPPORTED_EXTENSIONS.has(ext)) {
@@ -528,6 +1028,12 @@ async function parseBookFile(filePath) {
   const fallbackTitle = path.basename(filePath, ext);
 
   if (ext === '.pdf') {
+    let chapters = [];
+    try {
+      chapters = extractPdfChapters(buf, fallbackTitle);
+    } catch {
+      chapters = [];
+    }
     return {
       hash,
       format: 'pdf',
@@ -535,7 +1041,7 @@ async function parseBookFile(filePath) {
       author: 'PDF 文档',
       coverDataUrl: null,
       pdfBuffer: buf,
-      chapters: []
+      chapters
     };
   }
 
@@ -561,7 +1067,7 @@ async function parseBookFile(filePath) {
       title: fallbackTitle,
       author: '未知作者',
       coverDataUrl: null,
-      chapters: [{ title: fallbackTitle, html: markdownToHtml(text), text }]
+      chapters: parseMarkdownChapters(text, fallbackTitle)
     };
   } else if (ext === '.html' || ext === '.htm') {
     const rawHtml = decodeTextSmart(buf);
@@ -592,6 +1098,7 @@ module.exports = {
   SUPPORTED_EXTENSIONS,
   parseBookFile,
   splitPlainTextChapters,
+  extractPdfChapters,
   decodeTextSmart,
   stripTags
 };

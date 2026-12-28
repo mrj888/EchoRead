@@ -6,7 +6,8 @@ import java.util.UUID
 
 enum class ReaderTheme(
     val key: String,
-    val displayName: String,
+    val displayNameZh: String,
+    val displayNameEn: String,
     val bgHex: String,
     val textHex: String,
     val accentHex: String,
@@ -16,11 +17,13 @@ enum class ReaderTheme(
     val detailHex: String,
     val isDark: Boolean = false
 ) {
-    FOG("fog", "雾灰", "#EAE6E2", "#313735", "#7A8E93", "#D1C6BF", "#BAC0BD", "#CFD3D0", "#313735", false),
-    MALT("malt", "麦芽", "#F2E9D2", "#5D4433", "#AA8963", "#E0D4BD", "#E3CB99", "#E9D6AD", "#934E2C", false),
-    OLIVE("olive", "橄榄", "#E6ECE2", "#2E382C", "#6B7E5C", "#D3DDD0", "#C3D0BD", "#DCE5D7", "#4D6140", false),
-    SLATE("slate", "灰蓝", "#F5F6F7", "#2F2F2F", "#4A6C8C", "#E5E5E5", "#C4D3E0", "#DCE5ED", "#2F2F2F", false),
-    DARK("dark", "松烟", "#232220", "#D5CFC5", "#B39A82", "#1B1A18", "#35312C", "#2E2B27", "#B39A82", true);
+    FOG("fog", "雾灰", "Fog", "#EAE6E2", "#313735", "#7A8E93", "#D1C6BF", "#BAC0BD", "#CFD3D0", "#313735", false),
+    MALT("malt", "麦芽", "Malt", "#F2E9D2", "#5D4433", "#AA8963", "#E0D4BD", "#E3CB99", "#E9D6AD", "#934E2C", false),
+    OLIVE("olive", "橄榄", "Olive", "#E6ECE2", "#2E382C", "#6B7E5C", "#D3DDD0", "#C3D0BD", "#DCE5D7", "#4D6140", false),
+    SLATE("slate", "灰蓝", "Slate", "#F5F6F7", "#2F2F2F", "#4A6C8C", "#E5E5E5", "#C4D3E0", "#DCE5ED", "#2F2F2F", false),
+    DARK("dark", "松烟", "Night", "#232220", "#D5CFC5", "#B39A82", "#1B1A18", "#35312C", "#2E2B27", "#B39A82", true);
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 
     val bgColor: Color get() = parseHexColor(bgHex)
     val textColor: Color get() = parseHexColor(textHex)
@@ -38,14 +41,19 @@ enum class ReaderTheme(
 
 enum class ReaderFontFamily(
     val key: String,
-    val displayName: String,
-    val subtitle: String,
+    val displayNameZh: String,
+    val displayNameEn: String,
+    val subtitleZh: String,
+    val subtitleEn: String,
     val cssFamily: String
 ) {
-    WENKAI("wenkai", "霞鹜文楷", "温润书卷", "'LXGW WenKai Lite', serif"),
-    SONGTI("songti", "书卷宋体", "精装印刷", "'Noto Serif CJK SC', 'Songti SC', Georgia, serif"),
-    INTER("pingfang", "Inter 现代", "清爽混排", "'Inter', 'Noto Sans CJK SC', sans-serif"),
-    KAITI("kaiti", "清秀楷体", "传统手书", "'LXGW WenKai Lite', 'Kaiti SC', serif");
+    WENKAI("wenkai", "霞鹜文楷", "WenKai", "温润书卷", "Warm Serif", "'LXGW WenKai Lite', serif"),
+    SONGTI("songti", "书卷宋体", "Songti", "精装印刷", "Book Print", "'Noto Serif CJK SC', 'Songti SC', Georgia, serif"),
+    INTER("pingfang", "Inter 现代", "Inter", "清爽混排", "Clean Sans", "'Inter', 'Noto Sans CJK SC', sans-serif"),
+    KAITI("kaiti", "清秀楷体", "Kaiti", "传统手书", "Calligraphy", "'LXGW WenKai Lite', 'Kaiti SC', serif");
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
+    val subtitle: String get() = L10n.t(subtitleZh, subtitleEn)
 
     companion object {
         fun fromKey(key: String?): ReaderFontFamily =
@@ -55,11 +63,14 @@ enum class ReaderFontFamily(
 
 enum class ReaderFontWeight(
     val key: String,
-    val displayName: String,
+    val displayNameZh: String,
+    val displayNameEn: String,
     val cssWeight: Int
 ) {
-    LIGHT("light", "轻盈", 300),
-    REGULAR("regular", "标准", 400);
+    LIGHT("light", "轻盈", "Light", 300),
+    REGULAR("regular", "标准", "Regular", 400);
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 
     companion object {
         fun fromKey(key: String?): ReaderFontWeight =
@@ -69,10 +80,13 @@ enum class ReaderFontWeight(
 
 enum class ReaderTurnMode(
     val key: String,
-    val displayName: String
+    val displayNameZh: String,
+    val displayNameEn: String
 ) {
-    SCROLL("scroll", "上下滚动"),
-    PAGINATED("paginated", "左右翻页");
+    SCROLL("scroll", "上下滚动", "Vertical"),
+    PAGINATED("paginated", "左右翻页", "Paged");
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 
     companion object {
         fun fromKey(key: String?): ReaderTurnMode =
@@ -82,11 +96,14 @@ enum class ReaderTurnMode(
 
 enum class HighlightStyle(
     val key: String,
-    val displayName: String
+    val displayNameZh: String,
+    val displayNameEn: String
 ) {
-    MARKER("marker", "荧光"),
-    UNDERLINE("underline", "直线"),
-    WAVY("wavy", "波浪");
+    MARKER("marker", "荧光", "Marker"),
+    UNDERLINE("underline", "直线", "Line"),
+    WAVY("wavy", "波浪", "Wavy");
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 
     companion object {
         fun fromKey(key: String?): HighlightStyle =
@@ -96,14 +113,17 @@ enum class HighlightStyle(
 
 enum class HighlightColor(
     val key: String,
-    val displayName: String,
+    val displayNameZh: String,
+    val displayNameEn: String,
     val hex: String,
     val cssRgba: String
 ) {
-    YELLOW("yellow", "明黄", "#D8B565", "rgba(216, 181, 101, 0.36)"),
-    BLUE("blue", "阅读蓝", "#6B8EAD", "rgba(107, 142, 173, 0.28)"),
-    GREEN("green", "青绿", "#6E9C7B", "rgba(110, 156, 123, 0.30)"),
-    PINK("pink", "浅粉", "#C8828E", "rgba(200, 130, 142, 0.30)");
+    YELLOW("yellow", "明黄", "Yellow", "#D8B565", "rgba(216, 181, 101, 0.36)"),
+    BLUE("blue", "阅读蓝", "Blue", "#6B8EAD", "rgba(107, 142, 173, 0.28)"),
+    GREEN("green", "青绿", "Green", "#6E9C7B", "rgba(110, 156, 123, 0.30)"),
+    PINK("pink", "浅粉", "Pink", "#C8828E", "rgba(200, 130, 142, 0.30)");
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 
     val color: Color get() = parseHexColor(hex)
 

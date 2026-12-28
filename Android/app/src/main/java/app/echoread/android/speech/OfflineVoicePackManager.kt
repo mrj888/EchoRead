@@ -2,11 +2,13 @@ package app.echoread.android.speech
 
 import android.content.Context
 import android.net.Uri
+import app.echoread.android.core.L10n
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsMatchaModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,25 +43,197 @@ sealed class VoicePackStatus {
     val isBusy: Boolean get() = this is Downloading || this is Installing
 }
 
+enum class OfflineVoicePackTier(
+    val id: String,
+    val titleZh: String,
+    val titleEn: String,
+    val shortNameZh: String,
+    val shortNameEn: String,
+    val subtitleZh: String,
+    val subtitleEn: String,
+    val sizeMBHint: Int,
+    val expectedBytes: Long,
+    val mirrorUrls: List<Pair<String, String>>
+) {
+    FAST_MATCHA(
+        id = "echoread-matcha-zh-en-v1",
+        titleZh = "极速双语版 · Matcha 16kHz（中英女声）",
+        titleEn = "Fast Bilingual · Matcha 16kHz (ZH+EN Female)",
+        shortNameZh = "极速双语女声（16kHz 中英）",
+        shortNameEn = "Fast Bilingual Female (16kHz)",
+        subtitleZh = "适合老款/全机型，0.3 秒极速出声、2.0× 不卡，支持中英双语",
+        subtitleEn = "Great for all devices, 0.3s startup, smooth 2.0x, ZH+EN",
+        sizeMBHint = 116,
+        expectedBytes = 116L * 1024L * 1024L,
+        mirrorUrls = listOf(
+            "魔搭国内高速" to "https://modelscope.cn/models/raymo1/echoread-voice-packs/resolve/master/echoread-matcha-zh-en-v1.zip",
+            "GitHub Direct" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-en-v1.zip",
+            "国内镜像 1" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-en-v1.zip",
+            "国内镜像 2" to "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-en-v1.zip"
+        )
+    ),
+    HD_KOKORO(
+        id = "echoread-kokoro-zh-v1.1-2spks",
+        titleZh = "高清双语版 · Kokoro 24kHz（女声+男声）",
+        titleEn = "HD Bilingual · Kokoro 24kHz (Female + Male)",
+        shortNameZh = "高清双语女声（24kHz 中英）",
+        shortNameEn = "HD Bilingual Female (24kHz)",
+        subtitleZh = "推荐近 3 年主流机型，24kHz 同声中英双语 + 沉稳男声",
+        subtitleEn = "Best for recent devices, 24kHz studio ZH+EN female & male",
+        sizeMBHint = 101,
+        expectedBytes = 101L * 1024L * 1024L,
+        mirrorUrls = listOf(
+            "魔搭国内高速" to "https://modelscope.cn/models/raymo1/echoread-voice-packs/resolve/master/echoread-kokoro-zh-v1.1-2spks.zip",
+            "GitHub Direct" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
+            "国内镜像 1" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip",
+            "国内镜像 2" to "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-kokoro-zh-v1.1-2spks.zip"
+        )
+    );
+
+    val title: String get() = L10n.t(titleZh, titleEn)
+    val shortName: String get() = L10n.t(shortNameZh, shortNameEn)
+    val subtitle: String get() = L10n.t(subtitleZh, subtitleEn)
+}
+
 object OfflineVoicePackManager {
     const val PACK_ID = "echoread-matcha-zh-v1"
     const val FEMALE_VOICE_ID = "sherpa:zf_001"
     const val MALE_VOICE_ID = "sherpa:zm_009"
-    private const val EXPECTED_SIZE_BYTES = 115L * 1024L * 1024L
 
-    private val MIRROR_URLS = listOf(
-        "魔搭国内高速" to "https://modelscope.cn/models/raymo1/echoread-voice-packs/resolve/master/echoread-matcha-zh-v1.zip",
-        "GitHub 直连" to "https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-v1.zip",
-        "国内镜像 1" to "https://ghfast.top/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-v1.zip",
-        "国内镜像 2" to "https://gh-proxy.com/https://github.com/mrj888/EchoRead/releases/download/voice-packs-v1/echoread-matcha-zh-v1.zip"
+    private val MELO_VITS_REQUIRED_FILES = listOf(
+        "tokens.txt", "lexicon.txt"
     )
-
-    private val MATCHA_REQUIRED_FILES = listOf(
+    private val MATCHA_ZH_EN_REQUIRED_FILES = listOf(
+        "model-steps-3.onnx", "vocos-16khz-univ.onnx", "tokens.txt", "lexicon.txt"
+    )
+    private val MATCHA_ZH_REQUIRED_FILES = listOf(
         "model-steps-3.onnx", "vocos-22khz-univ.onnx", "tokens.txt", "lexicon.txt", "dict"
     )
     private val KOKORO_REQUIRED_FILES = listOf(
-        "model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-zh.txt", "espeak-ng-data", "dict"
+        "model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-zh.txt", "dict"
     )
+
+    private val BAKER_POLYPHONE_PATCHES: Map<String, String> = linkedMapOf(
+        "项目的" to "xiang4 mu4 de",
+        "盲目的" to "mang2 mu4 de",
+        "的确切" to "de que4 qie4",
+        "的确定" to "de que4 ding4",
+        "类似的" to "lei4 si4 de",
+        "水泊梁山" to "shui3 po1 liang2 shan1",
+        "好恶心" to "hao3 e3 xin1",
+        "让人" to "rang4 ren2",
+        "说客" to "shui4 ke4",
+        "宁死不降" to "ning4 si3 bu4 xiang2",
+        "不降" to "bu4 xiang2",
+        "降兵" to "xiang2 bing1",
+        "塞翁" to "sai4 weng1",
+        "忠告" to "zhong1 gao4",
+        "度势" to "duo2 shi4",
+        "倒是" to "dao4 shi4",
+        "系上" to "ji4 shang4",
+        "系好" to "ji4 hao3",
+        "系领带" to "ji4 ling3 dai4",
+        "系扣子" to "ji4 kou4 zi",
+        "粗心" to "cu1 xin1",
+        "矿藏" to "kuang4 zang4",
+        "来自" to "lai2 zi4",
+        "大藏经" to "da4 zang4 jing1",
+        "复杂" to "fu4 za2",
+        "硕果累累" to "shuo4 guo3 lei2 lei2",
+        "累赘" to "lei2 zhui",
+        "切磋" to "qie1 cuo1",
+        "桂冠" to "gui4 guan1",
+        "下载" to "xia4 zai4",
+        "加载" to "jia1 zai4",
+        "分辨率" to "fen1 bian4 lv4",
+        "结伴同行" to "jie2 ban4 tong2 xing2",
+        "不得外传" to "bu4 de2 wai4 chuan2",
+        "外传" to "wai4 chuan2",
+        "口角微扬" to "kou3 jiao3 wei1 yang2",
+        "都是" to "dou1 shi4",
+        "增加" to "zeng1 jia1",
+        "朝鲜" to "chao2 xian3",
+        "盛开" to "sheng4 kai1",
+        "打折" to "da3 zhe2",
+        "旋转" to "xuan2 zhuan3",
+        "审校" to "shen3 jiao4",
+        "着落" to "zhuo2 luo4",
+        "衣着" to "yi1 zhuo2",
+        "水泊" to "shui3 po1",
+        "深恶" to "shen1 wu4",
+        "茅塞" to "mao2 se4",
+        "不省" to "bu4 xing3",
+        "千载" to "qian1 zai3"
+    )
+
+    private val KOKORO_EN_PATCHES: Map<String, String> = linkedMapOf(
+        "iphone" to "ˈ I f O n",
+        "ipad" to "ˈ I p æ d",
+        "epub" to "ˈ i p ʌ b",
+        "pdf" to "p i d i ˈ ɛ f",
+        "txt" to "t i ˈ ɛ k s t i",
+        "html" to "ˌ A ʧ t i ɛ m ˈ ɛ l",
+        "macos" to "m ˈ æ k ˌ O ˈ ɛ s",
+        "github" to "ɡ ˈ ɪ t h ʌ b",
+        "tts" to "t i t i ˈ ɛ s",
+        "md" to "ˌ ɛ m d ˈ i",
+        "echoread" to "ˈ ɛ k O ɹ ˈ i d"
+    )
+
+    fun ensureKokoroEnglishPatched(dir: File) {
+        if (!isKokoroModelDir(dir)) return
+        val marker = File(dir, ".kokoro_en_v1")
+        if (marker.exists()) return
+        val lexFile = File(dir, "lexicon-us-en.txt")
+        if (!lexFile.exists()) return
+        runCatching {
+            val existing = lexFile.readText(Charsets.UTF_8)
+            val sb = StringBuilder(existing)
+            if (sb.isNotEmpty() && sb.last() != '\n') sb.append('\n')
+            for ((k, v) in KOKORO_EN_PATCHES) {
+                sb.append(k).append(' ').append(v).append('\n')
+            }
+            lexFile.writeText(sb.toString(), Charsets.UTF_8)
+            marker.writeText("1")
+        }
+    }
+
+    fun ensureBakerPolyphonePatched(dir: File) {
+        if (!isMatchaZhModelDir(dir)) return
+        val marker = File(dir, ".baker_polyphones_v1")
+        if (marker.exists()) return
+        val lexFile = File(dir, "lexicon.txt")
+        if (!lexFile.exists()) return
+        runCatching {
+            val map = LinkedHashMap<String, String>(70_000)
+            lexFile.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                for (raw in lines) {
+                    val s = raw.trim()
+                    if (s.isEmpty()) continue
+                    val idx = s.indexOf(' ')
+                    if (idx <= 0) continue
+                    map[s.substring(0, idx)] = s.substring(idx + 1)
+                }
+            }
+            for ((k, v) in BAKER_POLYPHONE_PATCHES) {
+                map[k] = v
+            }
+            val tmp = File(dir, "lexicon.txt.tmp")
+            tmp.bufferedWriter(Charsets.UTF_8).use { w ->
+                for ((k, v) in map) {
+                    w.write(k)
+                    w.write(' '.code)
+                    w.write(v)
+                    w.newLine()
+                }
+            }
+            if (!tmp.renameTo(lexFile)) {
+                tmp.copyTo(lexFile, overwrite = true)
+                tmp.delete()
+            }
+            marker.writeText("1")
+        }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
@@ -79,16 +253,69 @@ object OfflineVoicePackManager {
         return null
     }
 
-    private fun isMatchaModelDir(dir: File): Boolean =
-        dir.isDirectory && MATCHA_REQUIRED_FILES.all { File(dir, it).exists() }
+    private fun isMeloVitsModelDir(dir: File): Boolean =
+        dir.isDirectory &&
+            (File(dir, "model.int8.onnx").exists() || File(dir, "model.onnx").exists()) &&
+            !File(dir, "voices.bin").exists() &&
+            !File(dir, "model-steps-3.onnx").exists() &&
+            MELO_VITS_REQUIRED_FILES.all { File(dir, it).exists() }
+
+    private fun isMatchaZhEnModelDir(dir: File): Boolean =
+        dir.isDirectory && MATCHA_ZH_EN_REQUIRED_FILES.all { File(dir, it).exists() }
+
+    private fun isMatchaZhModelDir(dir: File): Boolean =
+        dir.isDirectory && MATCHA_ZH_REQUIRED_FILES.all { File(dir, it).exists() }
 
     private fun isKokoroModelDir(dir: File): Boolean =
         dir.isDirectory && KOKORO_REQUIRED_FILES.all { File(dir, it).exists() }
 
     private fun isValidModelDir(dir: File): Boolean =
-        isMatchaModelDir(dir) || isKokoroModelDir(dir)
+        isMeloVitsModelDir(dir) || isMatchaZhEnModelDir(dir) || isMatchaZhModelDir(dir) || isKokoroModelDir(dir)
+
+    private fun hasEnglishCompanion(dir: File): Boolean {
+        val enDir = File(dir, "en")
+        return enDir.isDirectory &&
+            File(enDir, "model-steps-3.onnx").exists() &&
+            File(enDir, "tokens.txt").exists() &&
+            File(enDir, "lexicon.txt").exists() &&
+            File(dir, "vocos-22khz-univ.onnx").exists()
+    }
+
+    fun supportsEnglish(context: Context): Boolean {
+        val dir = resolvedModelDir(context) ?: return false
+        return isMeloVitsModelDir(dir) || hasEnglishCompanion(dir) || isMatchaZhEnModelDir(dir) || isKokoroModelDir(dir)
+    }
+
+    fun hasDualTrackEnglish(dir: File): Boolean = hasEnglishCompanion(dir)
+
+    fun installedTier(context: Context): OfflineVoicePackTier? {
+        val dir = resolvedModelDir(context) ?: return null
+        return when {
+            isKokoroModelDir(dir) -> OfflineVoicePackTier.HD_KOKORO
+            isMatchaZhEnModelDir(dir) || isMatchaZhModelDir(dir) -> OfflineVoicePackTier.FAST_MATCHA
+            else -> null
+        }
+    }
+
+    fun installedFemaleLabel(context: Context): String {
+        val dir = resolvedModelDir(context) ?: return L10n.t("离线自然女声", "Offline Natural Female")
+        return when {
+            isKokoroModelDir(dir) -> OfflineVoicePackTier.HD_KOKORO.shortName
+            isMatchaZhEnModelDir(dir) -> OfflineVoicePackTier.FAST_MATCHA.shortName
+            isMatchaZhModelDir(dir) && !hasEnglishCompanion(dir) -> L10n.t("极速自然女声（22kHz 纯中文）", "Fast Natural Female (22kHz ZH)")
+            supportsEnglish(context) -> L10n.t("中英双语自然女声", "Bilingual Natural Female")
+            else -> L10n.t("极速自然女声", "Fast Natural Female")
+        }
+    }
+
+    fun isMatchaZhEnInstalled(dir: File): Boolean = isMatchaZhEnModelDir(dir)
 
     fun isMultiSpeakerInstalled(context: Context): Boolean {
+        val dir = resolvedModelDir(context) ?: return false
+        return isKokoroModelDir(dir)
+    }
+
+    fun isKokoroInstalled(context: Context): Boolean {
         val dir = resolvedModelDir(context) ?: return false
         return isKokoroModelDir(dir)
     }
@@ -104,19 +331,19 @@ object OfflineVoicePackManager {
         }
     }
 
-    fun startDownload(context: Context) {
+    fun startDownload(context: Context, tier: OfflineVoicePackTier = OfflineVoicePackTier.FAST_MATCHA) {
         if (_status.value.isBusy) return
         val appCtx = context.applicationContext
         activeJob?.cancel()
         activeJob = scope.launch {
-            _status.value = VoicePackStatus.Downloading(0f, "正在并发测速，自动匹配最快线路…")
-            val ordered = rankMirrorsBySpeed()
+            _status.value = VoicePackStatus.Downloading(0f, "正在测速匹配最快线路（${tier.title}）…")
+            val ordered = rankMirrorsBySpeed(tier.mirrorUrls)
             var lastErr = "下载失败，请检查网络或改用本地导入语音包"
             for ((label, urlStr) in ordered) {
                 try {
                     _status.value = VoicePackStatus.Downloading(0f, "连接 $label…")
-                    val partFile = File(appCtx.cacheDir, "echoread-voicepack.zip.part")
-                    downloadFile(urlStr, label, partFile)
+                    val partFile = File(appCtx.cacheDir, "echoread-voicepack-${tier.id}.zip.part")
+                    downloadFile(urlStr, label, partFile, tier.expectedBytes)
                     installFromZipFile(appCtx, partFile)
                     partFile.delete()
                     return@launch
@@ -131,8 +358,8 @@ object OfflineVoicePackManager {
         }
     }
 
-    private suspend fun rankMirrorsBySpeed(): List<Pair<String, String>> = coroutineScope {
-        val probes = MIRROR_URLS.mapIndexed { idx, (_, urlStr) ->
+    private suspend fun rankMirrorsBySpeed(mirrors: List<Pair<String, String>>): List<Pair<String, String>> = coroutineScope {
+        val probes = mirrors.mapIndexed { idx, (_, urlStr) ->
             async(Dispatchers.IO) {
                 val t0 = System.currentTimeMillis()
                 runCatching {
@@ -157,8 +384,8 @@ object OfflineVoicePackManager {
         }.awaitAll().filterNotNull().sortedBy { it.second }
 
         val winnerIndices = probes.map { it.first }
-        val remaining = MIRROR_URLS.indices.filter { it !in winnerIndices }
-        (winnerIndices + remaining).map { MIRROR_URLS[it] }
+        val remaining = mirrors.indices.filter { it !in winnerIndices }
+        (winnerIndices + remaining).map { mirrors[it] }
     }
 
     fun importLocalZip(context: Context, uri: Uri) {
@@ -195,11 +422,14 @@ object OfflineVoicePackManager {
         activeJob = null
         SherpaOnnxEngine.release()
         File(context.cacheDir, "echoread-voicepack.zip.part").delete()
+        OfflineVoicePackTier.entries.forEach {
+            File(context.cacheDir, "echoread-voicepack-${it.id}.zip.part").delete()
+        }
         packRootDir(context).deleteRecursively()
         _status.value = VoicePackStatus.NotInstalled
     }
 
-    private fun downloadFile(urlStr: String, label: String, outFile: File) {
+    private fun downloadFile(urlStr: String, label: String, outFile: File, expectedBytes: Long) {
         val existingBytes = if (outFile.exists()) outFile.length() else 0L
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
@@ -218,7 +448,7 @@ object OfflineVoicePackManager {
             val isResuming = (code == 206 && existingBytes > 0L)
             val baseOffset = if (isResuming) existingBytes else 0L
             val contentLen = conn.contentLengthLong
-            val total = if (contentLen > 0) baseOffset + contentLen else EXPECTED_SIZE_BYTES
+            val total = if (contentLen > 0) baseOffset + contentLen else expectedBytes
             var downloaded = baseOffset
             val startMs = System.currentTimeMillis()
             var lastEmit = 0L
@@ -293,6 +523,9 @@ object OfflineVoicePackManager {
             if (!validDir.renameTo(target)) {
                 validDir.copyRecursively(target, overwrite = true)
             }
+            ensureBakerPolyphonePatched(target)
+            ensureKokoroEnglishPatched(target)
+            SpeechForegroundService.activeController?.onVoicePackChanged()
             refreshStatus(context)
         } finally {
             staging.deleteRecursively()
@@ -304,12 +537,16 @@ object SherpaOnnxEngine {
     private val lock = Any()
     private val cancelToken = AtomicInteger(0)
     private var tts: OfflineTts? = null
+    private var enTts: OfflineTts? = null
     private var loadedDir: String? = null
 
     fun invalidatePendingSynthesis() {
         cancelToken.incrementAndGet()
     }
     private val camelCaseRegex = Regex("([a-z])([A-Z])")
+    private val nonLatinBeforeWordRegex = Regex("([^A-Za-z0-9'\\s])([A-Za-z])")
+    private val wordBeforeNonLatinRegex = Regex("([A-Za-z])([^A-Za-z0-9'\\s])")
+    private val multiSpaceRegex = Regex("\\s{2,}")
     private val pctRegex = Regex("(?<![0-9A-Za-z])(\\d+(?:\\.\\d+)?)%")
     private val yearRegex = Regex("(?<![0-9])(19\\d{2}|20\\d{2})(?=年)")
     private val numRegex = Regex("(?<![0-9A-Za-z.])([1-9]\\d{0,7}(?:\\.\\d+)?|0\\.\\d+)(?![0-9A-Za-z.])")
@@ -319,12 +556,26 @@ object SherpaOnnxEngine {
         Thread {
             synchronized(lock) {
                 runCatching { ensureLoadedLocked(dir) }
+                if (OfflineVoicePackManager.hasDualTrackEnglish(dir)) {
+                    runCatching { ensureEnglishLoadedLocked(dir) }
+                }
             }
         }.start()
     }
 
     fun preprocessForKokoro(text: String): String {
-        var result = camelCaseRegex.replace(text, "$1 $2")
+        var result = text
+            .replace('（', '(')
+            .replace('）', ')')
+            .replace('、', '，')
+            .replace('·', ' ')
+            .replace('/', '，')
+        result = camelCaseRegex.replace(result, "$1 $2")
+        // Isolate English words from adjacent CJK characters and punctuation (e.g. "（Mac", "Windows）", "EPUB/PDF", "「Markdown」")
+        // so sherpa-onnx v2.x lexicon tokenizer never glues punctuation to English words as OOV.
+        result = nonLatinBeforeWordRegex.replace(result, "$1 $2")
+        result = wordBeforeNonLatinRegex.replace(result, "$1 $2")
+        result = multiSpaceRegex.replace(result, " ").trim()
         val hasHan = result.any { it.code in 0x4E00..0x9FFF }
         if (!hasHan) return result
         result = pctRegex.replace(result) { "百分之" + chineseNumberString(it.groupValues[1]) }
@@ -389,64 +640,244 @@ object SherpaOnnxEngine {
     fun release() {
         synchronized(lock) {
             runCatching { tts?.release() }
+            runCatching { enTts?.release() }
             tts = null
+            enTts = null
             loadedDir = null
         }
     }
 
-    fun splitClausesForKokoro(text: String, maxChars: Int = 20, firstClauseMaxChars: Int = 16): List<String> {
+    /**
+     * Splits mixed Chinese/English text into contiguous (isEnglish, chunk) runs so 22kHz Baker ZH
+     * handles all Chinese with studio clarity and 22kHz LJSpeech EN handles all English words/sentences,
+     * keeping adjacent English words separated by spaces/slashes/commas grouped into a single natural EN run.
+     */
+    fun splitBilingualRuns(text: String): List<Pair<Boolean, String>> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val hasHan = trimmed.any { it.code in 0x4E00..0x9FFF }
+        val hasLatin = trimmed.any { it in 'A'..'Z' || it in 'a'..'z' }
+        if (!hasLatin) return listOf(false to trimmed)
+        if (!hasHan) return listOf(true to trimmed)
+
+        val rawRuns = mutableListOf<Pair<Boolean, String>>()
+        val buf = StringBuilder()
+        var curIsEn: Boolean? = null
+
+        fun flush() {
+            val s = buf.toString().trim()
+            if (s.isNotEmpty() && curIsEn != null) {
+                if (rawRuns.isNotEmpty() && rawRuns.last().first == curIsEn) {
+                    val prev = rawRuns.removeAt(rawRuns.lastIndex).second
+                    val joiner = if (curIsEn == true) " " else ""
+                    rawRuns.add(curIsEn!! to (prev + joiner + s))
+                } else {
+                    rawRuns.add(curIsEn!! to s)
+                }
+            }
+            buf.clear()
+        }
+
+        val n = trimmed.length
+        for (i in 0 until n) {
+            val ch = trimmed[i]
+            val isEnChar = ch in 'A'..'Z' || ch in 'a'..'z'
+            val isZhChar = ch.code in 0x4E00..0x9FFF
+            when {
+                isEnChar -> {
+                    if (curIsEn == false) flush()
+                    curIsEn = true
+                    buf.append(ch)
+                }
+                isZhChar -> {
+                    if (curIsEn == true) flush()
+                    curIsEn = false
+                    buf.append(ch)
+                }
+                else -> {
+                    // Neutral char (space, punctuation, digits): keep inside current run unless we are in EN
+                    // and the next letter/Han ahead is Han (so Chinese punctuation stays attached to ZH).
+                    if (curIsEn == true) {
+                        var nextIsEn = false
+                        for (k in i + 1 until n) {
+                            val c2 = trimmed[k]
+                            if (c2 in 'A'..'Z' || c2 in 'a'..'z') { nextIsEn = true; break }
+                            if (c2.code in 0x4E00..0x9FFF) { nextIsEn = false; break }
+                        }
+                        if (nextIsEn) {
+                            // Replace '/' between English words (e.g. "Mac / iPhone / Windows") with ", " for natural pacing.
+                            buf.append(if (ch == '/') ',' else ch)
+                        } else {
+                            flush()
+                            curIsEn = false
+                            buf.append(ch)
+                        }
+                    } else {
+                        if (curIsEn == null) curIsEn = false
+                        buf.append(ch)
+                    }
+                }
+            }
+        }
+        flush()
+        return rawRuns.mapNotNull { (isEn, s) ->
+            val cleaned = if (isEn) {
+                s.replace('/', ',').replace(Regex("""[^\w\s',.!?-]"""), " ").replace(multiSpaceRegex, " ").trim()
+            } else {
+                s.trim()
+            }
+            val hasSpeakable = if (isEn) cleaned.any { it.isLetterOrDigit() } else cleaned.any { it.code in 0x4E00..0x9FFF || it.isDigit() }
+            if (hasSpeakable) isEn to cleaned else null
+        }
+    }
+
+    private fun trimInnerEdge(samples: FloatArray, sampleRate: Int): FloatArray {
+        if (samples.size <= sampleRate / 12) return samples
+        var start = 0
+        while (start < samples.size && kotlin.math.abs(samples[start]) < 0.003f) start++
+        var end = samples.size - 1
+        while (end > start && kotlin.math.abs(samples[end]) < 0.003f) end--
+        if (start >= end) return samples
+        val lo = (start - (sampleRate * 0.015).toInt()).coerceAtLeast(0)
+        val hi = (end + 1 + (sampleRate * 0.040).toInt()).coerceAtMost(samples.size)
+        return samples.copyOfRange(lo, hi)
+    }
+
+    private fun resampleLinear(samples: FloatArray, fromRate: Int, toRate: Int): FloatArray {
+        if (fromRate == toRate || samples.size < 2) return samples
+        val outLen = ((samples.size.toLong() * toRate) / fromRate).toInt().coerceAtLeast(1)
+        val out = FloatArray(outLen)
+        val ratio = fromRate.toDouble() / toRate.toDouble()
+        for (i in 0 until outLen) {
+            val pos = i * ratio
+            val idx = pos.toInt().coerceIn(0, samples.lastIndex - 1)
+            val frac = (pos - idx).toFloat()
+            out[i] = samples[idx] * (1f - frac) + samples[idx + 1] * frac
+        }
+        return out
+    }
+
+    private fun matchRmsGain(samples: FloatArray, targetRms: Float): FloatArray {
+        if (samples.isEmpty() || targetRms <= 0.005f) return samples
+        var sumSq = 0.0
+        for (s in samples) sumSq += (s * s).toDouble()
+        val rms = kotlin.math.sqrt(sumSq / samples.size).toFloat()
+        if (rms <= 0.005f) return samples
+        val gain = (targetRms / rms).coerceIn(0.65f, 1.55f)
+        if (kotlin.math.abs(gain - 1f) < 0.06f) return samples
+        return FloatArray(samples.size) { i -> (samples[i] * gain).coerceIn(-0.98f, 0.98f) }
+    }
+
+    private val dupHanRegex = Regex("([\\u4E00-\\u9FFF])\\1")
+
+    /**
+     * 16kHz Matcha-zh-en uses whole-syllable tokens without blank insertion between identical
+     * consecutive syllables (e.g. 暗暗=[an4,an4], 目的地=[mu4,di4,di4]), which can collapse or stutter.
+     * Inserting a short word-boundary space token separates them cleanly while preserving polyphone idioms.
+     */
+    fun separateConsecutiveSyllablesForMatchaZhEn(text: String): String {
+        var result = text.replace("目的地", "目的 地")
+        result = dupHanRegex.replace(result) { m ->
+            val ch = m.groupValues[1][0]
+            if (ch == '便' || ch == '累') m.value else "$ch $ch"
+        }
+        return result
+    }
+
+    private fun generateDualOrSingleLocked(
+        modelDir: File,
+        clause: String,
+        speakerId: Int,
+        myToken: Int
+    ): Pair<FloatArray, Int> {
+        val zhEngine = ensureLoadedLocked(modelDir)
+        val hasEn = OfflineVoicePackManager.hasDualTrackEnglish(modelDir)
+        val effectiveClause = if (OfflineVoicePackManager.isMatchaZhEnInstalled(modelDir)) {
+            separateConsecutiveSyllablesForMatchaZhEn(clause)
+        } else {
+            clause
+        }
+        val runs = if (hasEn) splitBilingualRuns(effectiveClause) else listOf(false to effectiveClause)
+        if (!hasEn || (runs.size == 1 && !runs[0].first)) {
+            val audio = zhEngine.generate(text = effectiveClause, sid = speakerId, speed = 1.0f)
+            return audio.samples to audio.sampleRate
+        }
+        val enEngine = ensureEnglishLoadedLocked(modelDir)
+        if (runs.size == 1 && runs[0].first) {
+            val audio = enEngine.generate(text = runs[0].second, sid = 0, speed = 1.0f)
+            return audio.samples to audio.sampleRate
+        }
+
+        val pieces = mutableListOf<FloatArray>()
+        var baseRate = 22050
+        var zhRmsRef = 0.12f
+        var zhRateSet = false
+
+        runs.forEachIndexed { idx, (isEn, pieceText) ->
+            if (cancelToken.get() != myToken) throw CancellationException("Superseded")
+            val audio = if (isEn) {
+                enEngine.generate(text = pieceText, sid = 0, speed = 1.0f)
+            } else {
+                zhEngine.generate(text = pieceText, sid = speakerId, speed = 1.0f)
+            }
+            if (audio.samples.isNotEmpty() && audio.sampleRate > 0) {
+                if (!zhRateSet && !isEn) {
+                    baseRate = audio.sampleRate
+                    zhRateSet = true
+                    var sq = 0.0
+                    for (s in audio.samples) sq += (s * s).toDouble()
+                    val r = kotlin.math.sqrt(sq / audio.samples.size).toFloat()
+                    if (r > 0.02f) zhRmsRef = r
+                } else if (!zhRateSet && pieces.isEmpty()) {
+                    baseRate = audio.sampleRate
+                }
+                var pcm = trimInnerEdge(audio.samples, audio.sampleRate)
+                if (audio.sampleRate != baseRate) {
+                    pcm = resampleLinear(pcm, audio.sampleRate, baseRate)
+                }
+                if (isEn) {
+                    pcm = matchRmsGain(pcm, zhRmsRef)
+                }
+                if (pieces.isNotEmpty()) {
+                    pieces.add(FloatArray((baseRate * 0.035).toInt()))
+                }
+                pieces.add(pcm)
+            }
+        }
+        val total = pieces.sumOf { it.size }
+        val merged = FloatArray(total)
+        var off = 0
+        for (p in pieces) {
+            System.arraycopy(p, 0, merged, off, p.size)
+            off += p.size
+        }
+        return merged to baseRate
+    }
+
+    fun splitClausesForKokoro(text: String, maxChars: Int = 120, firstClauseMaxChars: Int = 120): List<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return emptyList()
         if (trimmed.length <= firstClauseMaxChars) return listOf(trimmed)
 
-        val breakChars = setOf('，', ',', '；', ';', '：', ':', '、', '—', '…')
+        val breakChars = setOf('。', '！', '？', '!', '?', '；', ';', '，', ',', '：', ':')
+        val minBreakLen = if (maxChars <= 40) 6 else 36
         val rawPieces = mutableListOf<String>()
         val cur = StringBuilder()
         for (ch in trimmed) {
             cur.append(ch)
-            if (ch in breakChars && cur.length >= 6) {
+            if (ch in breakChars && cur.length >= minBreakLen) {
                 rawPieces.add(cur.toString())
                 cur.clear()
             }
         }
-        if (cur.isNotEmpty()) rawPieces.add(cur.toString())
-
-        val merged = mutableListOf<String>()
-        val buf = StringBuilder()
-        fun limit(): Int = if (merged.isEmpty()) firstClauseMaxChars else maxChars
-
-        for (piece in rawPieces) {
-            if (buf.isNotEmpty() && buf.length + piece.length > limit()) {
-                merged.add(buf.toString())
-                buf.clear()
-            }
-            val activeLimit = limit()
-            if (piece.length > activeLimit) {
-                if (buf.isNotEmpty()) {
-                    merged.add(buf.toString())
-                    buf.clear()
-                }
-                var i = 0
-                while (i < piece.length) {
-                    val step = if (merged.isEmpty()) firstClauseMaxChars else maxChars
-                    val end = (i + step).coerceAtMost(piece.length)
-                    merged.add(piece.substring(i, end))
-                    i = end
-                }
+        if (cur.isNotEmpty()) {
+            if (rawPieces.isNotEmpty() && cur.length < if (maxChars <= 40) 4 else 12) {
+                rawPieces[rawPieces.lastIndex] = rawPieces.last() + cur.toString()
             } else {
-                buf.append(piece)
+                rawPieces.add(cur.toString())
             }
         }
-        if (buf.isNotEmpty()) merged.add(buf.toString())
-        val cleaned = merged.filter { it.isNotBlank() }.toMutableList()
-        if (cleaned.size >= 2) {
-            val last = cleaned.last()
-            if (last.length <= 4 && cleaned[cleaned.size - 2].length + last.length <= maxChars + 4) {
-                cleaned[cleaned.size - 2] = cleaned[cleaned.size - 2] + last
-                cleaned.removeAt(cleaned.lastIndex)
-            }
-        }
-        return cleaned
+        return rawPieces.filter { it.isNotBlank() }
     }
 
     suspend fun synthesizeSingleClauseToWavFile(
@@ -460,9 +891,7 @@ object SherpaOnnxEngine {
         val myToken = cancelToken.get()
         val (samples, sampleRate) = synchronized(lock) {
             if (cancelToken.get() != myToken) throw CancellationException("Superseded")
-            val engine = ensureLoadedLocked(modelDir)
-            val audio = engine.generate(text = clause, sid = speakerId, speed = 1.0f)
-            audio.samples to audio.sampleRate
+            generateDualOrSingleLocked(modelDir, clause, speakerId, myToken)
         }
         if (samples.isEmpty() || sampleRate <= 0) {
             throw IllegalStateException("离线语音合成失败")
@@ -493,11 +922,11 @@ object SherpaOnnxEngine {
             val engine = ensureLoadedLocked(modelDir)
             clauses.forEachIndexed { idx, clause ->
                 if (cancelToken.get() != myToken) throw CancellationException("Superseded")
-                val audio = engine.generate(text = clause, sid = speakerId, speed = 1.0f)
-                if (audio.samples.isNotEmpty() && audio.sampleRate > 0) {
-                    sampleRate = audio.sampleRate
-                    chunks.add(audio.samples)
-                    totalSamples += audio.samples.size
+                val (genSamples, genRate) = generateDualOrSingleLocked(modelDir, clause, speakerId, myToken)
+                if (genSamples.isNotEmpty() && genRate > 0) {
+                    sampleRate = genRate
+                    chunks.add(genSamples)
+                    totalSamples += genSamples.size
                     if (idx + 1 < clauses.size) {
                         val pauseSamples = (sampleRate * 0.045).toInt()
                         chunks.add(FloatArray(pauseSamples))
@@ -522,18 +951,55 @@ object SherpaOnnxEngine {
         outFile
     }
 
-    private fun trimEdgeSilence(samples: FloatArray, sampleRate: Int, threshold: Float = 0.008f): FloatArray {
+    private fun trimEdgeSilence(samples: FloatArray, sampleRate: Int, threshold: Float = 0.002f): FloatArray {
         if (samples.size <= sampleRate / 10) return samples
         var start = 0
         while (start < samples.size && kotlin.math.abs(samples[start]) < threshold) start++
         var end = samples.size - 1
         while (end > start && kotlin.math.abs(samples[end]) < threshold) end--
         if (start >= end) return samples
-        val leadKeep = (sampleRate * 0.015).toInt()
-        val tailKeep = (sampleRate * 0.045).toInt()
+        val leadKeep = (sampleRate * 0.030).toInt()
+        val tailKeep = (sampleRate * 0.160).toInt()
         val lo = (start - leadKeep).coerceAtLeast(0)
         val hi = (end + 1 + tailKeep).coerceAtMost(samples.size)
-        return samples.copyOfRange(lo, hi)
+        val body = samples.copyOfRange(lo, hi)
+        // Append 120ms trailing silence so Android/EMUI MediaPlayer fade-out never clips final syllables (e.g. "朴素").
+        val padSamples = (sampleRate * 0.120).toInt()
+        val padded = FloatArray(body.size + padSamples)
+        System.arraycopy(body, 0, padded, 0, body.size)
+        return padded
+    }
+
+    private fun ensureEnglishLoadedLocked(dir: File): OfflineTts {
+        val existing = enTts
+        if (existing != null && loadedDir == dir.absolutePath) return existing
+        runCatching { existing?.release() }
+
+        val enDir = File(dir, "en")
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        val matcha = OfflineTtsMatchaModelConfig(
+            acousticModel = File(enDir, "model-steps-3.onnx").absolutePath,
+            vocoder = File(dir, "vocos-22khz-univ.onnx").absolutePath,
+            lexicon = File(enDir, "lexicon.txt").absolutePath,
+            tokens = File(enDir, "tokens.txt").absolutePath,
+            dataDir = "",
+            dictDir = "",
+            noiseScale = 0.667f,
+            lengthScale = 1.0f
+        )
+        val config = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                matcha = matcha,
+                numThreads = threads,
+                debug = false,
+                provider = "cpu"
+            ),
+            ruleFsts = "",
+            maxNumSentences = 1
+        )
+        val created = OfflineTts(assetManager = null, config = config)
+        enTts = created
+        return created
     }
 
     private fun ensureLoadedLocked(dir: File): OfflineTts {
@@ -541,18 +1007,67 @@ object SherpaOnnxEngine {
         val existing = tts
         if (existing != null && loadedDir == path) return existing
         runCatching { existing?.release() }
+        runCatching { enTts?.release() }
+        enTts = null
+        OfflineVoicePackManager.ensureBakerPolyphonePatched(dir)
+        OfflineVoicePackManager.ensureKokoroEnglishPatched(dir)
 
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-        val config = if (File(dir, "model-steps-3.onnx").exists() && File(dir, "vocos-22khz-univ.onnx").exists()) {
-            val matcha = OfflineTtsMatchaModelConfig(
-                acousticModel = File(dir, "model-steps-3.onnx").absolutePath,
-                vocoder = File(dir, "vocos-22khz-univ.onnx").absolutePath,
+        val vocos16 = File(dir, "vocos-16khz-univ.onnx")
+        val vocos22 = File(dir, "vocos-22khz-univ.onnx")
+        val vitsInt8 = File(dir, "model.int8.onnx")
+        val vitsFp32 = File(dir, "model.onnx")
+        val config = if ((vitsInt8.exists() || vitsFp32.exists()) && !File(dir, "voices.bin").exists() && !File(dir, "model-steps-3.onnx").exists()) {
+            val vitsModelFile = if (vitsInt8.exists()) vitsInt8 else vitsFp32
+            val dictDir = File(dir, "dict").takeIf { it.isDirectory }?.absolutePath.orEmpty()
+            val vits = OfflineTtsVitsModelConfig(
+                model = vitsModelFile.absolutePath,
                 lexicon = File(dir, "lexicon.txt").absolutePath,
                 tokens = File(dir, "tokens.txt").absolutePath,
-                dictDir = File(dir, "dict").absolutePath,
+                dataDir = "",
+                dictDir = dictDir,
+                noiseScale = 0.667f,
+                noiseScaleW = 0.8f,
                 lengthScale = 1.0f
             )
-            val fsts = listOf("date.fst", "number.fst")
+            val fsts = listOf("phone.fst", "date.fst", "number.fst", "new_heteronym.fst")
+                .map { File(dir, it) }
+                .filter { it.exists() }
+                .joinToString(",") { it.absolutePath }
+            OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    vits = vits,
+                    numThreads = threads,
+                    debug = false,
+                    provider = "cpu"
+                ),
+                ruleFsts = fsts,
+                maxNumSentences = 1
+            )
+        } else if (File(dir, "model-steps-3.onnx").exists() && (vocos16.exists() || vocos22.exists())) {
+            val isBilingualZhEn = vocos16.exists()
+            val vocoderFile = if (isBilingualZhEn) vocos16 else vocos22
+            val dictDir = File(dir, "dict").takeIf { it.isDirectory }?.absolutePath.orEmpty()
+            val lexiconPaths = listOfNotNull(
+                File(dir, "lexicon.txt").takeIf { it.exists() }?.absolutePath,
+                File(dir, "lexicon-us-en.txt").takeIf { it.exists() }?.absolutePath
+            ).joinToString(",")
+            val matcha = OfflineTtsMatchaModelConfig(
+                acousticModel = File(dir, "model-steps-3.onnx").absolutePath,
+                vocoder = vocoderFile.absolutePath,
+                lexicon = lexiconPaths,
+                tokens = File(dir, "tokens.txt").absolutePath,
+                dataDir = "",
+                dictDir = dictDir,
+                noiseScale = if (isBilingualZhEn) 0.55f else 0.667f,
+                lengthScale = if (isBilingualZhEn) 1.12f else 1.05f
+            )
+            val fstCandidates = if (isBilingualZhEn) {
+                listOf("phone-zh.fst", "date-zh.fst", "number-zh.fst")
+            } else {
+                listOf("date.fst", "number.fst")
+            }
+            val fsts = fstCandidates
                 .map { File(dir, it) }
                 .filter { it.exists() }
                 .joinToString(",") { it.absolutePath }
@@ -567,15 +1082,23 @@ object SherpaOnnxEngine {
                 maxNumSentences = 1
             )
         } else {
+            val kokoroLexicons = listOfNotNull(
+                File(dir, "lexicon-us-en.txt").takeIf { it.exists() }?.absolutePath,
+                File(dir, "lexicon-zh.txt").takeIf { it.exists() }?.absolutePath
+            ).joinToString(",")
             val kokoro = OfflineTtsKokoroModelConfig(
                 model = File(dir, "model.int8.onnx").absolutePath,
                 voices = File(dir, "voices.bin").absolutePath,
                 tokens = File(dir, "tokens.txt").absolutePath,
-                dataDir = File(dir, "espeak-ng-data").absolutePath,
-                lexicon = "${File(dir, "lexicon-us-en.txt").absolutePath},${File(dir, "lexicon-zh.txt").absolutePath}",
-                dictDir = File(dir, "dict").absolutePath,
+                dataDir = "",
+                lexicon = kokoroLexicons,
+                dictDir = File(dir, "dict").takeIf { it.isDirectory }?.absolutePath.orEmpty(),
                 lengthScale = 1.0f
             )
+            val kokoroFsts = listOf("date-zh.fst", "number-zh.fst")
+                .map { File(dir, it) }
+                .filter { it.exists() }
+                .joinToString(",") { it.absolutePath }
             OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
                     kokoro = kokoro,
@@ -583,9 +1106,7 @@ object SherpaOnnxEngine {
                     debug = false,
                     provider = "cpu"
                 ),
-                ruleFsts = listOf("date-zh.fst", "number-zh.fst")
-                    .map { File(dir, it).absolutePath }
-                    .joinToString(","),
+                ruleFsts = kokoroFsts,
                 maxNumSentences = 1
             )
         }

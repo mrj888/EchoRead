@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +52,7 @@ fun LibraryScreen(
     onMoveBookToCollection: (BookRecord, String) -> Unit,
     statusMessage: String?
 ) {
+    val context = LocalContext.current
     val theme = ReaderTheme.fromKey(manifest.settings.theme)
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("__ALL__") } // "__ALL__", "__RECENT__", or collection name
@@ -81,7 +83,7 @@ fun LibraryScreen(
                 containerColor = theme.detailColor,
                 contentColor = theme.bgColor,
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("导入书籍", fontWeight = FontWeight.Medium) }
+                text = { Text(L10n.t("导入书籍", "Import"), fontWeight = FontWeight.Medium) }
             )
         }
     ) { innerPadding ->
@@ -100,25 +102,42 @@ fun LibraryScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "阅声",
+                        text = L10n.t("阅声", "EchoRead"),
                         fontSize = 26.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.textColor
                     )
                     Text(
-                        text = "纯本地离线书库 · 共 ${manifest.books.size} 本 · 支持 16 种格式",
+                        text = L10n.t(
+                            "纯本地离线书库 · 共 ${manifest.books.size} 本 · 支持 16 种格式",
+                            "Local Offline Library · ${manifest.books.size} books · 16 formats"
+                        ),
                         fontSize = 11.sp,
                         color = theme.textColor.copy(alpha = 0.58f)
                     )
                 }
+                Surface(
+                    onClick = { L10n.toggleQuick(context) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = theme.sideColor.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(end = 2.dp)
+                ) {
+                    Text(
+                        text = if (L10n.isEnglish) "中文" else "EN",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = theme.detailColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
                 IconButton(onClick = onScanLocalClick) {
-                    Icon(Icons.Default.Refresh, contentDescription = "扫描本地书库", tint = theme.textColor.copy(alpha = 0.78f))
+                    Icon(Icons.Default.Refresh, contentDescription = L10n.t("扫描本地书库", "Scan Local Library"), tint = theme.textColor.copy(alpha = 0.78f))
                 }
                 IconButton(onClick = {
                     newGroupName = ""
                     showNewGroupDialog = true
                 }) {
-                    Icon(Icons.Default.CreateNewFolder, contentDescription = "新建分组", tint = theme.textColor.copy(alpha = 0.78f))
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = L10n.t("新建分组", "New Group"), tint = theme.textColor.copy(alpha = 0.78f))
                 }
             }
 
@@ -129,12 +148,12 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 10.dp),
-                placeholder = { Text("搜索书名或作者", fontSize = 14.sp, color = theme.textColor.copy(alpha = 0.45f)) },
+                placeholder = { Text(L10n.t("搜索书名或作者", "Search title or author"), fontSize = 14.sp, color = theme.textColor.copy(alpha = 0.45f)) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = theme.textColor.copy(alpha = 0.55f)) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "清除", tint = theme.textColor.copy(alpha = 0.55f))
+                            Icon(Icons.Default.Close, contentDescription = L10n.t("清除", "Clear"), tint = theme.textColor.copy(alpha = 0.55f))
                         }
                     }
                 },
@@ -153,6 +172,7 @@ fun LibraryScreen(
             // Filter & Group tabs (horizontally scrollable)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
@@ -174,20 +194,21 @@ fun LibraryScreen(
                 FilterChip(
                     selected = selectedFilter == "__ALL__",
                     onClick = { selectedFilter = "__ALL__" },
-                    label = { Text("全部 (${manifest.books.size})") },
+                    label = { Text(L10n.t("全部 (${manifest.books.size})", "All (${manifest.books.size})")) },
                     colors = chipColors,
                     border = chipBorder(selectedFilter == "__ALL__")
                 )
                 FilterChip(
                     selected = selectedFilter == "__RECENT__",
                     onClick = { selectedFilter = "__RECENT__" },
-                    label = { Text("最近阅读") },
+                    label = { Text(L10n.t("最近阅读", "Recent")) },
                     colors = chipColors,
                     border = chipBorder(selectedFilter == "__RECENT__")
                 )
                 manifest.collections.forEach { groupName ->
                     val active = selectedFilter == groupName
                     val count = manifest.books.count { it.collectionName == groupName }
+                    val displayGroup = if (groupName == "默认分组") L10n.t("默认分组", "Default") else groupName
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (active) theme.detailColor.copy(alpha = 0.16f) else theme.sideColor.copy(alpha = 0.35f),
@@ -210,7 +231,7 @@ fun LibraryScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
                             Text(
-                                text = "$groupName ($count)",
+                                text = "$displayGroup ($count)",
                                 fontSize = 13.sp,
                                 color = if (active) theme.detailColor else theme.textColor.copy(alpha = 0.78f),
                                 fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
@@ -252,14 +273,14 @@ fun LibraryScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = if (manifest.books.isEmpty()) "书架还是空的" else "未找到匹配书籍",
+                            text = if (manifest.books.isEmpty()) L10n.t("书架还是空的", "Your Library is Empty") else L10n.t("未找到匹配书籍", "No Matching Books"),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Medium,
                             color = theme.textColor
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "点击右下角「导入书籍」，支持 EPUB / PDF / TXT（100% 离线）",
+                            text = L10n.t("点击右下角「导入书籍」，支持 EPUB / PDF / TXT（100% 离线）", "Tap \"Import\" to add EPUB / PDF / TXT / Markdown books (100% offline)"),
                             fontSize = 13.sp,
                             color = theme.textColor.copy(alpha = 0.58f),
                             textAlign = TextAlign.Center,
@@ -294,23 +315,24 @@ fun LibraryScreen(
     bookToManage?.let { target ->
         AlertDialog(
             onDismissRequest = { bookToManage = null },
-            title = { Text("管理《${target.title}》") },
+            title = { Text(L10n.t("管理《${target.title}》", "Manage \"${target.title}\"")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("移动到分组", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(L10n.t("移动到分组", "Move to Group"), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         manifest.collections.forEach { g ->
                             val isCurrent = target.collectionName == g
+                            val displayG = if (g == "默认分组") L10n.t("默认分组", "Default") else g
                             FilterChip(
                                 selected = isCurrent,
                                 onClick = {
                                     onMoveBookToCollection(target, g)
                                     bookToManage = null
                                 },
-                                label = { Text(g, fontSize = 12.sp) }
+                                label = { Text(displayG, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -320,7 +342,7 @@ fun LibraryScreen(
                             checked = deleteLocalFile,
                             onCheckedChange = { deleteLocalFile = it }
                         )
-                        Text("移除时同时删除本地原书文件", fontSize = 13.sp)
+                        Text(L10n.t("移除时同时删除本地原书文件", "Also delete local book file"), fontSize = 13.sp)
                     }
                 }
             },
@@ -329,11 +351,11 @@ fun LibraryScreen(
                     onDeleteBook(target, deleteLocalFile)
                     bookToManage = null
                 }) {
-                    Text("移出书架", color = MaterialTheme.colorScheme.error)
+                    Text(L10n.t("移出书架", "Remove"), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { bookToManage = null }) { Text("关闭") }
+                TextButton(onClick = { bookToManage = null }) { Text(L10n.t("关闭", "Close")) }
             }
         )
     }
@@ -341,12 +363,12 @@ fun LibraryScreen(
     if (showNewGroupDialog) {
         AlertDialog(
             onDismissRequest = { showNewGroupDialog = false },
-            title = { Text("新建分组") },
+            title = { Text(L10n.t("新建分组", "New Group")) },
             text = {
                 OutlinedTextField(
                     value = newGroupName,
                     onValueChange = { newGroupName = it },
-                    placeholder = { Text("例如：建筑、小说、哲学") },
+                    placeholder = { Text(L10n.t("例如：建筑、小说、哲学", "e.g. Architecture, Fiction, History")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -356,10 +378,10 @@ fun LibraryScreen(
                     val trimmed = newGroupName.trim()
                     if (trimmed.isNotEmpty()) onCreateCollection(trimmed)
                     showNewGroupDialog = false
-                }) { Text("创建") }
+                }) { Text(L10n.t("创建", "Create")) }
             },
             dismissButton = {
-                TextButton(onClick = { showNewGroupDialog = false }) { Text("取消") }
+                TextButton(onClick = { showNewGroupDialog = false }) { Text(L10n.t("取消", "Cancel")) }
             }
         )
     }
@@ -367,12 +389,12 @@ fun LibraryScreen(
     groupToEdit?.let { oldName ->
         AlertDialog(
             onDismissRequest = { groupToEdit = null },
-            title = { Text("管理分组「$oldName」") },
+            title = { Text(L10n.t("管理分组「$oldName」", "Manage Group \"$oldName\"")) },
             text = {
                 OutlinedTextField(
                     value = renameGroupDraft,
                     onValueChange = { renameGroupDraft = it },
-                    label = { Text("重命名") },
+                    label = { Text(L10n.t("重命名", "Rename")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -385,14 +407,14 @@ fun LibraryScreen(
                         if (selectedFilter == oldName) selectedFilter = trimmed
                     }
                     groupToEdit = null
-                }) { Text("保存") }
+                }) { Text(L10n.t("保存", "Save")) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     onDeleteCollection(oldName)
                     if (selectedFilter == oldName) selectedFilter = "__ALL__"
                     groupToEdit = null
-                }) { Text("删除分组", color = MaterialTheme.colorScheme.error) }
+                }) { Text(L10n.t("删除分组", "Delete Group"), color = MaterialTheme.colorScheme.error) }
             }
         )
     }

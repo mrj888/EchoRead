@@ -176,3 +176,15 @@ Ray 确认继续做 EPUB。Mobi（.mobi/.prc）、Kindle（.azw/.azw3/.kf8）、
 - **真机截图与日志**：
   - 已截取并逐张确认书架（含已导入 EPUB 卡片）、阅读页（LXGW WenKai 渲染）、排版半屏抽屉（修复复截后无紫色/无遮挡）、听书聚光灯（真机离线 TTS 自动读至第 `4/9` 句）、真全屏（顶栏/听书栏/系统状态栏与导航栏全隐）5 张关键页面，无错位无遮挡。
   - `adb logcat -d '*:E'` 确认应用零崩溃、零 FATAL/AndroidRuntime 异常（仅常规系统/Chromium 首次空缓存日志）。
+
+## 2026-12-28 v2.4.3（Android + Windows 深度优化、双档中英语音包与双语界面发布）
+- **离线语音包双源发布**：打包 `echoread-matcha-zh-en-v1.zip`（116 MB，Matcha 16kHz 统一中英女声 + 246,509 词审计词典，SHA256 `d6e19b328e3c0edf5611b577d793a303f594f2599134fa3277baeaf8b1fe5094`），并验证 ModelScope 国内高速源与 GitHub Releases `voice-packs-v1` 双源均返回 `200 OK`；与 `echoread-kokoro-zh-v1.1-2spks.zip`（101 MB）共同提供双档一键下载/切换。
+- **Android (`Android/`, `v2.4.3` / `versionCode 20403`)**：
+  - 修复 Issue #4（底部语音设置弹窗软键盘避让）与 Issue #5（PDF 高清不透明图片渲染、上下滚动/左右分页、页码记忆、1×–4× 双指捏合/双击缩放与离线 `pdfbox-android` 字级选词朗读）。
+  - 补齐 `AppLanguage.kt` 中英文双语界面切换、Markdown 富文本渲染与边界切章、WebView 零重叠选词操作栏、上下文+偏移精准「从这里听」、标点断句（含英文 `.` 句号安全切分）与非正文行（页眉/页脚/页码/脚注/装饰分割线）屏蔽。
+- **Windows (`Windows/`, `v2.4.3`)**：
+  - 同步补齐零依赖 PDF 文本提取（`/FlateDecode` + 中文 `/ToUnicode` CMap）与听书/目录/搜索/「回到朗读处」、松烟暗色 PDF 反色滤镜、Markdown 多章节切分与富文本渲染、软换行合并与英文句号安全断句、上下文精准「从这里听」、悬浮选词栏避让听书栏、听书栏「Aa 排版」按钮、触屏翻页手势，以及 `🌐 EN / 中文` 双语界面切换。
+- **验证结果**：
+  - `swift build --target EchoReadCore`（校验 `Sources/SpeechEngine/SpeechProbe.swift` 装饰分割线与非正文过滤）：通过。
+  - Android `./gradlew testDebugUnitTest assembleRelease`：通过。
+  - Windows `node --check` 全部 JS 文件 + `cd Windows && npm test`（16 格式 + PDF CMap + Manifest + 60 词多音字 + 语音过滤/英文断句/选区定位）：全绿通过。

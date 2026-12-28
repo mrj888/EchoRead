@@ -777,14 +777,29 @@ object BookParser {
         val withNewlines = html
             .replace(Regex("""<script\b[^>]*>.*?</script>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
             .replace(Regex("""<style\b[^>]*>.*?</style>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
-            .replace(Regex("""</(p|div|h[1-6]|li|blockquote|br|tr)\s*>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""</(p|div|h[1-6]|li|blockquote|tr)\s*>""", RegexOption.IGNORE_CASE), "\n\n")
             .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
         val decoded = try {
             Html.fromHtml(withNewlines, Html.FROM_HTML_MODE_LEGACY).toString()
         } catch (_: Throwable) {
             stripHtml(withNewlines)
         }
-        return decoded.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        val out = StringBuilder()
+        var lastWasBlank = true
+        for (rawLine in decoded.lines()) {
+            val t = rawLine.trim()
+            if (t.isEmpty()) {
+                if (!lastWasBlank) {
+                    out.append("\n\n")
+                    lastWasBlank = true
+                }
+            } else {
+                if (!lastWasBlank && out.isNotEmpty()) out.append('\n')
+                out.append(t)
+                lastWasBlank = false
+            }
+        }
+        return out.toString().trim()
     }
 
     private fun escapeHtml(s: String): String =

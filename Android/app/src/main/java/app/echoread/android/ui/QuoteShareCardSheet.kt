@@ -36,30 +36,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.echoread.android.core.HighlightRecord
+import app.echoread.android.core.L10n
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import java.io.File
 import java.io.FileOutputStream
 
 enum class QuoteCardPalette(
-    val displayName: String,
+    val displayNameZh: String,
+    val displayNameEn: String,
     val bgHex: Int,
     val inkHex: Int,
     val subHex: Int,
     val accentHex: Int
 ) {
-    PAPER("暖白宣纸", 0xFFFBF8F1.toInt(), 0xFF2D2822.toInt(), 0xFF8A7F72.toInt(), 0xFFB07D4F.toInt()),
-    MALT("麦芽", 0xFFF2E9D2.toInt(), 0xFF4A3525.toInt(), 0xFF8F745C.toInt(), 0xFF934E2C.toInt()),
-    FOG("雾灰", 0xFFEAE6E2.toInt(), 0xFF2A302E.toInt(), 0xFF6B7370.toInt(), 0xFF5D767D.toInt()),
-    OLIVE("橄榄", 0xFFE6ECE2.toInt(), 0xFF283226.toInt(), 0xFF63705E.toInt(), 0xFF4D6140.toInt()),
-    SLATE("灰蓝", 0xFFF2F5F8.toInt(), 0xFF263038.toInt(), 0xFF637381.toInt(), 0xFF4A6C8C.toInt()),
-    INK("松烟夜读", 0xFF232220.toInt(), 0xFFE6E0D6.toInt(), 0xFF9B9387.toInt(), 0xFFC5A480.toInt())
+    PAPER("暖白宣纸", "Paper", 0xFFFBF8F1.toInt(), 0xFF2D2822.toInt(), 0xFF8A7F72.toInt(), 0xFFB07D4F.toInt()),
+    MALT("麦芽", "Malt", 0xFFF2E9D2.toInt(), 0xFF4A3525.toInt(), 0xFF8F745C.toInt(), 0xFF934E2C.toInt()),
+    FOG("雾灰", "Fog", 0xFFEAE6E2.toInt(), 0xFF2A302E.toInt(), 0xFF6B7370.toInt(), 0xFF5D767D.toInt()),
+    OLIVE("橄榄", "Olive", 0xFFE6ECE2.toInt(), 0xFF283226.toInt(), 0xFF63705E.toInt(), 0xFF4D6140.toInt()),
+    SLATE("灰蓝", "Slate", 0xFFF2F5F8.toInt(), 0xFF263038.toInt(), 0xFF637381.toInt(), 0xFF4A6C8C.toInt()),
+    INK("松烟夜读", "Night", 0xFF232220.toInt(), 0xFFE6E0D6.toInt(), 0xFF9B9387.toInt(), 0xFFC5A480.toInt());
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
+    val shortLabel: String get() = if (L10n.isEnglish) displayNameEn else displayNameZh.take(2)
 }
 
-enum class QuoteCardAspect(val displayName: String) {
-    SQUARE("1:1 方形"),
-    PORTRAIT("3:4 竖版"),
-    AUTO("自适应")
+enum class QuoteCardAspect(val displayNameZh: String, val displayNameEn: String) {
+    SQUARE("1:1 方形", "1:1 Square"),
+    PORTRAIT("3:4 竖版", "3:4 Portrait"),
+    AUTO("自适应", "Auto");
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,7 +113,7 @@ fun QuoteShareCardSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("金句分享卡片", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2D2822))
+            Text(L10n.t("金句分享卡片", "Quote Share Card"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2D2822))
 
             // Live HD preview
             Box(
@@ -151,7 +158,7 @@ fun QuoteShareCardSheet(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = p.displayName.take(2),
+                            text = p.shortLabel,
                             fontSize = 10.sp,
                             color = if (selected) Color(0xFF934E2C) else Color(0xFF6A6054),
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -188,12 +195,12 @@ fun QuoteShareCardSheet(
                 FilterChip(
                     selected = showContextFade,
                     onClick = { showContextFade = !showContextFade },
-                    label = { Text("上下文淡显", fontSize = 12.sp) }
+                    label = { Text(L10n.t("上下文淡显", "Context Fade"), fontSize = 12.sp) }
                 )
                 FilterChip(
                     selected = showQrCode,
                     onClick = { showQrCode = !showQrCode },
-                    label = { Text("二维码", fontSize = 12.sp) }
+                    label = { Text(L10n.t("二维码", "QR Code"), fontSize = 12.sp) }
                 )
             }
 
@@ -206,16 +213,16 @@ fun QuoteShareCardSheet(
                 onClick = {
                     val saved = saveQuoteCardPng(context, previewBitmap, "echoread_quote_${System.currentTimeMillis()}.png")
                     if (saved != null) {
-                        statusText = "已生成高清 PNG，正在打开系统分享…"
+                        statusText = L10n.t("已生成高清 PNG，正在打开系统分享…", "HD PNG ready, opening share sheet…")
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", saved)
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "image/png"
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "分享金句卡片"))
+                        context.startActivity(Intent.createChooser(shareIntent, L10n.t("分享金句卡片", "Share Quote Card")))
                     } else {
-                        statusText = "导出失败，请重试"
+                        statusText = L10n.t("导出失败，请重试", "Export failed, please retry")
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF934E2C), contentColor = Color.White),
@@ -224,7 +231,7 @@ fun QuoteShareCardSheet(
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("导出高清 PNG / 分享", fontWeight = FontWeight.SemiBold)
+                Text(L10n.t("导出高清 PNG / 分享", "Export HD PNG / Share"), fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(Modifier.height(14.dp))
@@ -389,11 +396,11 @@ private fun renderQuoteCardBitmap(
         textSize = 26f
         typeface = wenkai
     }
-    canvas.drawText("《$bookTitle》", pad.toFloat(), footerTop + 56f, titlePaint)
+    canvas.drawText(if (L10n.isEnglish) bookTitle else "《$bookTitle》", pad.toFloat(), footerTop + 56f, titlePaint)
     val subLine = listOf(bookAuthor, chapterTitle).filter { it.isNotBlank() }.joinToString(" · ")
-        .ifBlank { "阅声 · 纯本地离线阅读" }
+        .ifBlank { L10n.t("阅声 · 纯本地离线阅读", "EchoRead · 100% Local Offline Reading") }
     canvas.drawText(subLine.take(28), pad.toFloat(), footerTop + 100f, metaPaint)
-    canvas.drawText("阅声 EchoRead", pad.toFloat(), footerTop + 142f, metaPaint)
+    canvas.drawText(L10n.t("阅声 EchoRead", "EchoRead"), pad.toFloat(), footerTop + 142f, metaPaint)
 
     // Real offline QR code via ZXing
     if (includeQr) {

@@ -177,7 +177,14 @@ class ReaderSpeechController(private val context: Context) {
         }
     }
 
-    fun start(text: String, startingAtIndex: Int? = null, startingAtSnippet: String? = null) {
+    fun start(
+        text: String,
+        startingAtIndex: Int? = null,
+        startingAtSnippet: String? = null,
+        startingCharOffset: Int? = null,
+        startingTotalChars: Int? = null,
+        startingContext: String? = null
+    ) {
         val action = {
             val segs = segmentText(text)
             if (segs.isEmpty()) {
@@ -191,10 +198,14 @@ class ReaderSpeechController(private val context: Context) {
                 segments = segs
                 isEnglishBook = detectEnglishBook(text)
                 currentIdx = when {
-                    !startingAtSnippet.isNullOrBlank() -> {
-                        val needle = startingAtSnippet.filter { !it.isWhitespace() }.take(16)
-                        segs.indexOfFirst { it.filter { c -> !c.isWhitespace() }.contains(needle) }.coerceAtLeast(0)
-                    }
+                    !startingAtSnippet.isNullOrBlank() || !startingContext.isNullOrBlank() || startingCharOffset != null ->
+                        findStartingSegmentIndex(
+                            segments = segs,
+                            snippet = startingAtSnippet.orEmpty(),
+                            charOffset = startingCharOffset,
+                            totalChars = startingTotalChars,
+                            contextSnippet = startingContext
+                        )
                     startingAtIndex != null -> startingAtIndex.coerceIn(0, segs.lastIndex)
                     else -> 0
                 }
@@ -328,6 +339,15 @@ class ReaderSpeechController(private val context: Context) {
         mediaPlayer = null
     }
 
+    fun onVoicePackChanged() {
+        mainHandler.post {
+            clearPrefetchCache()
+            if (_uiState.value.state == SpeechPlayState.PLAYING) {
+                speakCurrent()
+            }
+        }
+    }
+
     private fun clearPrefetchCache() {
         inFlightPrefetchDeferred?.cancel()
         inFlightPrefetchDeferred = null
@@ -341,10 +361,23 @@ class ReaderSpeechController(private val context: Context) {
     private fun clausesForSentence(sentenceIdx: Int, voiceId: String): List<String> {
         if (sentenceIdx !in segments.indices) return emptyList()
         val raw = segments[sentenceIdx]
-        val spoken = if (isEnglishBook) raw else polyphones.prepareForSpeech(raw)
+        val isSherpa = voiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||
+            voiceId == OfflineVoicePackManager.MALE_VOICE_ID
+        val isKokoro = isSherpa && OfflineVoicePackManager.isKokoroInstalled(context)
+        // Sherpa Matcha (auto-patched Baker lexicon) & Kokoro use direct Pinyin+IPA lexicons; keep
+        // original Chinese phrases intact so phrase-level lookup is never broken by homophone hacks.
+        val spoken = when {
+            isEnglishBook -> raw
+            isSherpa -> ChinesePolyphoneEngine.normalizeEmbeddedLatin(raw)
+            else -> polyphones.prepareForSpeech(raw)
+        }
         if (voiceId == CustomTTSClient.VOICE_ID) return listOf(spoken)
         val prepared = SherpaOnnxEngine.preprocessForKokoro(spoken)
-        val clauses = SherpaOnnxEngine.splitClausesForKokoro(prepared)
+        val clauses = if (isKokoro) {
+            SherpaOnnxEngine.splitClausesForKokoro(prepared, maxChars = 36, firstClauseMaxChars = 24)
+        } else {
+            SherpaOnnxEngine.splitClausesForKokoro(prepared, maxChars = 120, firstClauseMaxChars = 120)
+        }
         return clauses.ifEmpty { listOf(prepared) }
     }
 
@@ -391,7 +424,10 @@ class ReaderSpeechController(private val context: Context) {
         SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, true)
 
         val voiceId = selectedVoiceName
-        if (isExternalVoice(voiceId)) {
+        val isSherpaVoice = voiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||
+            voiceId == OfflineVoicePackManager.MALE_VOICE_ID
+        val fallbackToSystemForEnglish = isEnglishBook && isSherpaVoice && !OfflineVoicePackManager.supportsEnglish(context)
+        if (isExternalVoice(voiceId) && !fallbackToSystemForEnglish) {
             speakCurrentExternal(spokenText, voiceId, currentIdx, token)
             return
         }
@@ -576,12 +612,235 @@ class ReaderSpeechController(private val context: Context) {
     }
 
     companion object {
+        private val standalonePageNumRegex = Regex(
+            """^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*/\s*共?\s*\d{1,5}\s*页)?|[Pp]age\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdmIVXLCDM]{1,6})\s*$"""
+        )
+        private val footnoteLineRegex = Regex(
+            """^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[①-⑳]|[†‡※*＊]|(?:原?注|注释|译注|编者?注|按|出处|引自|参见|参考(?:文献|资料)|[Ff]ootnote|[Nn]ote|[Ii]bid\.?)\s*[:：.]?)\s*.*$"""
+        )
+        private val inlineCitationRegex = Regex("""(?:\[\d{1,3}\]|〔\d{1,3}〕|[①-⑳†‡])""")
+
+        private val decorativeDividerRegex = Regex("""^\s*[=\-*_~—–·•#]{3,}\s*$""")
+
+        fun isNonBodySpeechLine(line: String): Boolean {
+            val t = line.trim()
+            if (t.isEmpty()) return true
+            if (decorativeDividerRegex.matches(t)) return true
+            if (standalonePageNumRegex.matches(t)) return true
+            if (footnoteLineRegex.matches(t)) return true
+            return false
+        }
+
+        fun stripInlineCitations(text: String): String =
+            inlineCitationRegex.replace(text, "").replace(Regex("""\s{2,}"""), " ").trim()
+
+        private val sentenceEndChars = setOf('。', '！', '？', '!', '?', '；', ';', '：', ':', '.', '”', '’', '」', '』', '）', ')')
+
+        private val englishAbbrevSet = setOf(
+            "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc",
+            "e.g", "i.e", "no", "fig", "ch", "vol", "eq", "p", "pp", "v",
+            "u.s", "u.k", "a.m", "p.m"
+        )
+
+        internal fun splitEnglishPeriods(segment: String): List<String> {
+            if (!segment.contains('.')) return listOf(segment)
+            val result = ArrayList<String>()
+            var start = 0
+            val n = segment.length
+            var i = 0
+            while (i < n) {
+                if (segment[i] == '.') {
+                    var end = i + 1
+                    while (end < n && segment[end] in charArrayOf('"', '\'', '”', '’', ')', ']')) end++
+                    val nextNonSpace = run {
+                        var k = end
+                        while (k < n && segment[k].isWhitespace()) k++
+                        if (k < n) segment[k] else null
+                    }
+                    val followedBySpace = end < n && segment[end].isWhitespace()
+                    val isDecimal = i > 0 && segment[i - 1].isDigit() && i + 1 < n && segment[i + 1].isDigit()
+                    val isEllipsis = (i > 0 && segment[i - 1] == '.') || (i + 1 < n && segment[i + 1] == '.')
+                    val prevWord = run {
+                        var w = i - 1
+                        while (w >= start && (segment[w].isLetter() || segment[w] == '.')) w--
+                        segment.substring(w + 1, i).lowercase()
+                    }
+                    val isSingleInitial = prevWord.length == 1 && prevWord[0].isLetter()
+                    val isAbbrev = prevWord in englishAbbrevSet || isSingleInitial
+                    val nextStartsSentence = nextNonSpace != null &&
+                        (nextNonSpace.isUpperCase() || nextNonSpace in charArrayOf('"', '\'', '“', '‘', '(', '「', '『') || nextNonSpace.code >= 0x4E00)
+                    if (followedBySpace && !isDecimal && !isEllipsis && !isAbbrev && nextStartsSentence) {
+                        val piece = segment.substring(start, end).trim()
+                        if (piece.isNotEmpty()) result.add(piece)
+                        start = end
+                        while (start < n && segment[start].isWhitespace()) start++
+                        i = start
+                        continue
+                    }
+                }
+                i++
+            }
+            val tail = segment.substring(start).trim()
+            if (tail.isNotEmpty()) result.add(tail)
+            return if (result.isEmpty()) listOf(segment) else result
+        }
+
+        internal fun mergeSoftLineBreaks(text: String): String {
+            val rawLines = text.replace("\r\n", "\n").lines()
+            val out = StringBuilder()
+            var prevEndedSentence = true
+            var prevLastChar: Char? = null
+            for (raw in rawLines) {
+                val t = raw.trim()
+                if (t.isEmpty()) {
+                    if (out.isNotEmpty() && !prevEndedSentence) {
+                        out.append('\n')
+                    }
+                    prevEndedSentence = true
+                    prevLastChar = null
+                    continue
+                }
+                if (isNonBodySpeechLine(t)) continue
+                if (out.isEmpty()) {
+                    out.append(t)
+                } else if (prevEndedSentence) {
+                    out.append('\n').append(t)
+                } else {
+                    val last = prevLastChar
+                    val first = t.first()
+                    val needsSpace = last != null && last.code < 128 && first.code < 128 && last != '-'
+                    if (needsSpace) out.append(' ')
+                    out.append(t)
+                }
+                prevLastChar = t.last()
+                prevEndedSentence = prevLastChar in sentenceEndChars
+            }
+            return out.toString()
+        }
+
         fun segmentText(text: String): List<String> {
-            return text
-                .replace("\r\n", "\n")
-                .split(Regex("""(?<=[。！？!?；;\n])"""))
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
+            val merged = mergeSoftLineBreaks(text)
+            return merged
+                .split(Regex("""(?<=[。！？!?；;])|\n+"""))
+                .flatMap { splitEnglishPeriods(it) }
+                .map { stripInlineCitations(it) }
+                .filter { it.isNotEmpty() && !isNonBodySpeechLine(it) }
+        }
+
+        private val matchNoiseRegex = Regex("""[\s\p{P}\p{S}]+""")
+
+        internal fun normalizeForMatch(s: String): String =
+            matchNoiseRegex.replace(stripInlineCitations(s), "").lowercase()
+
+        fun findStartingSegmentIndex(
+            segments: List<String>,
+            snippet: String,
+            charOffset: Int? = null,
+            totalChars: Int? = null,
+            contextSnippet: String? = null
+        ): Int {
+            if (segments.isEmpty()) return 0
+            val normSegs = segments.map { normalizeForMatch(it) }
+            val segStarts = IntArray(normSegs.size)
+            val segEnds = IntArray(normSegs.size)
+            var cursor = 0
+            for (i in normSegs.indices) {
+                segStarts[i] = cursor
+                cursor += normSegs[i].length
+                segEnds[i] = cursor
+            }
+            val totalNormLen = cursor
+
+            val expectedPos: Int? = if (charOffset != null && charOffset >= 0 && totalNormLen > 0) {
+                if (totalChars != null && totalChars > 0) {
+                    ((charOffset.toDouble() / totalChars.toDouble()) * totalNormLen)
+                        .toInt()
+                        .coerceIn(0, totalNormLen)
+                } else {
+                    charOffset.coerceIn(0, totalNormLen)
+                }
+            } else null
+
+            fun pickClosest(candidates: List<Int>): Int {
+                if (candidates.size == 1 || expectedPos == null) return candidates.first()
+                return candidates.minBy { idx ->
+                    val s = segStarts[idx]
+                    val e = segEnds[idx]
+                    when {
+                        expectedPos in s..e -> 0
+                        expectedPos < s -> s - expectedPos
+                        else -> expectedPos - e
+                    }
+                }
+            }
+
+            // 1. Exact enclosing sentence / context match (disambiguates repeated words & 1-char selections!)
+            val normCtx = contextSnippet?.let { normalizeForMatch(it) }.orEmpty()
+            if (normCtx.length >= 4) {
+                val exactHits = normSegs.indices.filter { i ->
+                    val seg = normSegs[i]
+                    seg.isNotEmpty() && (seg == normCtx || seg.contains(normCtx) || (seg.length >= 4 && normCtx.contains(seg)))
+                }
+                if (exactHits.isNotEmpty()) return pickClosest(exactHits)
+
+                for (len in listOf(18, 12, 8)) {
+                    val probe = normCtx.take(len)
+                    if (probe.length < 4) continue
+                    val hits = normSegs.indices.filter { normSegs[it].contains(probe) }
+                    if (hits.isNotEmpty()) return pickClosest(hits)
+                }
+            }
+
+            val needle = normalizeForMatch(snippet)
+            if (needle.isNotEmpty()) {
+                // 2. Match selected snippet across all candidate segments, disambiguated by charOffset!
+                val fullHits = normSegs.indices.filter { normSegs[it].contains(needle) }
+                if (fullHits.isNotEmpty()) {
+                    if (needle.length >= 2 || expectedPos != null) return pickClosest(fullHits)
+                }
+
+                for (len in listOf(18, 12, 8, 5, 3)) {
+                    val probe = needle.take(len)
+                    if (probe.length < 2) continue
+                    val hits = normSegs.indices.filter { normSegs[it].contains(probe) }
+                    if (hits.isNotEmpty()) return pickClosest(hits)
+                }
+
+                // 3. Large block selection containing an entire sentence
+                val contained = normSegs.indices.filter { i ->
+                    val seg = normSegs[i]
+                    seg.length >= 4 && needle.contains(seg.take(8))
+                }
+                if (contained.isNotEmpty()) return pickClosest(contained)
+            }
+
+            // 4. Direct character-offset mapping fallback (handles 1-char / symbol selection)
+            if (expectedPos != null) {
+                val byPos = normSegs.indices.firstOrNull { expectedPos < segEnds[it] }
+                if (byPos != null) return byPos
+            }
+
+            // 5. Best character-bigram overlap fallback
+            val probeForBigrams = if (normCtx.length >= 2) normCtx else needle
+            if (probeForBigrams.length >= 2) {
+                val needleBigrams = (0 until probeForBigrams.length - 1).map { probeForBigrams.substring(it, it + 2) }.toSet()
+                var bestIdx = 0
+                var bestScore = 0
+                for (i in normSegs.indices) {
+                    val seg = normSegs[i]
+                    if (seg.length < 2) continue
+                    var score = 0
+                    for (bg in needleBigrams) {
+                        if (seg.contains(bg)) score++
+                    }
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestIdx = i
+                    }
+                }
+                if (bestScore > 0) return bestIdx
+            }
+            return 0
         }
 
         fun detectEnglishBook(text: String): Boolean {

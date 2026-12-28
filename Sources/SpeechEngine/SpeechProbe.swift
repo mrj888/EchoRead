@@ -10,11 +10,42 @@ public final class SpeechProbe: NSObject, ObservableObject, AVSpeechSynthesizerD
     private var cursor = 0
     private var active: AVSpeechUtterance?
     public override init() { super.init(); synthesizer.delegate = self }
+    public static func isNonBodySpeechLine(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return true }
+        let pagePatterns = [
+            #"^\s*[=\-*_~—–·•#]{3,}\s*$"#,
+            #"^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*/\s*共?\s*\d{1,5}\s*页)?|[Pp]age\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdmIVXLCDM]{1,6})\s*$"#,
+            #"^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[①-⑳]|[†‡※*＊]|(?:原?注|注释|译注|编者?注|按|出处|引自|参见|参考(?:文献|资料)|[Ff]ootnote|[Nn]ote|[Ii]bid\.?)\s*[:：.]?)\s*.*$"#
+        ]
+        for pattern in pagePatterns {
+            if t.range(of: pattern, options: .regularExpression) != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    public static func stripInlineCitations(_ text: String) -> String {
+        let filteredLines = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { String($0).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !Self.isNonBodySpeechLine($0) }
+            .joined(separator: " ")
+        return filteredLines
+            .replacingOccurrences(of: #"(?:\[\d{1,3}\]|〔\d{1,3}〕|[①-⑳†‡])"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static func segment(_ text: String) -> [SpeechSegment] {
         var raw: [(text: String, range: Range<String.Index>)] = []
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .bySentences) { sentence, range, _, _ in
             guard let sentence, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            raw.append((sentence, range))
+            if Self.isNonBodySpeechLine(sentence) { return }
+            let cleaned = Self.stripInlineCitations(sentence)
+            guard !cleaned.isEmpty, !Self.isNonBodySpeechLine(cleaned) else { return }
+            raw.append((cleaned, range))
         }
         // 修复系统按句切分把括号内感叹号/问号（如「超过18百京（也就是18后面有18个零！）粒稻米。」）
         // 错误拆成两句的问题：若前一句存在未闭合括号，或当前句以右括号开头，则合并回前一句。

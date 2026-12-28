@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const JSZip = require('jszip');
-const { parseBookFile } = require('./parsers');
+const { parseBookFile, extractPdfChapters } = require('./parsers');
 const { toUnifiedManifest, mergeFromUnifiedManifest } = require('./manifest');
 const { autoUpdater } = require('electron-updater');
 
@@ -532,7 +532,20 @@ ipcMain.handle('library:get-book-content', async (_, bookId) => {
     const origPath = path.join(root, record.relativeFilePath);
     if (fs.existsSync(origPath)) {
       if (record.format === 'pdf' || origPath.toLowerCase().endsWith('.pdf')) {
-        return { format: 'pdf', fileUrl: `file://${origPath.replace(/\\/g, '/')}` };
+        const pdfChapPath = path.join(cacheDir, 'pdf-chapters.json');
+        let chapters = [];
+        if (fs.existsSync(pdfChapPath)) {
+          try { chapters = JSON.parse(fs.readFileSync(pdfChapPath, 'utf8')); } catch { chapters = []; }
+        } else {
+          try {
+            chapters = extractPdfChapters(fs.readFileSync(origPath), record.title || 'PDF 文档');
+            fs.mkdirSync(cacheDir, { recursive: true });
+            fs.writeFileSync(pdfChapPath, JSON.stringify(chapters), 'utf8');
+          } catch {
+            chapters = [];
+          }
+        }
+        return { format: 'pdf', fileUrl: `file://${origPath.replace(/\\/g, '/')}`, chapters };
       }
       const chapPath = path.join(cacheDir, 'chapters.json');
       if (fs.existsSync(chapPath)) {
@@ -549,7 +562,9 @@ ipcMain.handle('library:get-book-content', async (_, bookId) => {
   // 2. Fallback to legacy `.cache/<bookId>`
   const legacyPdf = path.join(cacheDir, 'document.pdf');
   if (fs.existsSync(legacyPdf)) {
-    return { format: 'pdf', fileUrl: `file://${legacyPdf.replace(/\\/g, '/')}` };
+    let chapters = [];
+    try { chapters = extractPdfChapters(fs.readFileSync(legacyPdf), (record && record.title) || 'PDF 文档'); } catch { chapters = []; }
+    return { format: 'pdf', fileUrl: `file://${legacyPdf.replace(/\\/g, '/')}`, chapters };
   }
   const legacyChap = path.join(cacheDir, 'chapters.json');
   if (fs.existsSync(legacyChap)) {

@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        L10n.init(this)
         store = BookStore(this)
         speech = ReaderSpeechController(this)
 
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val langVersion by L10n.version.collectAsState()
             MaterialTheme {
                 var manifest by remember { mutableStateOf(store.loadManifest()) }
                 var activeBookId by remember { mutableStateOf<String?>(null) }
@@ -50,7 +52,7 @@ class MainActivity : ComponentActivity() {
                     val (updated, addedCount) = store.scanLocalLibraryFolder(manifest)
                     if (addedCount > 0) {
                         manifest = updated
-                        statusMessage = "已自动发现并导入 $addedCount 本本地书籍"
+                        statusMessage = L10n.t("已自动发现并导入 $addedCount 本本地书籍", "Auto-imported $addedCount local book(s)")
                     }
                 }
 
@@ -79,10 +81,15 @@ class MainActivity : ComponentActivity() {
                             if (record != null) importedCount++
                         }
                         manifest = current
-                        statusMessage = if (importedCount > 0) "已导入 $importedCount 本书" else "未能识别所选文件"
+                        statusMessage = if (importedCount > 0) {
+                            L10n.t("已导入 $importedCount 本书", "Imported $importedCount book(s)")
+                        } else {
+                            L10n.t("未能识别所选文件", "Unsupported file format")
+                        }
                     }
                 }
 
+                key(langVersion) {
                 val activeBook = manifest.books.firstOrNull { it.id == activeBookId }
                 if (activeBook != null) {
                     ReaderScreen(
@@ -149,7 +156,11 @@ class MainActivity : ComponentActivity() {
                             scope.launch {
                                 val (updated, addedCount) = store.scanLocalLibraryFolder(manifest)
                                 manifest = updated
-                                statusMessage = if (addedCount > 0) "已自动导入 $addedCount 本本地书籍" else "本地书库已是最新"
+                                statusMessage = if (addedCount > 0) {
+                                    L10n.t("已自动导入 $addedCount 本本地书籍", "Auto-imported $addedCount local book(s)")
+                                } else {
+                                    L10n.t("本地书库已是最新", "Local library is up to date")
+                                }
                             }
                         },
                         onOpenBook = { book ->
@@ -158,14 +169,14 @@ class MainActivity : ComponentActivity() {
                         },
                         onDeleteBook = { book, deleteFile ->
                             manifest = store.deleteBook(book, deleteFile, manifest)
-                            statusMessage = "已移出《${book.title}》"
+                            statusMessage = L10n.t("已移出《${book.title}》", "Removed \"${book.title}\"")
                         },
                         onCreateCollection = { name ->
                             if (name !in manifest.collections) {
                                 val next = manifest.copy(collections = manifest.collections + name)
                                 manifest = next
                                 store.saveManifest(next)
-                                statusMessage = "已创建分组「$name」"
+                                statusMessage = L10n.t("已创建分组「$name」", "Created group \"$name\"")
                             }
                         },
                         onRenameCollection = { oldName, newName ->
@@ -175,7 +186,7 @@ class MainActivity : ComponentActivity() {
                             )
                             manifest = next
                             store.saveManifest(next)
-                            statusMessage = "已重命名为「$newName」"
+                            statusMessage = L10n.t("已重命名为「$newName」", "Renamed to \"$newName\"")
                         },
                         onDeleteCollection = { name ->
                             val next = manifest.copy(
@@ -184,7 +195,7 @@ class MainActivity : ComponentActivity() {
                             )
                             manifest = next
                             store.saveManifest(next)
-                            statusMessage = "已删除分组「$name」"
+                            statusMessage = L10n.t("已删除分组「$name」", "Deleted group \"$name\"")
                         },
                         onMoveBookToCollection = { book, targetGroup ->
                             val next = manifest.copy(
@@ -192,10 +203,11 @@ class MainActivity : ComponentActivity() {
                             )
                             manifest = next
                             store.saveManifest(next)
-                            statusMessage = "已移至「$targetGroup」"
+                            statusMessage = L10n.t("已移至「$targetGroup」", "Moved to \"$targetGroup\"")
                         },
                         statusMessage = statusMessage
                     )
+                }
                 }
             }
         }

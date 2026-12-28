@@ -1,26 +1,126 @@
 /* 阅声 EchoRead Windows Renderer */
 
 const THEMES = {
-  fog:   { name: '雾灰', bg: '#EAE6E2', fg: '#313735', accent: '#7A8E93', side: '#D1C6BF', selected: '#BAC0BD', popup: '#CFD3D0', dark: false },
-  malt:  { name: '麦芽', bg: '#F2E9D2', fg: '#5D4433', accent: '#AA8963', side: '#E0D4BD', selected: '#E3CB99', popup: '#E9D6AD', dark: false },
-  olive: { name: '橄榄', bg: '#E6ECE2', fg: '#2E382C', accent: '#6B7E5C', side: '#D3DDD0', selected: '#C3D0BD', popup: '#DCE5D7', dark: false },
-  slate: { name: '灰蓝', bg: '#F5F6F7', fg: '#2F2F2F', accent: '#4A6C8C', side: '#E5E5E5', selected: '#C4D3E0', popup: '#DCE5ED', dark: false },
-  dark:  { name: '松烟', bg: '#232220', fg: '#D5CFC5', accent: '#B39A82', side: '#1B1A18', selected: '#35312C', popup: '#2E2B27', dark: true }
+  fog:   { name: '雾灰', nameEn: 'Fog',   bg: '#EAE6E2', fg: '#313735', accent: '#7A8E93', side: '#D1C6BF', selected: '#BAC0BD', popup: '#CFD3D0', dark: false },
+  malt:  { name: '麦芽', nameEn: 'Malt',  bg: '#F2E9D2', fg: '#5D4433', accent: '#AA8963', side: '#E0D4BD', selected: '#E3CB99', popup: '#E9D6AD', dark: false },
+  olive: { name: '橄榄', nameEn: 'Olive', bg: '#E6ECE2', fg: '#2E382C', accent: '#6B7E5C', side: '#D3DDD0', selected: '#C3D0BD', popup: '#DCE5D7', dark: false },
+  slate: { name: '灰蓝', nameEn: 'Slate', bg: '#F5F6F7', fg: '#2F2F2F', accent: '#4A6C8C', side: '#E5E5E5', selected: '#C4D3E0', popup: '#DCE5ED', dark: false },
+  dark:  { name: '松烟', nameEn: 'Night', bg: '#232220', fg: '#D5CFC5', accent: '#B39A82', side: '#1B1A18', selected: '#35312C', popup: '#2E2B27', dark: true }
 };
 
 const FONTS = {
-  wenkai: { name: '霞鹜文楷', sub: '温润书卷', sample: '阅声', css: '"LXGW WenKai Lite", "KaiTi", "STKaiti", serif' },
-  songti: { name: '书卷宋体', sub: '精装印刷', sample: '阅声', css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif' },
-  inter:  { name: 'Inter 现代', sub: '清爽混排', sample: 'Aa 阅声', css: '"Inter", "Microsoft YaHei UI", "PingFang SC", sans-serif' },
-  kaiti:  { name: '清秀楷体', sub: '传统手书', sample: '阅声', css: '"KaiTi", "STKaiti", "LXGW WenKai Lite", serif' }
+  wenkai: { name: '霞鹜文楷', nameEn: 'WenKai', sub: '温润书卷', subEn: 'Warm Serif', sample: '阅声', css: '"LXGW WenKai Lite", "KaiTi", "STKaiti", serif' },
+  songti: { name: '书卷宋体', nameEn: 'Songti', sub: '精装印刷', subEn: 'Book Print', sample: '阅声', css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif' },
+  inter:  { name: 'Inter 现代', nameEn: 'Inter', sub: '清爽混排', subEn: 'Clean Sans', sample: 'Aa 阅声', css: '"Inter", "Microsoft YaHei UI", "PingFang SC", sans-serif' },
+  kaiti:  { name: '清秀楷体', nameEn: 'Kaiti', sub: '传统手书', subEn: 'Calligraphy', sample: '阅声', css: '"KaiTi", "STKaiti", "LXGW WenKai Lite", serif' }
 };
 
 const FONT_SIZE_PRESETS = [
-  { key: 'small',    label: '小',   size: 16 },
-  { key: 'standard', label: '标准', size: 19 },
-  { key: 'large',    label: '偏大', size: 22 },
-  { key: 'xlarge',   label: '超大', size: 26 }
+  { key: 'small',    label: '小',   labelEn: 'S',  size: 16 },
+  { key: 'standard', label: '标准', labelEn: 'M',  size: 19 },
+  { key: 'large',    label: '偏大', labelEn: 'L',  size: 22 },
+  { key: 'xlarge',   label: '超大', labelEn: 'XL', size: 26 }
 ];
+
+function getAppLanguagePref() {
+  return (db && db.settings && db.settings.appLanguage) || 'system';
+}
+
+function isEnglishUI() {
+  const pref = getAppLanguagePref();
+  if (pref === 'en') return true;
+  if (pref === 'zhHans') return false;
+  const navLang = (typeof navigator !== 'undefined' && navigator.language) ? navigator.language.toLowerCase() : 'zh';
+  return !navLang.startsWith('zh');
+}
+
+function t(zh, en) {
+  return isEnglishUI() ? en : zh;
+}
+
+function setAppLanguage(pref) {
+  if (!db || !db.settings) return;
+  db.settings.appLanguage = pref;
+  persistDB();
+  applyLanguageToDOM();
+  renderLibrary();
+  populateVoiceSelect();
+}
+
+function applyLanguageToDOM() {
+  const en = isEnglishUI();
+  document.documentElement.lang = en ? 'en' : 'zh-CN';
+  document.title = t('阅声', 'EchoRead');
+
+  const setText = (sel, zh, enText) => {
+    const el = typeof sel === 'string' && sel.startsWith('#') ? document.querySelector(sel) : document.querySelector(sel);
+    if (el) el.textContent = t(zh, enText);
+  };
+  const setTitle = (id, zh, enText) => {
+    const el = document.getElementById(id);
+    if (el) el.title = t(zh, enText);
+  };
+
+  setText('.brand-title', '阅声', 'EchoRead');
+  setText('.brand-sub', '纯本地阅读与听书', 'Local Offline Reader & TTS');
+  setText('.nav-item[data-nav="all"]', '📚 全部书籍', '📚 All Books');
+  setText('.nav-item[data-nav="recent"]', '🕘 最近阅读', '🕘 Recent');
+  setText('.nav-item[data-nav="notes"]', '📝 全部笔记', '📝 All Notes');
+  setText('.sidebar-section-header span', '自定义分组', 'Collections');
+  setTitle('btn-new-collection', '新建分组', 'New Collection');
+
+  setText('#btn-choose-folder', '🗂 指定书库文件夹', '🗂 Choose Library Folder');
+  setText('#btn-open-folder', '📁 打开书库文件夹', '📁 Open Library Folder');
+  setText('#btn-scan-folder', '🔄 扫描书库新书', '🔄 Scan for New Books');
+  setText('#btn-backup', '💾 导出本地备份 (.zip)', '💾 Export Backup (.zip)');
+  setText('#btn-restore', '📂 从备份恢复书库', '📂 Restore Backup');
+
+  const searchEl = document.getElementById('library-search');
+  if (searchEl) searchEl.placeholder = t('搜索书名、作者或笔记…', 'Search title, author, or notes…');
+  const sortEl = document.getElementById('library-sort');
+  if (sortEl) {
+    sortEl.title = t('排序', 'Sort');
+    const opts = sortEl.options;
+    if (opts[0]) opts[0].textContent = t('按最近阅读', 'Recently Read');
+    if (opts[1]) opts[1].textContent = t('按导入时间', 'Recently Added');
+    if (opts[2]) opts[2].textContent = t('按书名', 'Title');
+    if (opts[3]) opts[3].textContent = t('按阅读进度', 'Progress');
+  }
+  setText('#btn-lang-toggle', '🌐 EN', '🌐 中文');
+  setText('#btn-import', '＋ 导入本地书籍', '＋ Import Books');
+  setText('#empty-state h2', '书架空空，阅读待续', 'Your Library is Empty');
+  setText('#empty-state p:first-of-type', '点击右上角「导入本地书籍」，或直接把本地文件拖到此处开始阅读。', 'Click "Import Books" or drag local ebook files here to start reading.');
+  setText('#empty-state .empty-formats', '支持 EPUB、PDF、MOBI / PRC / AZW / AZW3、FB2、CBZ、TXT、Markdown、HTML、RTF、DOCX、ODT', 'Supports EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT, Markdown, HTML, RTF, DOCX, ODT');
+  setText('#btn-import-empty', '导入本地书籍', 'Import Books');
+
+  setText('#btn-back-library', '‹ 书架', '‹ Library');
+  setTitle('btn-toc', '目录', 'Contents');
+  setTitle('btn-search', '全书搜索 (Ctrl+F)', 'Search Book (Ctrl+F)');
+  setTitle('btn-annotations', '划线与笔记', 'Highlights & Notes');
+  setTitle('btn-bookmark', '书签 (Ctrl+B)', 'Bookmark (Ctrl+B)');
+  setTitle('btn-speech', '听书朗读 (Space)', 'Listen (Space)');
+  setTitle('btn-layout-toggle', '单页/双页切换', 'Single / Double Page');
+  setTitle('btn-settings', '字体与主题', 'Font & Theme');
+
+  setText('#sel-annotate', '✎ 批注', '✎ Note');
+  setText('#sel-read', '▶ 从这里朗读', '▶ Read Here');
+  setText('#sel-copy', '📋 复制', '📋 Copy');
+
+  setText('#speech-locate', '📍 回到朗读处', '📍 Back to Speech');
+  setText('#speech-settings', 'Aa 排版', 'Aa Layout');
+  const sleepEl = document.getElementById('speech-sleep');
+  if (sleepEl) {
+    const o = sleepEl.options;
+    if (o[0]) o[0].textContent = t('定时: 关', 'Timer: Off');
+    if (o[1]) o[1].textContent = t('15 分钟', '15 min');
+    if (o[2]) o[2].textContent = t('30 分钟', '30 min');
+    if (o[3]) o[3].textContent = t('60 分钟', '60 min');
+    if (o[4]) o[4].textContent = t('播完本章', 'End of Chapter');
+  }
+  setText('#btn-prev-chapter', '上一章', 'Prev Ch');
+  setText('#btn-next-chapter', '下一章', 'Next Ch');
+  setText('#modal-close', '关闭', 'Close');
+}
 const FONT_SIZE_STEPS = [15, 16, 17, 19, 21, 22, 24, 26, 30];
 
 function resolveFont(key) {
@@ -65,12 +165,14 @@ const HL_COLORS = {
 let db = null;
 let currentNav = 'all';
 let currentBook = null;
+let currentPdfBaseUrl = '';
 let currentChapters = [];
 let currentChapterIndex = 0;
 let currentPageIndex = 0;
 let totalPageCount = 1;
 let showChrome = true;
 let selectedQuote = '';
+let selectedContext = { offset: -1, total: 0, sentence: '' };
 let readingTimer = null;
 
 // Chapter boundary resistance state (WeChat Read style)
@@ -149,7 +251,7 @@ function renderLibrary() {
   const empty = $('empty-state');
 
   if (currentNav === 'notes') {
-    $('library-heading').textContent = '全部笔记';
+    $('library-heading').textContent = t('全部笔记', 'All Notes');
     grid.classList.add('hidden');
     empty.classList.add('hidden');
     notesEl.classList.remove('hidden');
@@ -160,14 +262,14 @@ function renderLibrary() {
   notesEl.classList.add('hidden');
   let books = [...(db.books || [])];
   if (currentNav === 'recent') {
-    $('library-heading').textContent = '最近阅读';
+    $('library-heading').textContent = t('最近阅读', 'Recent');
     books = books.filter(b => b.progressFraction > 0 || b.readingSeconds > 0);
   } else if (currentNav.startsWith('col:')) {
     const col = currentNav.slice(4);
     $('library-heading').textContent = col;
     books = books.filter(b => b.collectionName === col);
   } else {
-    $('library-heading').textContent = '全部书籍';
+    $('library-heading').textContent = t('全部书籍', 'All Books');
   }
 
   if (query) {
@@ -283,14 +385,27 @@ async function openBook(book, jumpChapter = null) {
     $('reader-book-title').textContent = currentBook.title;
 
     if (content.format === 'pdf') {
-      currentChapters = [];
+      currentPdfBaseUrl = content.fileUrl || '';
+      currentChapters = Array.isArray(content.chapters) ? content.chapters : [];
+      currentBook.totalChapters = Math.max(currentChapters.length, 1);
+      const targetPage = jumpChapter !== null ? jumpChapter : (currentBook.currentPDFPage || currentBook.currentChapterIndex || 0);
+      currentChapterIndex = Math.min(Math.max(targetPage, 0), Math.max(currentChapters.length - 1, 0));
       $('reader-viewport').classList.add('hidden');
       $('pdf-frame').classList.remove('hidden');
-      $('pdf-frame').src = content.fileUrl;
-      $('reader-chapter-title').textContent = 'PDF 文档';
       applyReaderSettings();
+      renderChapter(0);
+      clearInterval(readingTimer);
+      readingTimer = setInterval(() => {
+        if (currentBook) {
+          currentBook.readingSeconds = (currentBook.readingSeconds || 0) + 15;
+          persistDB();
+        }
+      }, 15000);
+      persistDB();
       return;
     }
+
+    currentPdfBaseUrl = '';
 
     $('pdf-frame').classList.add('hidden');
     $('reader-viewport').classList.remove('hidden');
@@ -369,6 +484,11 @@ function applyReaderSettings() {
     art.style.columnWidth = 'auto';
     art.style.columnGap = 'normal';
     art.style.columnRule = 'none';
+  }
+
+  const pdfFrame = $('pdf-frame');
+  if (pdfFrame) {
+    pdfFrame.style.filter = theme.dark ? 'invert(0.88) hue-rotate(180deg) contrast(0.95)' : 'none';
   }
 
   art.querySelectorAll('p').forEach(p => {
@@ -565,7 +685,38 @@ function renderComicCanvas() {
   updateProgressUI(currentChapterIndex / Math.max(currentChapters.length - 1, 1));
 }
 
+function isPdfBook() {
+  return Boolean(currentBook && currentBook.format === 'pdf');
+}
+
 function renderChapter(scrollRatio = 0) {
+  if (isPdfBook()) {
+    const totalPages = Math.max(currentChapters.length, 1);
+    currentChapterIndex = Math.min(Math.max(currentChapterIndex, 0), totalPages - 1);
+    const label = currentChapters[currentChapterIndex]?.title || t(`第 ${currentChapterIndex + 1} 页`, `Page ${currentChapterIndex + 1}`);
+    $('reader-chapter-title').textContent = t(`PDF 文档 · ${label}`, `PDF · ${label}`);
+    $('footer-chapter-name').textContent = label;
+    const targetSrc = currentPdfBaseUrl ? `${currentPdfBaseUrl}#page=${currentChapterIndex + 1}` : '';
+    if (targetSrc && $('pdf-frame').src !== targetSrc) {
+      $('pdf-frame').src = targetSrc;
+    }
+    const maxChap = Math.max(totalPages - 1, 0);
+    $('chapter-slider').max = String(maxChap);
+    $('chapter-slider').value = String(currentChapterIndex);
+    $('footer-slider').max = String(maxChap);
+    $('footer-slider').value = String(currentChapterIndex);
+    if (currentBook) {
+      currentBook.currentPDFPage = currentChapterIndex;
+      currentBook.currentChapterIndex = currentChapterIndex;
+      currentBook.progressFraction = totalPages > 1 ? currentChapterIndex / (totalPages - 1) : 1;
+      persistDB();
+    }
+    updateBookmarkButton();
+    const pct = Math.round((currentBook?.progressFraction || 0) * 100);
+    $('reader-status-text').textContent = t(`第 ${currentChapterIndex + 1}/${totalPages} 页 · ${pct}%`, `Page ${currentChapterIndex + 1}/${totalPages} · ${pct}%`);
+    $('footer-status').textContent = t(`第 ${currentChapterIndex + 1}/${totalPages} 页 · ${pct}%`, `Page ${currentChapterIndex + 1}/${totalPages} · ${pct}%`);
+    return;
+  }
   if (!currentChapters.length) return;
   const chap = currentChapters[currentChapterIndex];
   $('reader-chapter-title').textContent = chap.title;
@@ -811,12 +962,282 @@ function toggleBookmark() {
 
 // ==================== SPEECH (WINDOWS OFFLINE TTS) ====================
 
+const DECORATIVE_DIVIDER_RE = /^\s*[=\-*_~—–·•#]{3,}\s*$/;
+const STANDALONE_PAGE_RE = /^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*\/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*\/\s*共?\s*\d{1,5}\s*页)?|page\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdm]{1,6})\s*$/i;
+const FOOTNOTE_LINE_RE = /^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[\u2460-\u2473]|[†‡※*＊]|(?:原?注|注释|译注|编者?注|按|出处|引自|参见|参考(?:文献|资料)|footnote|note|ibid\.?)\s*[:：.]?)\s*.*$/i;
+const INLINE_CITATION_RE = /(?:\[\d{1,3}\]|〔\d{1,3}〕|[\u2460-\u2473†‡])/g;
+
+const SENTENCE_END_CHARS = new Set(['。', '！', '？', '!', '?', '；', ';', '：', ':', '.', '”', '’', '」', '』', '）', ')']);
+const ENGLISH_ABBREV_SET = new Set([
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc',
+  'e.g', 'i.e', 'no', 'fig', 'ch', 'vol', 'eq', 'p', 'pp', 'v',
+  'u.s', 'u.k', 'a.m', 'p.m'
+]);
+
+function splitEnglishPeriods(segment) {
+  if (!segment || !segment.includes('.')) return [segment];
+  const result = [];
+  let start = 0;
+  const n = segment.length;
+  let i = 0;
+  while (i < n) {
+    if (segment[i] === '.') {
+      let end = i + 1;
+      while (end < n && `"'”’)]`.includes(segment[end])) end++;
+      let k = end;
+      while (k < n && /\s/.test(segment[k])) k++;
+      const nextNonSpace = k < n ? segment[k] : null;
+      const followedBySpace = end < n && /\s/.test(segment[end]);
+      const isDecimal = i > 0 && /\d/.test(segment[i - 1]) && i + 1 < n && /\d/.test(segment[i + 1]);
+      const isEllipsis = (i > 0 && segment[i - 1] === '.') || (i + 1 < n && segment[i + 1] === '.');
+      let w = i - 1;
+      while (w >= start && /[A-Za-z.]/.test(segment[w])) w--;
+      const prevWord = segment.slice(w + 1, i).toLowerCase();
+      const isSingleInitial = prevWord.length === 1 && /[a-z]/.test(prevWord);
+      const isAbbrev = ENGLISH_ABBREV_SET.has(prevWord) || isSingleInitial;
+      const nextStartsSentence = nextNonSpace !== null && (
+        /[A-Z]/.test(nextNonSpace) ||
+        `"'“‘(「『`.includes(nextNonSpace) ||
+        nextNonSpace.charCodeAt(0) >= 0x4E00
+      );
+      if (followedBySpace && !isDecimal && !isEllipsis && !isAbbrev && nextStartsSentence) {
+        const piece = segment.slice(start, end).trim();
+        if (piece) result.push(piece);
+        start = k;
+        i = start;
+        continue;
+      }
+    }
+    i++;
+  }
+  const tail = segment.slice(start).trim();
+  if (tail) result.push(tail);
+  return result.length ? result : [segment];
+}
+
+function isNonBodySpeechLine(line) {
+  const t = String(line || '').trim();
+  return !t || DECORATIVE_DIVIDER_RE.test(t) || STANDALONE_PAGE_RE.test(t) || FOOTNOTE_LINE_RE.test(t);
+}
+
+function stripInlineCitations(text) {
+  return String(text || '').replace(INLINE_CITATION_RE, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+function mergeSoftLineBreaks(text) {
+  const rawLines = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  let out = '';
+  let prevEndedSentence = true;
+  let prevLastChar = null;
+  for (const raw of rawLines) {
+    const t = raw.trim();
+    if (!t) {
+      if (out.length > 0 && !prevEndedSentence) out += '\n';
+      prevEndedSentence = true;
+      prevLastChar = null;
+      continue;
+    }
+    if (isNonBodySpeechLine(t)) continue;
+    if (!out) {
+      out = t;
+    } else if (prevEndedSentence) {
+      out += '\n' + t;
+    } else {
+      const first = t[0];
+      const needsSpace = prevLastChar && prevLastChar.charCodeAt(0) < 128 && first.charCodeAt(0) < 128 && prevLastChar !== '-';
+      out += (needsSpace ? ' ' : '') + t;
+    }
+    prevLastChar = t[t.length - 1];
+    prevEndedSentence = SENTENCE_END_CHARS.has(prevLastChar);
+  }
+  return out;
+}
+
 function segmentText(text) {
-  return String(text || '')
-    .replace(/\r\n/g, '\n')
-    .split(/(?<=[。！？!?；;\n])/)
-    .map(s => s.trim())
-    .filter(s => s.length > 0);
+  const merged = mergeSoftLineBreaks(text);
+  return merged
+    .split(/(?<=[。！？!?；;])|\n+/)
+    .flatMap(splitEnglishPeriods)
+    .map(s => stripInlineCitations(s))
+    .filter(s => s.length > 0 && !isNonBodySpeechLine(s));
+}
+
+function normalizeForMatch(s) {
+  return stripInlineCitations(s).replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase();
+}
+
+function findStartingSegmentIndex(segments, snippet, charOffset = null, totalChars = null, contextSnippet = null) {
+  if (!segments || !segments.length) return 0;
+  const normSegs = segments.map(s => normalizeForMatch(s));
+  const segStarts = [];
+  const segEnds = [];
+  let cursor = 0;
+  for (let i = 0; i < normSegs.length; i++) {
+    segStarts.push(cursor);
+    cursor += normSegs[i].length;
+    segEnds.push(cursor);
+  }
+  const totalNormLen = cursor;
+  let expectedPos = null;
+  if (typeof charOffset === 'number' && charOffset >= 0 && totalNormLen > 0) {
+    expectedPos = (typeof totalChars === 'number' && totalChars > 0)
+      ? Math.max(0, Math.min(totalNormLen, Math.floor((charOffset / totalChars) * totalNormLen)))
+      : Math.max(0, Math.min(totalNormLen, charOffset));
+  }
+
+  const pickClosest = (candidates) => {
+    if (candidates.length === 1 || expectedPos === null) return candidates[0];
+    let best = candidates[0];
+    let bestDist = Infinity;
+    for (const idx of candidates) {
+      const s = segStarts[idx];
+      const e = segEnds[idx];
+      const dist = (expectedPos >= s && expectedPos <= e) ? 0 : (expectedPos < s ? s - expectedPos : expectedPos - e);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = idx;
+      }
+    }
+    return best;
+  };
+
+  const normCtx = contextSnippet ? normalizeForMatch(contextSnippet) : '';
+  if (normCtx.length >= 4) {
+    const exactHits = [];
+    for (let i = 0; i < normSegs.length; i++) {
+      const seg = normSegs[i];
+      if (seg && (seg === normCtx || seg.includes(normCtx) || (seg.length >= 4 && normCtx.includes(seg)))) {
+        exactHits.push(i);
+      }
+    }
+    if (exactHits.length) return pickClosest(exactHits);
+
+    for (const len of [18, 12, 8]) {
+      const probe = normCtx.slice(0, len);
+      if (probe.length < 4) continue;
+      const hits = [];
+      for (let i = 0; i < normSegs.length; i++) {
+        if (normSegs[i].includes(probe)) hits.push(i);
+      }
+      if (hits.length) return pickClosest(hits);
+    }
+  }
+
+  const needle = normalizeForMatch(snippet || '');
+  if (needle) {
+    // 2a. Cross-sentence selection: split by sentence boundaries first so "前句尾。后句头" lands on the FIRST sentence
+    const rawClauses = String(snippet || '')
+      .split(/[。！？!?；;\n]+/)
+      .map(c => normalizeForMatch(c))
+      .filter(Boolean);
+    if (rawClauses.length >= 2) {
+      const firstClause = rawClauses[0];
+      const secondClause = rawClauses[1];
+      const adjacentHits = [];
+      for (let i = 0; i < normSegs.length; i++) {
+        if (normSegs[i].endsWith(firstClause) && i + 1 < normSegs.length && normSegs[i + 1].startsWith(secondClause)) {
+          adjacentHits.push(i);
+        }
+      }
+      if (adjacentHits.length) return pickClosest(adjacentHits);
+      if (firstClause.length >= 2) {
+        const firstHits = [];
+        for (let i = 0; i < normSegs.length; i++) {
+          if (normSegs[i].includes(firstClause)) firstHits.push(i);
+        }
+        if (firstHits.length) return pickClosest(firstHits);
+      }
+    }
+
+    const fullHits = [];
+    for (let i = 0; i < normSegs.length; i++) {
+      if (normSegs[i].includes(needle)) fullHits.push(i);
+    }
+    if (fullHits.length && (needle.length >= 2 || expectedPos !== null)) {
+      return pickClosest(fullHits);
+    }
+    for (const len of [18, 12, 8, 5, 3]) {
+      const probe = needle.slice(0, len);
+      if (probe.length < 2) continue;
+      const hits = [];
+      for (let i = 0; i < normSegs.length; i++) {
+        if (normSegs[i].includes(probe)) hits.push(i);
+      }
+      if (hits.length) return pickClosest(hits);
+    }
+    const contained = [];
+    for (let i = 0; i < normSegs.length; i++) {
+      const seg = normSegs[i];
+      if (seg.length >= 4 && needle.includes(seg.slice(0, 8))) contained.push(i);
+    }
+    if (contained.length) return pickClosest(contained);
+  }
+
+  if (expectedPos !== null) {
+    const byPos = segEnds.findIndex(end => expectedPos < end);
+    if (byPos !== -1) return byPos;
+  }
+
+  const probeForBigrams = normCtx.length >= 2 ? normCtx : needle;
+  if (probeForBigrams.length >= 2) {
+    const bgs = new Set();
+    for (let i = 0; i < probeForBigrams.length - 1; i++) bgs.add(probeForBigrams.slice(i, i + 2));
+    let bestIdx = 0;
+    let bestScore = 0;
+    for (let i = 0; i < normSegs.length; i++) {
+      const seg = normSegs[i];
+      if (seg.length < 2) continue;
+      let score = 0;
+      for (const bg of bgs) if (seg.includes(bg)) score++;
+      if (score > bestScore) { bestScore = score; bestIdx = i; }
+    }
+    if (bestScore > 0) return bestIdx;
+  }
+  return 0;
+}
+
+function extractSelectionContext(range) {
+  const root = $('reader-article');
+  if (!root || !range) return { offset: -1, total: 0, sentence: '' };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let full = '';
+  let startPos = -1;
+  let startContainer = range.startContainer;
+  let startOffset = range.startOffset;
+  if (startContainer && startContainer.nodeType !== 3 && startContainer.childNodes && startContainer.childNodes.length > 0) {
+    const child = startContainer.childNodes[Math.min(startOffset, startContainer.childNodes.length - 1)];
+    if (child) {
+      const sub = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
+      const firstTxt = sub.nextNode();
+      if (firstTxt) { startContainer = firstTxt; startOffset = 0; }
+    }
+  }
+  let prevBlock = null;
+  let node;
+  while ((node = walker.nextNode())) {
+    const blk = node.parentElement && node.parentElement.closest ? node.parentElement.closest('p,h1,h2,h3,h4,h5,h6,li,blockquote,div') : null;
+    if (prevBlock && blk && blk !== prevBlock && full.length > 0 && full[full.length - 1] !== '\n') {
+      full += '\n';
+    }
+    prevBlock = blk;
+    const v = node.nodeValue || '';
+    if (node === startContainer) {
+      const before = v.slice(0, startOffset).replace(/\s+/g, '');
+      startPos = full.length + before.length;
+    }
+    full += v.replace(/\s+/g, '');
+  }
+  if (startPos < 0) return { offset: -1, total: full.length, sentence: '' };
+  const breaks = /[。！？!?；;\n]/;
+  let lo = startPos;
+  while (lo > 0 && !breaks.test(full[lo - 1]) && (startPos - lo) < 80) lo--;
+  let hi = startPos;
+  while (hi < full.length && !breaks.test(full[hi]) && (hi - startPos) < 120) hi++;
+  if (hi < full.length && breaks.test(full[hi]) && full[hi] !== '\n') hi++;
+  const sentence = full.slice(lo, hi).replace(/\n+/g, '').trim();
+  const nonNlOffset = full.slice(0, startPos).replace(/\n+/g, '').length;
+  const nonNlTotal = full.replace(/\n+/g, '').length;
+  return { offset: nonNlOffset, total: nonNlTotal, sentence };
 }
 
 function detectEnglishBook(text) {
@@ -958,16 +1379,35 @@ function resolveSpeechVoice() {
   return bestEn ? bestEn.voice : null;
 }
 
-function startSpeech(chapterIdx, startSnippet = null, preferredIndex = null) {
-  if (!currentChapters.length) return;
-  const text = currentChapters[chapterIdx]?.text || '';
-  const segs = segmentText(text);
+function startSpeech(chapterIdx, startSnippet = null, preferredIndex = null, selContext = null) {
+  if (!currentChapters.length) {
+    if (isPdfBook()) showToast(t('当前 PDF 为扫描版或加密文档，未检测到可选文字层', 'This PDF appears scanned or encrypted (no text layer detected)'));
+    return;
+  }
+  let targetChapIdx = chapterIdx;
+  let text = currentChapters[targetChapIdx]?.text || '';
+  let segs = segmentText(text);
+  if (!segs.length && isPdfBook()) {
+    for (let i = targetChapIdx + 1; i < currentChapters.length; i++) {
+      const cand = segmentText(currentChapters[i]?.text || '');
+      if (cand.length) {
+        targetChapIdx = i;
+        text = currentChapters[i].text || '';
+        segs = cand;
+        currentChapterIndex = i;
+        renderChapter(0);
+        break;
+      }
+    }
+  }
   if (!segs.length) {
-    showToast('当前章节没有可朗读文字');
+    showToast(isPdfBook()
+      ? t('当前 PDF 为扫描版或未检测到可朗读文字', 'No readable text layer found in this PDF')
+      : t('当前章节没有可朗读文字', 'No readable text in this chapter'));
     return;
   }
   stopSpeech(false);
-  speech.spokenChapterIndex = chapterIdx;
+  speech.spokenChapterIndex = targetChapIdx;
   speech.segments = segs;
   speech.isEnglishBook = detectEnglishBook(text);
   speech.autoFollow = true;
@@ -975,10 +1415,14 @@ function startSpeech(chapterIdx, startSnippet = null, preferredIndex = null) {
   let idx = 0;
   if (preferredIndex !== null && preferredIndex >= 0 && preferredIndex < segs.length) {
     idx = preferredIndex;
-  } else if (startSnippet) {
-    const needle = startSnippet.trim().slice(0, 24);
-    const found = segs.findIndex(s => s.includes(needle) || needle.includes(s));
-    if (found !== -1) idx = found;
+  } else if (startSnippet || (selContext && (selContext.sentence || selContext.offset >= 0))) {
+    idx = findStartingSegmentIndex(
+      segs,
+      startSnippet || '',
+      selContext ? selContext.offset : null,
+      selContext ? selContext.total : null,
+      selContext ? selContext.sentence : null
+    );
   }
   speech.index = idx;
   configureSleepTimer();
@@ -1192,6 +1636,12 @@ function updateSpeechUI(sentence) {
 function jumpToSpokenLocation() {
   if (speech.state === 'idle') return;
   speech.autoFollow = true;
+  if (isPdfBook()) {
+    currentChapterIndex = speech.spokenChapterIndex;
+    renderChapter(0);
+    showToast(t(`已回到第 ${speech.spokenChapterIndex + 1} 页朗读处`, `Returned to spoken page ${speech.spokenChapterIndex + 1}`));
+    return;
+  }
   if (currentChapterIndex !== speech.spokenChapterIndex) {
     currentChapterIndex = speech.spokenChapterIndex;
     renderChapter(0);
@@ -1199,7 +1649,7 @@ function jumpToSpokenLocation() {
   } else {
     scrollToSpokenMark();
   }
-  showToast('已回到朗读处');
+  showToast(t('已回到朗读处', 'Returned to spoken position'));
 }
 
 function scrollToSpokenMark() {
@@ -1439,13 +1889,37 @@ function showNoteEditor(quote, existing = null) {
 }
 
 function showSettingsPanel() {
-  openModal('字体、排版与主题', (body) => {
+  openModal(t('字体、排版与主题', 'Font, Layout & Theme'), (body) => {
     const s = db.settings;
+
+    // 0. Language selector (matches Apple & Android)
+    const gLang = document.createElement('div');
+    gLang.className = 'settings-group';
+    gLang.innerHTML = `<div class="settings-label">${t('界面语言', 'Language')}</div>`;
+    const langRow = document.createElement('div');
+    langRow.className = 'chip-grid';
+    langRow.style.gridTemplateColumns = 'repeat(3, 1fr)';
+    [
+      { key: 'system', label: t('跟随系统', 'Follow System') },
+      { key: 'zhHans', label: '简体中文' },
+      { key: 'en', label: 'English' }
+    ].forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.className = `chip-btn${getAppLanguagePref() === opt.key ? ' active' : ''}`;
+      btn.textContent = opt.label;
+      btn.onclick = () => {
+        setAppLanguage(opt.key);
+        showSettingsPanel();
+      };
+      langRow.appendChild(btn);
+    });
+    gLang.appendChild(langRow);
+    body.appendChild(gLang);
 
     // 1. Font & Size at the VERY TOP
     const gFont = document.createElement('div');
     gFont.className = 'settings-group';
-    gFont.innerHTML = `<div class="settings-label" style="display:flex;justify-content:space-between;align-items:center;"><span>字体与字号</span><span id="lbl-size-top" style="font-variant-numeric:tabular-nums;opacity:0.75;">${s.fontSize} pt</span></div>`;
+    gFont.innerHTML = `<div class="settings-label" style="display:flex;justify-content:space-between;align-items:center;"><span>${t('字体与字号', 'Font & Size')}</span><span id="lbl-size-top" style="font-variant-numeric:tabular-nums;opacity:0.75;">${s.fontSize} pt</span></div>`;
 
     const presetRow = document.createElement('div');
     presetRow.className = 'chip-grid';
@@ -1454,7 +1928,7 @@ function showSettingsPanel() {
     FONT_SIZE_PRESETS.forEach((p) => {
       const btn = document.createElement('button');
       btn.className = `chip-btn${Math.abs(s.fontSize - p.size) < 0.5 ? ' active' : ''}`;
-      btn.textContent = p.label;
+      btn.textContent = t(p.label, p.labelEn);
       btn.onclick = () => {
         s.fontSize = p.size;
         applyReaderSettings();
@@ -1501,7 +1975,7 @@ function showSettingsPanel() {
     weightRow.className = 'chip-grid';
     weightRow.style.gridTemplateColumns = 'repeat(2, 1fr)';
     weightRow.style.margin = '10px 0';
-    [['light', '轻盈字重'], ['regular', '标准字重']].forEach(([wKey, wLabel]) => {
+    [['light', t('轻盈字重', 'Light')], ['regular', t('标准字重', 'Regular')]].forEach(([wKey, wLabel]) => {
       const active = (s.fontWeight || 'regular') === wKey;
       const btn = document.createElement('button');
       btn.className = `chip-btn${active ? ' active' : ''}`;
@@ -1523,7 +1997,7 @@ function showSettingsPanel() {
     Object.entries(FONTS).forEach(([key, f]) => {
       const btn = document.createElement('button');
       btn.className = `chip-btn${activeFontKey === key ? ' active' : ''}`;
-      btn.innerHTML = `<div style="font-family:${f.css};font-weight:${s.fontWeight === 'light' ? 300 : 400};font-size:17px;margin-bottom:2px;">${f.sample}</div><div>${f.name}</div><div style="font-size:11px;opacity:0.65;">${f.sub}</div>`;
+      btn.innerHTML = `<div style="font-family:${f.css};font-weight:${s.fontWeight === 'light' ? 300 : 400};font-size:17px;margin-bottom:2px;">${f.sample}</div><div>${t(f.name, f.nameEn)}</div><div style="font-size:11px;opacity:0.65;">${t(f.sub, f.subEn)}</div>`;
       btn.onclick = () => {
         s.fontFamily = key;
         applyReaderSettings();
@@ -1538,15 +2012,15 @@ function showSettingsPanel() {
     // 2. Theme
     const gTheme = document.createElement('div');
     gTheme.className = 'settings-group';
-    gTheme.innerHTML = `<div class="settings-label">阅读主题</div>`;
+    gTheme.innerHTML = `<div class="settings-label">${t('阅读主题', 'Reading Theme')}</div>`;
     const themeGrid = document.createElement('div');
     themeGrid.className = 'chip-grid';
-    Object.entries(THEMES).forEach(([key, t]) => {
+    Object.entries(THEMES).forEach(([key, th]) => {
       const btn = document.createElement('button');
       btn.className = `chip-btn${s.theme === key ? ' active' : ''}`;
-      btn.style.background = t.bg;
-      btn.style.color = t.fg;
-      btn.textContent = t.name;
+      btn.style.background = th.bg;
+      btn.style.color = th.fg;
+      btn.textContent = t(th.name, th.nameEn);
       btn.onclick = () => {
         s.theme = key;
         applyReaderSettings();
@@ -1561,14 +2035,14 @@ function showSettingsPanel() {
     // 3. Layout & Turn Mode
     const gLayout = document.createElement('div');
     gLayout.className = 'settings-group';
-    gLayout.innerHTML = `<div class="settings-label">页面布局与翻页</div>`;
+    gLayout.innerHTML = `<div class="settings-label">${t('页面布局与翻页', 'Page Layout & Paging')}</div>`;
     const layRow = document.createElement('div');
     layRow.className = 'chip-grid';
     [
-      ['单页', () => { s.pageLayout = 'single'; }, s.pageLayout === 'single'],
-      ['双页', () => { s.pageLayout = 'double'; }, s.pageLayout === 'double'],
-      ['左右翻页', () => { s.turnMode = 'paginated'; }, s.turnMode === 'paginated'],
-      ['上下滚动', () => { s.pageLayout = 'single'; s.turnMode = 'scroll'; }, s.pageLayout === 'single' && s.turnMode === 'scroll']
+      [t('单页', 'Single'), () => { s.pageLayout = 'single'; }, s.pageLayout === 'single'],
+      [t('双页', 'Double'), () => { s.pageLayout = 'double'; }, s.pageLayout === 'double'],
+      [t('左右翻页', 'Paged'), () => { s.turnMode = 'paginated'; }, s.turnMode === 'paginated'],
+      [t('上下滚动', 'Vertical'), () => { s.pageLayout = 'single'; s.turnMode = 'scroll'; }, s.pageLayout === 'single' && s.turnMode === 'scroll']
     ].forEach(([label, fn, active]) => {
       const btn = document.createElement('button');
       btn.className = `chip-btn${active ? ' active' : ''}`;
@@ -1582,10 +2056,10 @@ function showSettingsPanel() {
     // 4. Spacing
     const gSpace = document.createElement('div');
     gSpace.className = 'settings-group';
-    gSpace.innerHTML = `<div class="settings-label">间距与缩进</div>`;
+    gSpace.innerHTML = `<div class="settings-label">${t('间距与缩进', 'Spacing & Indent')}</div>`;
     const lhRow = document.createElement('div');
     lhRow.className = 'slider-row';
-    lhRow.innerHTML = `<span>行距 <b id="lbl-lh">${s.lineHeight}</b></span><input type="range" min="1.35" max="2.3" step="0.05" value="${s.lineHeight}" />`;
+    lhRow.innerHTML = `<span>${t('行距', 'Line')} <b id="lbl-lh">${s.lineHeight}</b></span><input type="range" min="1.35" max="2.3" step="0.05" value="${s.lineHeight}" />`;
     lhRow.querySelector('input').oninput = (e) => {
       s.lineHeight = Number(e.target.value);
       lhRow.querySelector('#lbl-lh').textContent = s.lineHeight;
@@ -1594,7 +2068,7 @@ function showSettingsPanel() {
     };
     const padRow = document.createElement('div');
     padRow.className = 'slider-row';
-    padRow.innerHTML = `<span>页边距 <b id="lbl-pad">${s.horizontalPadding}</b></span><input type="range" min="16" max="110" step="4" value="${s.horizontalPadding}" />`;
+    padRow.innerHTML = `<span>${t('页边距', 'Margin')} <b id="lbl-pad">${s.horizontalPadding}</b></span><input type="range" min="16" max="110" step="4" value="${s.horizontalPadding}" />`;
     padRow.querySelector('input').oninput = (e) => {
       s.horizontalPadding = Number(e.target.value);
       padRow.querySelector('#lbl-pad').textContent = s.horizontalPadding;
@@ -1603,7 +2077,7 @@ function showSettingsPanel() {
     };
     const indentRow = document.createElement('label');
     indentRow.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;';
-    indentRow.innerHTML = `<input type="checkbox" ${s.firstLineIndent ? 'checked' : ''} /> 段首缩进（首行空两格）`;
+    indentRow.innerHTML = `<input type="checkbox" ${s.firstLineIndent ? 'checked' : ''} /> ${t('段首缩进（首行空两格）', 'First-line paragraph indent')}`;
     indentRow.querySelector('input').onchange = (e) => {
       s.firstLineIndent = e.target.checked;
       applyReaderSettings();
@@ -1615,7 +2089,7 @@ function showSettingsPanel() {
     // 4.5 自定义 TTS 接口（OpenAI /v1/audio/speech 兼容）
     const gCustomTTS = document.createElement('div');
     gCustomTTS.className = 'settings-group';
-    gCustomTTS.innerHTML = `<div class="settings-label">自定义 TTS 接口（OpenAI /v1/audio/speech）</div>`;
+    gCustomTTS.innerHTML = `<div class="settings-label">${t('自定义 TTS 接口（OpenAI /v1/audio/speech）', 'Custom TTS API (OpenAI /v1/audio/speech)')}</div>`;
     const mkInput = (placeholder, val, type = 'text') => {
       const inp = document.createElement('input');
       inp.type = type;
@@ -1624,10 +2098,10 @@ function showSettingsPanel() {
       inp.style.cssText = 'width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.28);background:transparent;color:inherit;font-size:12.5px;margin-bottom:7px;';
       return inp;
     };
-    const inpUrl = mkInput('接口地址（如 http://127.0.0.1:8880/v1/audio/speech）', s.customTTSUrl);
-    const inpModel = mkInput('Model（如 kokoro / tts-1 / cosyvoice）', s.customTTSModel || 'kokoro');
-    const inpVoice = mkInput('Voice 音色名（如 zf_001 / zm_009 / alloy）', s.customTTSVoice || 'zf_001');
-    const inpKey = mkInput('API Key（本机/局域网服务可留空）', s.customTTSApiKey, 'password');
+    const inpUrl = mkInput(t('接口地址（如 http://127.0.0.1:8880/v1/audio/speech）', 'Endpoint URL (e.g. http://127.0.0.1:8880/v1/audio/speech)'), s.customTTSUrl);
+    const inpModel = mkInput(t('Model（如 kokoro / tts-1 / cosyvoice）', 'Model (e.g. kokoro / tts-1 / cosyvoice)'), s.customTTSModel || 'kokoro');
+    const inpVoice = mkInput(t('Voice 音色名（如 zf_001 / zm_009 / alloy）', 'Voice name (e.g. zf_001 / zm_009 / alloy)'), s.customTTSVoice || 'zf_001');
+    const inpKey = mkInput(t('API Key（本机/局域网服务可留空）', 'API Key (optional for local server)'), s.customTTSApiKey, 'password');
 
     const saveCustomCfg = () => {
       s.customTTSUrl = inpUrl.value.trim();
@@ -1644,24 +2118,24 @@ function showSettingsPanel() {
     ttsBtnRow.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:2px;';
     const testBtn = document.createElement('button');
     testBtn.className = 'chip-btn';
-    testBtn.textContent = '试听测试';
+    testBtn.textContent = t('试听测试', 'Test Preview');
     const enableBtn = document.createElement('button');
     enableBtn.className = `chip-btn${s.speechVoiceURI === 'custom:openai' ? ' active' : ''}`;
-    enableBtn.textContent = s.speechVoiceURI === 'custom:openai' ? '当前已启用' : '启用此接口';
+    enableBtn.textContent = s.speechVoiceURI === 'custom:openai' ? t('当前已启用', 'Active') : t('启用此接口', 'Enable');
     const statusSpan = document.createElement('span');
     statusSpan.style.cssText = 'font-size:12px;opacity:0.8;';
 
     testBtn.onclick = async () => {
       saveCustomCfg();
       testBtn.disabled = true;
-      statusSpan.textContent = '请求中…';
+      statusSpan.textContent = t('请求中…', 'Testing…');
       try {
-        const blob = await fetchCustomTTSBlob('你好，这里是阅声自定义语音试听测试，祝你阅读愉快。', getCustomTTSConfig());
+        const blob = await fetchCustomTTSBlob(t('你好，这里是阅声自定义语音试听测试，祝你阅读愉快。', 'Hello, this is an EchoRead custom voice preview test.'), getCustomTTSConfig());
         const url = URL.createObjectURL(blob);
         const a = new Audio(url);
         a.onended = () => URL.revokeObjectURL(url);
         await a.play();
-        statusSpan.textContent = '✓ 试听成功';
+        statusSpan.textContent = t('✓ 试听成功', '✓ Preview OK');
       } catch (err) {
         statusSpan.textContent = '✕ ' + (err?.message || err);
       } finally {
@@ -1671,13 +2145,13 @@ function showSettingsPanel() {
     enableBtn.onclick = () => {
       saveCustomCfg();
       if (!getCustomTTSConfig().url) {
-        statusSpan.textContent = '请先填写接口地址';
+        statusSpan.textContent = t('请先填写接口地址', 'Please enter Endpoint URL');
         return;
       }
       s.speechVoiceURI = 'custom:openai';
       persistDB();
       populateVoiceSelect();
-      showToast('已切换为自定义 TTS 接口朗读');
+      showToast(t('已切换为自定义 TTS 接口朗读', 'Switched to Custom TTS API'));
       showSettingsPanel();
     };
     ttsBtnRow.append(testBtn, enableBtn, statusSpan);
@@ -1845,6 +2319,7 @@ function wireEvents() {
   $('speech-next').onclick = () => { speech.index++; speakCurrentSentence(); };
   $('speech-close').onclick = () => stopSpeech(true);
   $('speech-locate').onclick = jumpToSpokenLocation;
+  $('speech-settings').onclick = showSettingsPanel;
   $('speech-sentence-btn').onclick = jumpToSpokenLocation;
   $('speech-speed').onchange = (e) => {
     db.settings.speechSpeed = Number(e.target.value);
@@ -1866,6 +2341,15 @@ function wireEvents() {
     const selection = window.getSelection();
     const sel = (selection ? selection.toString() : '').trim();
     selectedQuote = sel;
+    if (sel && selection && selection.rangeCount > 0) {
+      try {
+        selectedContext = extractSelectionContext(selection.getRangeAt(0));
+      } catch (_) {
+        selectedContext = { offset: -1, total: 0, sentence: '' };
+      }
+    } else {
+      selectedContext = { offset: -1, total: 0, sentence: '' };
+    }
     const bar = $('selection-bar');
     const shouldShow = Boolean(sel) && !$('reader-view').classList.contains('hidden');
     bar.classList.toggle('hidden', !shouldShow);
@@ -1877,9 +2361,12 @@ function wireEvents() {
         const barW = bar.offsetWidth || 560;
         const barH = bar.offsetHeight || 44;
         const pad = 16;
+        const speechBarEl = $('speech-bar');
+        const speechBarReserve = (speechBarEl && !speechBarEl.classList.contains('hidden')) ? (speechBarEl.offsetHeight + 16) : 0;
+        const maxBottom = window.innerHeight - pad - speechBarReserve;
         const left = Math.max(pad, Math.min(rect.left + rect.width / 2 - barW / 2, window.innerWidth - barW - pad));
         let top = rect.bottom + 14;
-        if (top + barH > window.innerHeight - pad) {
+        if (top + barH > maxBottom) {
           top = Math.max(pad, rect.top - 58 - barH);
         }
         bar.style.position = 'fixed';
@@ -1891,14 +2378,20 @@ function wireEvents() {
     } catch (_) {}
   };
   document.addEventListener('mouseup', () => setTimeout(updateSelectionBar, 20));
+  document.addEventListener('touchend', () => setTimeout(updateSelectionBar, 60), { passive: true });
+  document.addEventListener('keyup', (e) => { if (e.shiftKey) setTimeout(updateSelectionBar, 20); });
   window.addEventListener('scroll', () => { if (selectedQuote) updateSelectionBar(); }, true);
   $('reader-article').addEventListener('contextmenu', (e) => {
-    const sel = (window.getSelection() || '').toString().trim();
+    const selection = window.getSelection();
+    const sel = (selection ? selection.toString() : '').trim();
     const imgEl = e.target && e.target.closest ? e.target.closest('img') : null;
     const imageSrc = imgEl ? imgEl.src : '';
     if (sel || imageSrc) {
       e.preventDefault();
       selectedQuote = sel;
+      if (sel && selection && selection.rangeCount > 0) {
+        try { selectedContext = extractSelectionContext(selection.getRangeAt(0)); } catch (_) {}
+      }
       window.echoAPI.showContextMenu({ text: sel, imageSrc });
     }
   });
@@ -1909,9 +2402,10 @@ function wireEvents() {
       return;
     }
     if (action.type === 'readFromHere') {
+      const ctx = { ...selectedContext };
       window.getSelection()?.removeAllRanges();
       $('selection-bar').classList.add('hidden');
-      startSpeech(currentChapterIndex, action.quote);
+      startSpeech(currentChapterIndex, action.quote, null, ctx);
     } else if (action.type === 'highlight') {
       addHighlight(action.quote, '', action.color);
       window.getSelection()?.removeAllRanges();
@@ -1940,9 +2434,10 @@ function wireEvents() {
   };
   $('sel-read').onclick = () => {
     const q = selectedQuote;
+    const ctx = { ...selectedContext };
     window.getSelection()?.removeAllRanges();
     $('selection-bar').classList.add('hidden');
-    startSpeech(currentChapterIndex, q);
+    startSpeech(currentChapterIndex, q, null, ctx);
   };
   $('sel-copy').onclick = () => {
     navigator.clipboard?.writeText(selectedQuote);
@@ -2009,6 +2504,39 @@ function wireEvents() {
       }
     }
   }, { passive: false });
+
+  // Touch swipe paging (for Windows 2-in-1 touchscreens / tablets: vertical overscroll in 上下 mode, horizontal swipe in 左右 mode)
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchStartAtTop = false;
+  let touchStartAtBottom = false;
+  vp.addEventListener('touchstart', (e) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    const maxY = Math.max(vp.scrollHeight - vp.clientHeight, 0);
+    touchStartAtTop = vp.scrollTop <= 14;
+    touchStartAtBottom = vp.scrollTop >= maxY - 14;
+  }, { passive: true });
+  vp.addEventListener('touchend', (e) => {
+    if (!e.changedTouches || e.changedTouches.length !== 1) return;
+    const sel = (window.getSelection() || '').toString().trim();
+    if (sel) return;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    if (isPaginated()) {
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        speech.autoFollow = false;
+        goToPage(currentPageIndex + (dx < 0 ? 1 : -1), true, Math.abs(dx) > 110);
+      }
+    } else {
+      if (touchStartAtBottom && dy < -45 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+        triggerChapterBoundary(true, Math.abs(dy) > 105);
+      } else if (touchStartAtTop && dy > 45 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+        triggerChapterBoundary(false, Math.abs(dy) > 105);
+      }
+    }
+  }, { passive: true });
 
   vp.addEventListener('scroll', () => {
     if (isPaginated()) return;
@@ -2090,7 +2618,13 @@ window.addEventListener('DOMContentLoaded', async () => {
       else if (s.state === 'not-available') showToast('当前已是最新版本');
     });
   }
+  if ($('btn-lang-toggle')) {
+    $('btn-lang-toggle').onclick = () => {
+      setAppLanguage(isEnglishUI() ? 'zhHans' : 'en');
+    };
+  }
   await refreshLibrary();
+  applyLanguageToDOM();
   $('speech-speed').value = String(db.settings.speechSpeed || 1);
   populateVoiceSelect();
 });

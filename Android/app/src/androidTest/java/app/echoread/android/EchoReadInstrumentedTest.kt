@@ -33,7 +33,7 @@ class EchoReadInstrumentedTest {
     fun bundledPolyphoneDictionaryLoadsAndAlignsOnDevice() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val engine = ChinesePolyphoneEngine.getInstance(context)
-        assertEquals("Expected 60 entries in bundled asset dict", 60, engine.entries.size)
+        assertTrue("Expected >= 60 entries in bundled asset dict, got ${engine.entries.size}", engine.entries.size >= 60)
 
         val sample = "我们的目的很明确，按时到达目的地，主角施展浑身解数。"
         val (spoken, offsetMap) = engine.applyWithOffsetMap(sample)

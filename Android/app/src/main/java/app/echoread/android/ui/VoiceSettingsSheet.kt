@@ -21,10 +21,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.echoread.android.core.L10n
 import app.echoread.android.core.ReaderTheme
 import app.echoread.android.speech.CustomTTSClient
 import app.echoread.android.speech.CustomTTSConfig
 import app.echoread.android.speech.OfflineVoicePackManager
+import app.echoread.android.speech.OfflineVoicePackTier
 import app.echoread.android.speech.ReaderSpeechController
 import app.echoread.android.speech.VoiceOption
 import app.echoread.android.speech.VoicePackStatus
@@ -44,6 +46,9 @@ fun VoiceSettingsSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val packStatus by OfflineVoicePackManager.status.collectAsState()
+    val installedTier = remember(packStatus) { OfflineVoicePackManager.installedTier(context) }
+    val femaleLabel = remember(packStatus) { OfflineVoicePackManager.installedFemaleLabel(context) }
+    var lastRequestedTier by remember { mutableStateOf(OfflineVoicePackTier.FAST_MATCHA) }
     val savedCustom by speech.customTTSConfig.collectAsState()
 
     var endpointUrl by remember(savedCustom) { mutableStateOf(savedCustom.endpointUrl) }
@@ -87,13 +92,13 @@ fun VoiceSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "听书音色与离线语音包",
+                text = L10n.t("听书音色与离线语音包", "Voices & Offline Packs"),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = theme.textColor
             )
 
-            // 1. 阅声离线自然语音包（Kokoro v1.1 精简双音色 · Apache-2.0 · 飞行模式永久可用）
+            // 1. 阅声离线自然语音包（双档一键可选）
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = theme.bgColor.copy(alpha = 0.72f)
@@ -108,16 +113,16 @@ fun VoiceSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "阅声极速离线自然女声（Matcha）",
+                            L10n.t("阅声离线自然语音包（双档可选）", "EchoRead Offline Voice Packs"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = theme.textColor
                         )
                         val badge = when (val st = packStatus) {
-                            is VoicePackStatus.Installed -> "已安装 · ${st.sizeMB} MB"
-                            is VoicePackStatus.Downloading -> "下载中"
-                            is VoicePackStatus.Installing -> "解压中"
-                            else -> "约 115 MB"
+                            is VoicePackStatus.Installed -> L10n.t("已安装 · ${st.sizeMB} MB", "Installed · ${st.sizeMB} MB")
+                            is VoicePackStatus.Downloading -> L10n.t("下载中", "Downloading")
+                            is VoicePackStatus.Installing -> L10n.t("解压中", "Installing")
+                            else -> L10n.t("离线永久可用", "100% Offline")
                         }
                         Text(badge, fontSize = 11.sp, color = theme.detailColor, fontWeight = FontWeight.Medium)
                     }
@@ -125,25 +130,47 @@ fun VoiceSettingsSheet(
                     when (val st = packStatus) {
                         is VoicePackStatus.NotInstalled -> {
                             Text(
-                                "基于 Apache-2.0 开源 Matcha 移动端极速模型（手机 CPU 0.3 秒出声、2.0x 倍速不卡），下载后飞行模式永久离线可用。",
+                                L10n.t("飞行模式永久离线可用。按手机性能二选一，也可随时互相切换：", "Works offline even in Airplane Mode. Pick a tier or switch anytime:"),
                                 fontSize = 12.sp,
                                 color = theme.textColor.copy(alpha = 0.68f)
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { OfflineVoicePackManager.startDownload(context) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = theme.detailColor,
-                                        contentColor = theme.bgColor
-                                    )
+                            OfflineVoicePackTier.entries.forEach { tier ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = theme.sideColor.copy(alpha = 0.65f),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("一键下载", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.bgColor)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                            Text(tier.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.textColor)
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(L10n.t("${tier.subtitle} · 约 ${tier.sizeMBHint} MB", "${tier.subtitle} · ~${tier.sizeMBHint} MB"), fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.64f))
+                                        }
+                                        Button(
+                                            onClick = {
+                                                lastRequestedTier = tier
+                                                OfflineVoicePackManager.startDownload(context, tier)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = theme.detailColor,
+                                                contentColor = theme.bgColor
+                                            )
+                                        ) {
+                                            Text(L10n.t("下载", "Download"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.bgColor)
+                                        }
+                                    }
                                 }
-                                OutlinedButton(
-                                    onClick = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) }
-                                ) {
-                                    Text("本地导入 .zip", fontSize = 12.sp, color = theme.textColor)
-                                }
+                            }
+                            OutlinedButton(
+                                onClick = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(L10n.t("或本地导入语音包 .zip", "Or Import Local Voice Pack (.zip)"), fontSize = 12.sp, color = theme.textColor)
                             }
                         }
 
@@ -159,12 +186,12 @@ fun VoiceSettingsSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(st.detail, fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
+                                Text(st.detail, fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f), modifier = Modifier.weight(1f))
                                 OutlinedButton(
                                     onClick = { OfflineVoicePackManager.cancelDownload(context) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
                                 ) {
-                                    Text("取消", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.detailColor)
+                                    Text(L10n.t("取消", "Cancel"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.detailColor)
                                 }
                             }
                         }
@@ -179,14 +206,19 @@ fun VoiceSettingsSheet(
                                     strokeWidth = 2.dp,
                                     color = theme.detailColor
                                 )
-                                Text("正在解压并校验离线模型…", fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
+                                Text(L10n.t("正在解压并校验离线模型…", "Extracting & verifying offline model…"), fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
                             }
                         }
 
                         is VoicePackStatus.Installed -> {
+                            Text(
+                                text = L10n.t("当前已装：${installedTier?.title ?: femaleLabel}", "Installed: ${installedTier?.title ?: femaleLabel}"),
+                                fontSize = 12.sp,
+                                color = theme.textColor.copy(alpha = 0.72f)
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FilterChip(
@@ -195,7 +227,7 @@ fun VoiceSettingsSheet(
                                         onSelectVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
                                         onDismiss()
                                     },
-                                    label = { Text("极速自然女声", fontSize = 12.sp) },
+                                    label = { Text(femaleLabel, fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
                                         selectedLabelColor = theme.detailColor,
@@ -209,12 +241,40 @@ fun VoiceSettingsSheet(
                                             onSelectVoice(OfflineVoicePackManager.MALE_VOICE_ID)
                                             onDismiss()
                                         },
-                                        label = { Text("沉稳男声", fontSize = 12.sp) },
+                                        label = { Text(L10n.t("沉稳男声", "Male Voice"), fontSize = 12.sp) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = theme.detailColor.copy(alpha = 0.2f),
                                             selectedLabelColor = theme.detailColor,
                                             labelColor = theme.textColor
                                         )
+                                    )
+                                }
+                            }
+                            val otherTier = if (installedTier == OfflineVoicePackTier.HD_KOKORO) {
+                                OfflineVoicePackTier.FAST_MATCHA
+                            } else {
+                                OfflineVoicePackTier.HD_KOKORO
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        lastRequestedTier = otherTier
+                                        OfflineVoicePackManager.startDownload(context, otherTier)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        if (otherTier == OfflineVoicePackTier.HD_KOKORO) {
+                                            L10n.t("切换高清双语版 (Kokoro)", "Switch to HD Bilingual (Kokoro)")
+                                        } else {
+                                            L10n.t("切换极速双语版 (Matcha)", "Switch to Fast Bilingual (Matcha)")
+                                        },
+                                        fontSize = 11.sp,
+                                        color = theme.detailColor
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
@@ -226,7 +286,7 @@ fun VoiceSettingsSheet(
                                     }
                                     OfflineVoicePackManager.deleteVoicePack(context)
                                 }) {
-                                    Text("删除", fontSize = 12.sp, color = Color(0xFFD32F2F))
+                                    Text(L10n.t("删除", "Delete"), fontSize = 12.sp, color = Color(0xFFD32F2F))
                                 }
                             }
                         }
@@ -235,18 +295,18 @@ fun VoiceSettingsSheet(
                             Text(st.message, fontSize = 12.sp, color = Color(0xFFD32F2F))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
-                                    onClick = { OfflineVoicePackManager.startDownload(context) },
+                                    onClick = { OfflineVoicePackManager.startDownload(context, lastRequestedTier) },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = theme.detailColor,
                                         contentColor = theme.bgColor
                                     )
                                 ) {
-                                    Text("重试下载", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.bgColor)
+                                    Text(L10n.t("重试下载", "Retry"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = theme.bgColor)
                                 }
                                 OutlinedButton(
                                     onClick = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) }
                                 ) {
-                                    Text("本地导入 .zip", fontSize = 12.sp, color = theme.textColor)
+                                    Text(L10n.t("本地导入 .zip", "Import .zip"), fontSize = 12.sp, color = theme.textColor)
                                 }
                             }
                         }
@@ -274,52 +334,115 @@ fun VoiceSettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "自定义 TTS 接口（OpenAI /v1/audio/speech）",
+                        L10n.t("自定义 TTS 接口（OpenAI /v1/audio/speech）", "Custom TTS API (OpenAI /v1/audio/speech)"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.textColor
                     )
                     Text(
-                        "支持连接本机/局域网 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或云端 API。",
+                        L10n.t(
+                            "支持连接本机/局域网 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或云端 API。",
+                            "Connect to local/LAN Kokoro-FastAPI, VoiceStudio, CosyVoice, Fish Speech, GPT-SoVITS, or cloud APIs."
+                        ),
                         fontSize = 11.sp,
                         color = theme.textColor.copy(alpha = 0.62f)
                     )
+                    val fieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = theme.detailColor,
+                        unfocusedBorderColor = theme.textColor.copy(alpha = 0.25f),
+                        focusedLabelColor = theme.detailColor,
+                        unfocusedLabelColor = theme.textColor.copy(alpha = 0.65f),
+                        cursorColor = theme.detailColor,
+                        focusedTextColor = theme.textColor,
+                        unfocusedTextColor = theme.textColor
+                    )
+                    val actionsRequester = remember { BringIntoViewRequester() }
+                    val urlRequester = remember { BringIntoViewRequester() }
+                    val modelVoiceRequester = remember { BringIntoViewRequester() }
+                    val apiKeyRequester = remember { BringIntoViewRequester() }
+
                     OutlinedTextField(
                         value = endpointUrl,
                         onValueChange = { endpointUrl = it },
-                        label = { Text("接口地址（支持 http://127.0.0.1 或局域网）", fontSize = 11.sp) },
+                        label = { Text(L10n.t("接口地址（支持 http://127.0.0.1 或局域网）", "Endpoint URL (supports localhost or LAN)"), fontSize = 11.sp) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(urlRequester)
+                            .onFocusEvent { st ->
+                                if (st.isFocused) {
+                                    scope.launch {
+                                        delay(220)
+                                        urlRequester.bringIntoView()
+                                    }
+                                }
+                            }
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.bringIntoViewRequester(modelVoiceRequester)
+                    ) {
                         OutlinedTextField(
                             value = modelName,
                             onValueChange = { modelName = it },
                             label = { Text("Model", fontSize = 11.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusEvent { st ->
+                                    if (st.isFocused) {
+                                        scope.launch {
+                                            delay(220)
+                                            modelVoiceRequester.bringIntoView()
+                                        }
+                                    }
+                                }
                         )
                         OutlinedTextField(
                             value = voiceName,
                             onValueChange = { voiceName = it },
-                            label = { Text("Voice 音色名", fontSize = 11.sp) },
+                            label = { Text(L10n.t("Voice 音色名", "Voice Name"), fontSize = 11.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusEvent { st ->
+                                    if (st.isFocused) {
+                                        scope.launch {
+                                            delay(220)
+                                            modelVoiceRequester.bringIntoView()
+                                        }
+                                    }
+                                }
                         )
                     }
                     OutlinedTextField(
                         value = apiKey,
                         onValueChange = { apiKey = it },
-                        label = { Text("API Key（本地服务可留空）", fontSize = 11.sp) },
+                        label = { Text(L10n.t("API Key（本地服务可留空）", "API Key (optional for local servers)"), fontSize = 11.sp) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(apiKeyRequester)
+                            .onFocusEvent { st ->
+                                if (st.isFocused) {
+                                    scope.launch {
+                                        delay(220)
+                                        actionsRequester.bringIntoView()
+                                    }
+                                }
+                            }
                     )
 
                     val draftConfig = CustomTTSConfig(endpointUrl, modelName, voiceName, apiKey)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.bringIntoViewRequester(actionsRequester)
                     ) {
                         OutlinedButton(
                             enabled = draftConfig.isConfigured && !isTestingCustom,
@@ -330,15 +453,15 @@ fun VoiceSettingsSheet(
                                     runCatching {
                                         speech.previewCustomTTS(draftConfig)
                                     }.onSuccess {
-                                        customTestMsg = "✓ 试听成功，接口正常"
+                                        customTestMsg = L10n.t("✓ 试听成功，接口正常", "✓ Preview succeeded")
                                     }.onFailure { err ->
-                                        customTestMsg = "✕ ${err.message ?: "请求失败"}"
+                                        customTestMsg = "✕ ${err.message ?: L10n.t("请求失败", "Request failed")}"
                                     }
                                     isTestingCustom = false
                                 }
                             }
                         ) {
-                            Text(if (isTestingCustom) "测试中…" else "试听测试", fontSize = 12.sp, color = theme.textColor)
+                            Text(if (isTestingCustom) L10n.t("测试中…", "Testing…") else L10n.t("试听测试", "Test Preview"), fontSize = 12.sp, color = theme.textColor)
                         }
 
                         Button(
@@ -354,7 +477,7 @@ fun VoiceSettingsSheet(
                             )
                         ) {
                             Text(
-                                if (selectedVoiceId == CustomTTSClient.VOICE_ID) "当前已启用" else "保存并启用",
+                                if (selectedVoiceId == CustomTTSClient.VOICE_ID) L10n.t("当前已启用", "Active") else L10n.t("保存并启用", "Save & Use"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = theme.bgColor
@@ -372,7 +495,7 @@ fun VoiceSettingsSheet(
                 }
             }
 
-            // 3. 系统离线语音
+            // 3. 声音选择（已下载离线自然语音直接置于顶部，便于一键切换）
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = theme.bgColor.copy(alpha = 0.72f)
@@ -382,11 +505,46 @@ fun VoiceSettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        "Android 系统本地语音",
+                        L10n.t("声音选择", "Select Voice"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = theme.textColor
                     )
+                    if (packStatus.isInstalled) {
+                        val femaleActive = selectedVoiceId == OfflineVoicePackManager.FEMALE_VOICE_ID
+                        TextButton(
+                            onClick = {
+                                onSelectVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = (if (femaleActive) "✓ " else "") + L10n.t("$femaleLabel（已下载 · 离线）", "$femaleLabel (Offline)"),
+                                color = if (femaleActive) theme.detailColor else theme.textColor,
+                                fontWeight = if (femaleActive) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (OfflineVoicePackManager.isMultiSpeakerInstalled(context)) {
+                            val maleActive = selectedVoiceId == OfflineVoicePackManager.MALE_VOICE_ID
+                            TextButton(
+                                onClick = {
+                                    onSelectVoice(OfflineVoicePackManager.MALE_VOICE_ID)
+                                    onDismiss()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = (if (maleActive) "✓ " else "") + L10n.t("沉稳男声（已下载 · 离线）", "Male Voice (Offline)"),
+                                    color = if (maleActive) theme.detailColor else theme.textColor,
+                                    fontWeight = if (maleActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = theme.textColor.copy(alpha = 0.1f))
+                    }
                     TextButton(
                         onClick = {
                             onSelectVoice("")
@@ -395,7 +553,7 @@ fun VoiceSettingsSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = (if (selectedVoiceId.isEmpty()) "✓ " else "") + "系统自动优选",
+                            text = (if (selectedVoiceId.isEmpty()) "✓ " else "") + L10n.t("系统自动优选", "System Auto"),
                             color = if (selectedVoiceId.isEmpty()) theme.detailColor else theme.textColor,
                             modifier = Modifier.fillMaxWidth()
                         )

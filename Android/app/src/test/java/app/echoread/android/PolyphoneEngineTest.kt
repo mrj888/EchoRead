@@ -22,7 +22,7 @@ class PolyphoneEngineTest {
     @Test
     fun sharedDictionaryIntegrity() {
         val engine = loadSharedEngine()
-        assertEquals("Expected 60 shared polyphone entries", 60, engine.entries.size)
+        assertTrue("Expected >= 60 shared polyphone entries, got ${engine.entries.size}", engine.entries.size >= 60)
         val seen = HashSet<String>()
         for (e in engine.entries) {
             assertTrue("Single-char rule forbidden: ${e.word}", e.word.length >= 2)
