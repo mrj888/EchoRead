@@ -61,7 +61,19 @@ class BookStore(private val context: Context) {
     suspend fun importUri(uri: Uri, currentManifest: LibraryDataManifest): Pair<LibraryDataManifest, BookRecord?> =
         withContext(Dispatchers.IO) {
             val displayName = queryDisplayName(uri) ?: "未命名书籍.epub"
-            val ext = displayName.substringAfterLast('.', "epub").lowercase()
+            val rawExt = displayName.substringAfterLast('.', "").lowercase()
+            val mimeExt = when (context.contentResolver.getType(uri)?.lowercase()) {
+                "application/pdf" -> "pdf"
+                "application/epub+zip" -> "epub"
+                "application/vnd.comicbook+zip", "application/x-cbz" -> "cbz"
+                "text/plain" -> "txt"
+                else -> ""
+            }
+            val ext = when {
+                rawExt.isNotEmpty() && BookParser.isSupportedFormat(rawExt) -> rawExt
+                mimeExt.isNotEmpty() -> mimeExt
+                else -> rawExt.ifEmpty { "epub" }
+            }
             val format = if (BookParser.isSupportedFormat(ext)) BookParser.normalizeFormat(ext) else "txt"
             val fallbackTitle = displayName.substringBeforeLast('.').ifBlank { "未命名书籍" }
 

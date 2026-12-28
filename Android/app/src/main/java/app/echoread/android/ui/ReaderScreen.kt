@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -16,9 +17,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,8 +36,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +55,9 @@ import app.echoread.android.speech.ReaderSpeechController
 import app.echoread.android.speech.SpeechPlayState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -79,6 +88,8 @@ fun ReaderScreen(
 
     var parsedBook by remember(book.id) { mutableStateOf<ParsedBook?>(null) }
     var chapterIndex by remember(book.id) { mutableIntStateOf(book.currentChapterIndex) }
+    var scrollFraction by remember(book.id) { mutableDoubleStateOf(book.currentScrollOffset) }
+    var shouldRestoreScroll by remember(book.id) { mutableStateOf(book.currentScrollOffset > 0.005) }
     var pdfPageIndex by remember(book.id) { mutableIntStateOf(book.currentPDFPage) }
     var showChrome by remember { mutableStateOf(true) }
     var activeDrawer by remember { mutableStateOf<DrawerTab?>(null) }
@@ -147,10 +158,15 @@ fun ReaderScreen(
         val curBook = latestBook
         val total = if (curBook.format == "pdf") p.pdfPageCount.coerceAtLeast(1) else p.chapters.size.coerceAtLeast(1)
         val cur = if (curBook.format == "pdf") pdfPageIndex else chapterIndex
-        val frac = ((cur + 1).toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
+        val frac = if (curBook.format == "pdf") {
+            ((cur + 1).toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
+        } else {
+            ((cur.toDouble() + scrollFraction.coerceIn(0.0, 1.0)) / total.toDouble()).coerceIn(0.0, 1.0)
+        }
         onUpdateBook(
             curBook.copy(
                 currentChapterIndex = chapterIndex,
+                currentScrollOffset = scrollFraction.coerceIn(0.0, 1.0),
                 currentPDFPage = pdfPageIndex,
                 totalChapters = total,
                 progressFraction = frac,
@@ -291,8 +307,17 @@ fun ReaderScreen(
                 } else if (book.format == "pdf") {
                     PdfPageViewer(
                         file = bookFile,
+                        pageCount = parsedBook?.pdfPageCount?.coerceAtLeast(1) ?: 1,
                         pageIndex = pdfPageIndex,
-                        onTap = { showChrome = !showChrome }
+                        onPageChanged = { newPage -> pdfPageIndex = newPage },
+                        onTapCenter = { showChrome = !showChrome }
+                    )
+                } else if (book.format == "cbz" || book.format == "cbr") {
+                    ComicCanvasViewer(
+                        chapters = parsedBook?.chapters.orEmpty(),
+                        pageIndex = chapterIndex,
+                        onPageChanged = { newPage -> chapterIndex = newPage },
+                        onTapCenter = { showChrome = !showChrome }
                     )
                 } else if (currentChapter != null) {
                     val htmlDoc = remember(
@@ -321,6 +346,11 @@ fun ReaderScreen(
                         onWebViewReady = { webViewRef = it },
                         onPageFinished = {
                             webPageLoaded = true
+                            if (shouldRestoreScroll && scrollFraction > 0.005) {
+                                shouldRestoreScroll = false
+                                val targetFrac = scrollFraction.coerceIn(0.0, 1.0)
+                                webViewRef?.evaluateJavascript("window.__echoRestoreScroll($targetFrac);", null)
+                            }
                             if (speechState.currentSentence.isNotEmpty()) {
                                 val escaped = escapeJsString(speechState.currentSentence)
                                 val spot = if (settings.speechSpotlightMode) "true" else "false"
@@ -328,7 +358,11 @@ fun ReaderScreen(
                             }
                         },
                         onToggleChrome = { showChrome = !showChrome },
-                        onSelectionChanged = { selectedText = it }
+                        onSelectionChanged = { selectedText = it },
+                        onScrollFractionChanged = { frac ->
+                            scrollFraction = frac
+                            persistCurrentProgress()
+                        }
                     )
                 }
 
@@ -377,8 +411,8 @@ fun ReaderScreen(
                     }
                 }
 
-                // Floating circular "听" button (when chrome is visible, drawer is closed, and speech bar isn't open)
-                if (showChrome && !isSpeechBarVisible && activeDrawer == null && book.format != "pdf") {
+                // Floating circular "听" button (when chrome is visible, drawer is closed, and speech bar isn't open; hidden for PDF & pure-image comics)
+                if (showChrome && !isSpeechBarVisible && activeDrawer == null && book.format != "pdf" && book.format != "cbz" && book.format != "cbr") {
                     Surface(
                         onClick = {
                             activeDrawer = null
@@ -1295,46 +1329,296 @@ private fun DockItem(
 }
 
 @Composable
-private fun PdfPageViewer(file: File, pageIndex: Int, onTap: () -> Unit) {
-    var bitmap by remember(file.absolutePath, pageIndex) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(file.absolutePath, pageIndex) {
-        bitmap = withContext(Dispatchers.IO) {
-            try {
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                    PdfRenderer(pfd).use { renderer ->
-                        if (pageIndex in 0 until renderer.pageCount) {
-                            renderer.openPage(pageIndex).use { page ->
-                                val targetW = 1440
-                                val scale = targetW.toFloat() / page.width.coerceAtLeast(1)
-                                val targetH = (page.height * scale).toInt().coerceAtLeast(1)
-                                val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                                Canvas(bmp).drawColor(android.graphics.Color.WHITE)
-                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                bmp
-                            }
-                        } else null
+private fun PdfPageViewer(
+    file: File,
+    pageCount: Int,
+    pageIndex: Int,
+    onPageChanged: (Int) -> Unit,
+    onTapCenter: () -> Unit
+) {
+    val safeCount = pageCount.coerceAtLeast(1)
+    val pagerState = rememberPagerState(
+        initialPage = pageIndex.coerceIn(0, safeCount - 1),
+        pageCount = { safeCount }
+    )
+    val scope = rememberCoroutineScope()
+    val renderMutex = remember(file.absolutePath) { Mutex() }
+    val bitmapCache = remember(file.absolutePath) {
+        object : LruCache<Int, Bitmap>(5) {}
+    }
+
+    // Open a single PdfRenderer for the lifetime of this viewer (fast & leak-free)
+    val pdfState = remember(file.absolutePath) {
+        try {
+            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = PdfRenderer(pfd)
+            Triple(pfd, renderer, null as String?)
+        } catch (e: Exception) {
+            Triple(null as ParcelFileDescriptor?, null as PdfRenderer?, e.message ?: "PDF 打开失败（可能已加密或文件损坏）")
+        }
+    }
+    DisposableEffect(file.absolutePath) {
+        onDispose {
+            runCatching { pdfState.second?.close() }
+            runCatching { pdfState.first?.close() }
+            bitmapCache.evictAll()
+        }
+    }
+
+    // Sync external page jumps (TOC / slider / bookmark) into pager
+    LaunchedEffect(pageIndex) {
+        val target = pageIndex.coerceIn(0, safeCount - 1)
+        if (pagerState.currentPage != target) {
+            pagerState.scrollToPage(target)
+        }
+    }
+    // Report user swipes back to ReaderScreen for automatic reading position persistence
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != pageIndex) {
+            onPageChanged(pagerState.currentPage)
+        }
+    }
+
+    if (pdfState.third != null || pdfState.second == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures(onTap = { onTapCenter() }) },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = pdfState.third ?: "无法渲染该 PDF 文件",
+                color = Color.Gray,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(24.dp)
+            )
+        }
+        return
+    }
+
+    val renderer = pdfState.second!!
+    suspend fun loadPageBitmap(idx: Int): Bitmap? {
+        bitmapCache.get(idx)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            renderMutex.withLock {
+                bitmapCache.get(idx)?.let { return@withLock it }
+                if (idx !in 0 until renderer.pageCount) return@withLock null
+                try {
+                    renderer.openPage(idx).use { page ->
+                        val maxDim = 2048f
+                        val pw = page.width.coerceAtLeast(1).toFloat()
+                        val ph = page.height.coerceAtLeast(1).toFloat()
+                        val scale = minOf(maxDim / pw, maxDim / ph, 2.5f)
+                        val targetW = (pw * scale).toInt().coerceAtLeast(1)
+                        val targetH = (ph * scale).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                        Canvas(bmp).drawColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmapCache.put(idx, bmp)
+                        bmp
                     }
+                } catch (_: Throwable) {
+                    null
                 }
-            } catch (_: Exception) {
-                null
             }
         }
     }
 
-    Box(
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+        beyondViewportPageCount = 1
+    ) { page ->
+        var bmp by remember(file.absolutePath, page) { mutableStateOf<Bitmap?>(bitmapCache.get(page)) }
+        var scale by remember(page) { mutableFloatStateOf(1f) }
+        var offset by remember(page) { mutableStateOf(Offset.Zero) }
+
+        LaunchedEffect(file.absolutePath, page) {
+            if (bmp == null) {
+                bmp = loadPageBitmap(page)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(page) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.05f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.0f
+                            }
+                        },
+                        onTap = { pos ->
+                            if (scale <= 1.05f) {
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                when {
+                                    pos.x < w * 0.24f && page > 0 ->
+                                        scope.launch { pagerState.animateScrollToPage(page - 1) }
+                                    pos.x > w * 0.76f && page + 1 < safeCount ->
+                                        scope.launch { pagerState.animateScrollToPage(page + 1) }
+                                    else -> onTapCenter()
+                                }
+                            } else {
+                                onTapCenter()
+                            }
+                        }
+                    )
+                }
+                .pointerInput(page) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                        scale = nextScale
+                        offset = if (nextScale > 1.02f) {
+                            Offset(
+                                x = (offset.x + pan.x).coerceIn(-size.width * (nextScale - 1f) / 2f, size.width * (nextScale - 1f) / 2f),
+                                y = (offset.y + pan.y).coerceIn(-size.height * (nextScale - 1f) / 2f, size.height * (nextScale - 1f) / 2f)
+                            )
+                        } else {
+                            Offset.Zero
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val currentBmp = bmp
+            if (currentBmp != null) {
+                Image(
+                    bitmap = currentBmp.asImageBitmap(),
+                    contentDescription = "PDF 第 ${page + 1} 页",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
+                )
+            } else {
+                CircularProgressIndicator()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComicCanvasViewer(
+    chapters: List<BookChapter>,
+    pageIndex: Int,
+    onPageChanged: (Int) -> Unit,
+    onTapCenter: () -> Unit
+) {
+    val safeCount = chapters.size.coerceAtLeast(1)
+    val pagerState = rememberPagerState(
+        initialPage = pageIndex.coerceIn(0, safeCount - 1),
+        pageCount = { safeCount }
+    )
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(pageIndex) {
+        val target = pageIndex.coerceIn(0, safeCount - 1)
+        if (pagerState.currentPage != target) {
+            pagerState.scrollToPage(target)
+        }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != pageIndex) {
+            onPageChanged(pagerState.currentPage)
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) },
-        contentAlignment = Alignment.Center
-    ) {
-        bitmap?.let { bmp ->
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = "PDF 第 ${pageIndex + 1} 页",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(8.dp)
-            )
-        } ?: CircularProgressIndicator()
+            .background(Color.Black),
+        beyondViewportPageCount = 1
+    ) { page ->
+        val chapter = chapters.getOrNull(page)
+        var scale by remember(page) { mutableFloatStateOf(1f) }
+        var offset by remember(page) { mutableStateOf(Offset.Zero) }
+        val bmp = remember(chapter?.htmlBody) {
+            val html = chapter?.htmlBody ?: return@remember null
+            val b64Match = Regex("""base64,([A-Za-z0-9+/=\s]+)""").find(html)
+            val b64 = b64Match?.groupValues?.getOrNull(1)?.replace("\n", "")?.replace("\r", "") ?: return@remember null
+            try {
+                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(page) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.05f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 1.85f
+                            }
+                        },
+                        onTap = { pos ->
+                            if (scale <= 1.05f) {
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                when {
+                                    pos.x < w * 0.24f && page > 0 ->
+                                        scope.launch { pagerState.animateScrollToPage(page - 1) }
+                                    pos.x > w * 0.76f && page + 1 < safeCount ->
+                                        scope.launch { pagerState.animateScrollToPage(page + 1) }
+                                    else -> onTapCenter()
+                                }
+                            } else {
+                                onTapCenter()
+                            }
+                        }
+                    )
+                }
+                .pointerInput(page) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                        scale = nextScale
+                        offset = if (nextScale > 1.02f) {
+                            Offset(
+                                x = (offset.x + pan.x).coerceIn(-size.width * (nextScale - 1f) / 2f, size.width * (nextScale - 1f) / 2f),
+                                y = (offset.y + pan.y).coerceIn(-size.height * (nextScale - 1f) / 2f, size.height * (nextScale - 1f) / 2f)
+                            )
+                        } else {
+                            Offset.Zero
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "漫画第 ${page + 1} 页",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        }
+                )
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
+        }
     }
 }
 
@@ -1345,11 +1629,13 @@ private fun EpubWebView(
     onWebViewReady: (WebView) -> Unit,
     onPageFinished: () -> Unit,
     onToggleChrome: () -> Unit,
-    onSelectionChanged: (String) -> Unit
+    onSelectionChanged: (String) -> Unit,
+    onScrollFractionChanged: (Double) -> Unit
 ) {
     val toggleState by rememberUpdatedState(onToggleChrome)
     val selectionState by rememberUpdatedState(onSelectionChanged)
     val finishedState by rememberUpdatedState(onPageFinished)
+    val scrollState by rememberUpdatedState(onScrollFractionChanged)
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -1368,6 +1654,11 @@ private fun EpubWebView(
                     @JavascriptInterface
                     fun onSelection(text: String) {
                         post { selectionState(text.trim()) }
+                    }
+
+                    @JavascriptInterface
+                    fun onScrollFraction(frac: Double) {
+                        post { scrollState(frac.coerceIn(0.0, 1.0)) }
                     }
                 }, "EchoBridge")
                 webViewClient = object : WebViewClient() {
@@ -1626,6 +1917,30 @@ $bodyHtml
       mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }
+
+  var scrollTimer = null;
+  function reportScroll() {
+    if (!window.EchoBridge || !window.EchoBridge.onScrollFraction) return;
+    var maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    var maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+    var frac = 0;
+    if (maxY > 20) frac = window.scrollY / maxY;
+    else if (maxX > 20) frac = window.scrollX / maxX;
+    window.EchoBridge.onScrollFraction(Math.max(0, Math.min(1, frac)));
+  }
+  window.addEventListener('scroll', function() {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(reportScroll, 450);
+  }, { passive: true });
+  window.__echoRestoreScroll = function(frac) {
+    setTimeout(function() {
+      var f = Math.max(0, Math.min(1, Number(frac) || 0));
+      var maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      var maxX = Math.max(0, document.documentElement.scrollWidth - window.innerWidth);
+      if (maxY > 20) window.scrollTo(0, Math.round(maxY * f));
+      else if (maxX > 20) window.scrollTo(Math.round(maxX * f), 0);
+    }, 80);
+  };
 
   window.addEventListener('resize', function() {
     setTimeout(ensureVisible, 140);

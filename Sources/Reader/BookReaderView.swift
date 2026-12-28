@@ -69,7 +69,12 @@ public struct BookReaderView: View {
 
     @State private var epub: EPUBPublication?
     @State private var pdf: PDFDocument?
+    @State private var comicImageURLs: [URL] = []
+    @State private var comicTwoUp: Bool = false
+    @State private var comicMangaRTL: Bool = false
     @State private var loadError: String?
+
+    private var isComicBook: Bool { !comicImageURLs.isEmpty }
     @State private var chapterIndex: Int = 0
     @State private var pdfPageIndex: Int = 0
     @State private var scrollRatio: Double = 0
@@ -239,7 +244,7 @@ public struct BookReaderView: View {
                         }
                     }
 
-                    if isSpeechBarVisible && showChrome {
+                    if isSpeechBarVisible && showChrome && !isComicBook {
                         Rectangle()
                             .fill(settings.theme.textColor.opacity(0.13))
                             .frame(height: 1)
@@ -765,6 +770,31 @@ public struct BookReaderView: View {
     private var readerCanvas: some View {
         if let loadError {
             ContentUnavailableView(L10n.t("无法打开书籍", "Unable to Open Book"), systemImage: "exclamationmark.triangle", description: Text(loadError))
+        } else if isComicBook {
+            ComicReaderView(
+                imageURLs: comicImageURLs,
+                pageIndex: Binding(
+                    get: { chapterIndex },
+                    set: { newVal in
+                        if newVal != chapterIndex {
+                            chapterIndex = newVal
+                            persistProgress()
+                        }
+                    }
+                ),
+                twoUp: $comicTwoUp,
+                mangaRTL: $comicMangaRTL,
+                isImmersiveFullscreen: Binding(
+                    get: { !showChrome },
+                    set: { showChrome = !$0 }
+                ),
+                onSaveImage: { url in saveBookImage(from: url.absoluteString) },
+                onToggleChrome: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showChrome.toggle()
+                    }
+                }
+            )
         } else if let epub, epub.chapters.indices.contains(chapterIndex) {
             let chapterURL = epub.root.appendingPathComponent(epub.chapters[chapterIndex].resource)
             EPUBReaderWebView(
@@ -4578,6 +4608,13 @@ public struct BookReaderView: View {
             if book.bookFormat == .epub {
                 let pub = try BookStore.openEPUB(for: book)
                 epub = pub
+                let detectedComics = Self.detectComicImageURLs(in: pub)
+                comicImageURLs = detectedComics
+                #if os(macOS)
+                if !detectedComics.isEmpty {
+                    comicTwoUp = (settings.pageLayout == .double)
+                }
+                #endif
                 let target = initialChapterIndex ?? book.currentChapterIndex
                 chapterIndex = min(max(target, 0), max(pub.chapters.count - 1, 0))
                 scrollRatio = initialChapterIndex != nil ? 0 : min(max(book.currentScrollOffset, 0), 1)
@@ -4593,6 +4630,33 @@ public struct BookReaderView: View {
         } catch {
             loadError = error.localizedDescription
         }
+    }
+
+    /// 识别 CBZ 或纯图漫画 EPUB（每章仅含单张图片且无正文），自动启用原生漫画沉浸画布
+    private static func detectComicImageURLs(in pub: EPUBPublication) -> [URL] {
+        guard pub.chapters.count >= 2 else { return [] }
+        let imgRe = try? NSRegularExpression(pattern: #"<img[^>]+src\s*=\s*["']([^"']+)["']"#, options: [.caseInsensitive])
+        let tagRe = try? NSRegularExpression(pattern: #"<[^>]+>"#, options: [])
+        var urls: [URL] = []
+        urls.reserveCapacity(pub.chapters.count)
+        for ch in pub.chapters {
+            let xhtmlURL = pub.root.appendingPathComponent(ch.resource)
+            guard let html = try? String(contentsOf: xhtmlURL, encoding: .utf8) else { return [] }
+            let ns = html as NSString
+            guard let m = imgRe?.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)),
+                  m.numberOfRanges >= 2 else { return [] }
+            let src = ns.substring(with: m.range(at: 1))
+            let imgURL = xhtmlURL.deletingLastPathComponent().appendingPathComponent(src).standardizedFileURL
+            guard FileManager.default.fileExists(atPath: imgURL.path) else { return [] }
+            // 确保章节没有长段正文（排除带插图的普通小说）
+            let stripped = tagRe?.stringByReplacingMatches(in: html, range: NSRange(location: 0, length: ns.length), withTemplate: "") ?? ""
+            let cleanText = stripped
+                .replacingOccurrences(of: ch.title, with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleanText.count > 40 { return [] }
+            urls.append(imgURL)
+        }
+        return urls
     }
 
     private func goToChapter(_ index: Int, scroll: Double = 0) {

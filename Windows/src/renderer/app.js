@@ -385,11 +385,209 @@ function applyReaderSettings() {
   updateReaderChromeVisibility();
 }
 
+const comicState = {
+  twoUp: false,
+  mangaRTL: false,
+  zoom: 1.0,
+  panX: 0,
+  panY: 0,
+  wheelZoom: true,
+  fullscreen: false,
+  dragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  wheelCooldown: 0
+};
+
+function isComicBook() {
+  if (!currentBook || !currentChapters.length) return false;
+  if (currentBook.author === '图集/漫画') return true;
+  if (currentChapters.length < 2) return false;
+  return currentChapters.slice(0, 6).every(c => !(c.text || '').trim() && /<img\b/i.test(c.html || ''));
+}
+
+function getComicVisibleIndices() {
+  const idx = Math.min(Math.max(currentChapterIndex, 0), currentChapters.length - 1);
+  if (!comicState.twoUp || currentChapters.length < 2 || idx === 0) return [idx];
+  const first = (idx % 2 === 1) ? idx : Math.max(1, idx - 1);
+  const second = first + 1;
+  if (second < currentChapters.length) {
+    return comicState.mangaRTL ? [second, first] : [first, second];
+  }
+  return [first];
+}
+
+function stepComicPage(forward) {
+  if (!currentChapters.length) return;
+  const idx = currentChapterIndex;
+  let next = idx;
+  if (!comicState.twoUp) {
+    next = forward ? Math.min(idx + 1, currentChapters.length - 1) : Math.max(idx - 1, 0);
+  } else if (forward) {
+    if (idx === 0) next = Math.min(1, currentChapters.length - 1);
+    else {
+      const first = (idx % 2 === 1) ? idx : Math.max(1, idx - 1);
+      next = Math.min(first + 2, currentChapters.length - 1);
+    }
+  } else {
+    if (idx <= 1) next = 0;
+    else {
+      const first = (idx % 2 === 1) ? idx : Math.max(1, idx - 1);
+      next = Math.max(first - 2, 0);
+    }
+  }
+  if (next !== idx) {
+    currentChapterIndex = next;
+    comicState.zoom = 1.0;
+    comicState.panX = 0;
+    comicState.panY = 0;
+    renderChapter(0);
+    saveProgressNow();
+  }
+}
+
+function applyComicTransform() {
+  const stage = document.getElementById('comic-stage-inner');
+  if (stage) {
+    stage.style.transform = `translate(${comicState.panX}px, ${comicState.panY}px) scale(${comicState.zoom})`;
+  }
+  const zoomBtn = document.getElementById('comic-hud-zoom');
+  if (zoomBtn) zoomBtn.textContent = `${Math.round(comicState.zoom * 100)}%`;
+}
+
+function setComicFullscreen(enable) {
+  comicState.fullscreen = !!enable;
+  const rv = $('reader-view');
+  if (!rv) return;
+  ['reader-sidebar', 'reader-topbar', 'reader-footer', 'speech-bar'].forEach(id => {
+    const el = $(id);
+    if (el) el.style.display = comicState.fullscreen ? 'none' : '';
+  });
+  const fsBtn = document.getElementById('comic-hud-fs');
+  if (fsBtn) fsBtn.textContent = comicState.fullscreen ? '退出全屏 (F)' : '全屏 (F)';
+}
+
+function renderComicCanvas() {
+  const vp = $('reader-viewport');
+  const article = $('reader-article');
+  const speechBar = $('speech-bar');
+  if (speechBar) speechBar.classList.add('hidden');
+  vp.style.background = '#0d0d0f';
+  vp.style.overflow = 'hidden';
+  vp.style.padding = '0';
+
+  const indices = getComicVisibleIndices();
+  const imgTags = indices.map(i => {
+    const m = (currentChapters[i]?.html || '').match(/<img[^>]+src=["']([^"']+)["']/i);
+    const src = m ? m[1] : '';
+    const maxW = indices.length === 2 ? '49.5vw' : '100%';
+    return `<img src="${src}" draggable="false" style="max-width:${maxW};max-height:100%;object-fit:contain;user-select:none;display:block;" />`;
+  }).join('');
+
+  const label = indices.length === 2
+    ? `${Math.min(indices[0], indices[1]) + 1}-${Math.max(indices[0], indices[1]) + 1} / ${currentChapters.length}`
+    : `${indices[0] + 1} / ${currentChapters.length}`;
+
+  article.style.maxWidth = '100%';
+  article.style.width = '100%';
+  article.style.height = '100%';
+  article.style.padding = '0';
+  article.style.margin = '0';
+  article.innerHTML = `
+    <div id="comic-stage" style="position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#0d0d0f;overflow:hidden;cursor:${comicState.zoom > 1.02 ? 'grab' : 'default'};">
+      <div id="comic-stage-inner" style="display:flex;align-items:center;justify-content:center;gap:${comicState.twoUp ? '4px' : '0'};width:100%;height:100%;transition:transform 0.08s ease-out;transform:translate(${comicState.panX}px,${comicState.panY}px) scale(${comicState.zoom});">
+        ${imgTags}
+      </div>
+      <div id="comic-hud" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:rgba(20,20,24,0.82);backdrop-filter:blur(12px);color:#fff;font-size:12px;z-index:90;border:1px solid rgba(255,255,255,0.14);user-select:none;">
+        <button id="comic-hud-prev" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 6px;">◀</button>
+        <span style="min-width:64px;text-align:center;font-variant-numeric:tabular-nums;">${label}</span>
+        <button id="comic-hud-next" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 6px;">▶</button>
+        <span style="opacity:.25">|</span>
+        <button id="comic-hud-twoup" style="background:${comicState.twoUp ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.twoUp ? '双页' : '单页'}</button>
+        <button id="comic-hud-rtl" style="background:${comicState.mangaRTL ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.mangaRTL ? '右→左' : '左→右'}</button>
+        <span style="opacity:.25">|</span>
+        <button id="comic-hud-zout" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 5px;">－</button>
+        <button id="comic-hud-zoom" style="background:none;border:none;color:#fff;cursor:pointer;min-width:40px;">${Math.round(comicState.zoom * 100)}%</button>
+        <button id="comic-hud-zin" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 5px;">＋</button>
+        <span style="opacity:.25">|</span>
+        <button id="comic-hud-wheel" style="background:rgba(255,255,255,0.10);border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.wheelZoom ? '滚轮:缩放' : '滚轮:翻页'}</button>
+        <button id="comic-hud-fs" style="background:rgba(255,255,255,0.14);border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.fullscreen ? '退出全屏 (F)' : '全屏 (F)'}</button>
+      </div>
+    </div>`;
+
+  const stage = document.getElementById('comic-stage');
+  document.getElementById('comic-hud-prev').onclick = () => stepComicPage(comicState.mangaRTL);
+  document.getElementById('comic-hud-next').onclick = () => stepComicPage(!comicState.mangaRTL);
+  document.getElementById('comic-hud-twoup').onclick = () => { comicState.twoUp = !comicState.twoUp; comicState.zoom = 1; comicState.panX = 0; comicState.panY = 0; renderComicCanvas(); };
+  document.getElementById('comic-hud-rtl').onclick = () => { comicState.mangaRTL = !comicState.mangaRTL; renderComicCanvas(); };
+  document.getElementById('comic-hud-zout').onclick = () => { comicState.zoom = Math.max(1, comicState.zoom - 0.25); if (comicState.zoom <= 1.02) { comicState.panX = 0; comicState.panY = 0; } applyComicTransform(); };
+  document.getElementById('comic-hud-zin').onclick = () => { comicState.zoom = Math.min(4, comicState.zoom + 0.25); applyComicTransform(); };
+  document.getElementById('comic-hud-zoom').onclick = () => { comicState.zoom = 1; comicState.panX = 0; comicState.panY = 0; applyComicTransform(); };
+  document.getElementById('comic-hud-wheel').onclick = () => { comicState.wheelZoom = !comicState.wheelZoom; renderComicCanvas(); };
+  document.getElementById('comic-hud-fs').onclick = () => setComicFullscreen(!comicState.fullscreen);
+
+  stage.ondblclick = (e) => {
+    if (e.target.closest('#comic-hud')) return;
+    if (comicState.zoom > 1.05) { comicState.zoom = 1; comicState.panX = 0; comicState.panY = 0; }
+    else { comicState.zoom = 1.85; comicState.panX = 0; comicState.panY = 0; }
+    applyComicTransform();
+  };
+  stage.onwheel = (e) => {
+    e.preventDefault();
+    if (comicState.wheelZoom || e.ctrlKey || e.metaKey) {
+      const delta = e.deltaY < 0 ? 0.14 : -0.14;
+      comicState.zoom = Math.min(4, Math.max(1, comicState.zoom + delta));
+      if (comicState.zoom <= 1.02) { comicState.panX = 0; comicState.panY = 0; }
+      applyComicTransform();
+    } else {
+      const now = Date.now();
+      if (now - comicState.wheelCooldown > 220) {
+        comicState.wheelCooldown = now;
+        stepComicPage(e.deltaY > 0);
+      }
+    }
+  };
+  stage.onmousedown = (e) => {
+    if (e.target.closest('#comic-hud') || comicState.zoom <= 1.02) return;
+    comicState.dragging = true;
+    comicState.dragStartX = e.clientX - comicState.panX;
+    comicState.dragStartY = e.clientY - comicState.panY;
+  };
+  stage.onmousemove = (e) => {
+    if (!comicState.dragging) return;
+    comicState.panX = e.clientX - comicState.dragStartX;
+    comicState.panY = e.clientY - comicState.dragStartY;
+    applyComicTransform();
+  };
+  stage.onmouseup = () => { comicState.dragging = false; };
+  stage.onmouseleave = () => { comicState.dragging = false; };
+
+  updateProgressUI(currentChapterIndex / Math.max(currentChapters.length - 1, 1));
+}
+
 function renderChapter(scrollRatio = 0) {
   if (!currentChapters.length) return;
   const chap = currentChapters[currentChapterIndex];
   $('reader-chapter-title').textContent = chap.title;
   $('footer-chapter-name').textContent = chap.title;
+  if (isComicBook()) {
+    const maxChap = Math.max(currentChapters.length - 1, 0);
+    $('chapter-slider').max = String(maxChap);
+    $('chapter-slider').value = String(currentChapterIndex);
+    $('footer-slider').max = String(maxChap);
+    $('footer-slider').value = String(currentChapterIndex);
+    updateBookmarkButton();
+    renderComicCanvas();
+    return;
+  }
+  $('reader-viewport').style.background = '';
+  $('reader-viewport').style.overflow = '';
+  $('reader-viewport').style.padding = '';
+  $('reader-article').style.maxWidth = '';
+  $('reader-article').style.width = '';
+  $('reader-article').style.height = '';
+  $('reader-article').style.padding = '';
+  $('reader-article').style.margin = '';
   $('reader-article').innerHTML = chap.html;
 
   // Apply paragraph spacing/indent & enforce font inheritance
@@ -1828,6 +2026,12 @@ function wireEvents() {
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (isComicBook() && comicState.zoom > 1.05) {
+        comicState.zoom = 1; comicState.panX = 0; comicState.panY = 0; applyComicTransform(); return;
+      }
+      if (isComicBook() && comicState.fullscreen) {
+        setComicFullscreen(false); return;
+      }
       $('lightbox').classList.add('hidden');
       closeModal();
       return;
@@ -1835,6 +2039,18 @@ function wireEvents() {
     if ($('reader-view').classList.contains('hidden')) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    if (isComicBook()) {
+      const k = e.key.toLowerCase();
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || k === 'd') { e.preventDefault(); stepComicPage(!comicState.mangaRTL); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp' || k === 'a') { e.preventDefault(); stepComicPage(comicState.mangaRTL); return; }
+      if (e.key === ' ') { e.preventDefault(); stepComicPage(!e.shiftKey); return; }
+      if (k === 'f' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setComicFullscreen(!comicState.fullscreen); return; }
+      if (k === '2') { e.preventDefault(); comicState.twoUp = !comicState.twoUp; comicState.zoom = 1; comicState.panX = 0; comicState.panY = 0; renderComicCanvas(); return; }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); comicState.zoom = Math.min(4, comicState.zoom + 0.25); applyComicTransform(); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); comicState.zoom = Math.max(1, comicState.zoom - 0.25); if (comicState.zoom <= 1.02) { comicState.panX = 0; comicState.panY = 0; } applyComicTransform(); return; }
+      if (e.key === '0') { e.preventDefault(); comicState.zoom = 1; comicState.panX = 0; comicState.panY = 0; applyComicTransform(); return; }
+    }
 
     if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();

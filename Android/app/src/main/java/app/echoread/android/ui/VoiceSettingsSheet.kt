@@ -3,7 +3,10 @@ package app.echoread.android.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -24,9 +28,10 @@ import app.echoread.android.speech.OfflineVoicePackManager
 import app.echoread.android.speech.ReaderSpeechController
 import app.echoread.android.speech.VoiceOption
 import app.echoread.android.speech.VoicePackStatus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun VoiceSettingsSheet(
     theme: ReaderTheme,
@@ -60,15 +65,23 @@ fun VoiceSettingsSheet(
         OfflineVoicePackManager.refreshStatus(context)
     }
 
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scrollState = rememberScrollState()
+    val customTtsBringIntoView = remember { BringIntoViewRequester() }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = theme.sideColor,
-        contentColor = theme.textColor
+        contentColor = theme.textColor,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -244,7 +257,17 @@ fun VoiceSettingsSheet(
             // 2. 自定义 TTS 接口（OpenAI /v1/audio/speech 兼容）
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = theme.bgColor.copy(alpha = 0.72f)
+                color = theme.bgColor.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .bringIntoViewRequester(customTtsBringIntoView)
+                    .onFocusEvent { state ->
+                        if (state.hasFocus) {
+                            scope.launch {
+                                delay(220)
+                                customTtsBringIntoView.bringIntoView()
+                            }
+                        }
+                    }
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
