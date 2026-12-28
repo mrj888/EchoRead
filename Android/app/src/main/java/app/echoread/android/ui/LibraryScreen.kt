@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,7 +51,9 @@ fun LibraryScreen(
     onRenameCollection: (String, String) -> Unit,
     onDeleteCollection: (String) -> Unit,
     onMoveBookToCollection: (BookRecord, String) -> Unit,
-    statusMessage: String?
+    statusMessage: String?,
+    hasUpdateBadge: Boolean = false,
+    onCheckUpdateClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val theme = ReaderTheme.fromKey(manifest.settings.theme)
@@ -129,6 +132,24 @@ fun LibraryScreen(
                         color = theme.detailColor,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
+                }
+                IconButton(onClick = onCheckUpdateClick) {
+                    Box {
+                        Icon(
+                            Icons.Default.SystemUpdateAlt,
+                            contentDescription = L10n.t("检查更新", "Check for Updates"),
+                            tint = if (hasUpdateBadge) theme.detailColor else theme.textColor.copy(alpha = 0.78f)
+                        )
+                        if (hasUpdateBadge) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(androidx.compose.ui.graphics.Color(0xFFD32F2F))
+                                    .align(Alignment.TopEnd)
+                            )
+                        }
+                    }
                 }
                 IconButton(onClick = onScanLocalClick) {
                     Icon(Icons.Default.Refresh, contentDescription = L10n.t("扫描本地书库", "Scan Local Library"), tint = theme.textColor.copy(alpha = 0.78f))

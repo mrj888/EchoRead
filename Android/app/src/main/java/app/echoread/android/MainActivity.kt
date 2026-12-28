@@ -1,7 +1,9 @@
 package app.echoread.android
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,8 +11,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -47,14 +57,18 @@ class MainActivity : ComponentActivity() {
                 var statusMessage by remember { mutableStateOf<String?>(null) }
                 val scope = rememberCoroutineScope()
 
-                // Auto-scan local Books/ folder on startup
+                // Auto-scan local Books/ folder & silently check for updates on startup
                 LaunchedEffect(Unit) {
                     val (updated, addedCount) = store.scanLocalLibraryFolder(manifest)
                     if (addedCount > 0) {
                         manifest = updated
                         statusMessage = L10n.t("已自动发现并导入 $addedCount 本本地书籍", "Auto-imported $addedCount local book(s)")
                     }
+                    AndroidAppUpdater.checkForUpdates(this@MainActivity, manual = false)
                 }
+
+                val updateState by AndroidAppUpdater.state.collectAsState()
+                val hasUpdateBadge by AndroidAppUpdater.hasBadge.collectAsState()
 
                 // Apply persisted screen brightness
                 LaunchedEffect(manifest.settings.screenBrightness) {
@@ -205,9 +219,29 @@ class MainActivity : ComponentActivity() {
                             store.saveManifest(next)
                             statusMessage = L10n.t("已移至「$targetGroup」", "Moved to \"$targetGroup\"")
                         },
-                        statusMessage = statusMessage
+                        statusMessage = statusMessage,
+                        hasUpdateBadge = hasUpdateBadge,
+                        onCheckUpdateClick = {
+                            AndroidAppUpdater.checkForUpdates(this@MainActivity, manual = true)
+                        }
                     )
                 }
+
+                val currentTheme = ReaderTheme.fromKey(manifest.settings.theme)
+                AppUpdateDialog(
+                    state = updateState,
+                    theme = currentTheme,
+                    onDownload = { info -> AndroidAppUpdater.startDownload(this@MainActivity, info) },
+                    onInstall = { info, file -> AndroidAppUpdater.triggerInstall(this@MainActivity, info, file) },
+                    onOpenBrowser = { url ->
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    },
+                    onSkip = { tag -> AndroidAppUpdater.skipVersion(this@MainActivity, tag) },
+                    onCancelDownload = { AndroidAppUpdater.cancelDownload() },
+                    onDismiss = { AndroidAppUpdater.dismissDialog() }
+                )
                 }
             }
         }
@@ -232,5 +266,201 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         speech.release()
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    state: AppUpdateState,
+    theme: ReaderTheme,
+    onDownload: (AppReleaseInfo) -> Unit,
+    onInstall: (AppReleaseInfo, java.io.File) -> Unit,
+    onOpenBrowser: (String) -> Unit,
+    onSkip: (String) -> Unit,
+    onCancelDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    when (state) {
+        is AppUpdateState.Idle -> Unit
+
+        is AppUpdateState.Checking -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(L10n.t("检查更新", "Check for Updates")) },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = theme.detailColor)
+                        Text(L10n.t("正在查询最新版本…", "Checking for latest release…"), fontSize = 13.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismiss) { Text(L10n.t("后台运行", "Close")) }
+                }
+            )
+        }
+
+        is AppUpdateState.UpToDate -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(L10n.t("已是最新版本", "Up to Date")) },
+                text = {
+                    Text(
+                        L10n.t(
+                            "当前已是阅声最新版 v${AndroidAppUpdater.currentVersionName()}。",
+                            "EchoRead v${AndroidAppUpdater.currentVersionName()} is the latest version."
+                        ),
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismiss) { Text(L10n.t("好的", "OK")) }
+                }
+            )
+        }
+
+        is AppUpdateState.Available -> {
+            val info = state.info
+            val sizeMB = "%.1f".format(info.apkSizeBytes / (1024f * 1024f))
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(L10n.t("发现新版本 ${info.tagName}", "Update Available: ${info.tagName}")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            L10n.t(
+                                "当前版本 v${AndroidAppUpdater.currentVersionName()} → 新版本 ${info.tagName}（约 $sizeMB MB）",
+                                "Current v${AndroidAppUpdater.currentVersionName()} → ${info.tagName} (~$sizeMB MB)"
+                            ),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = theme.detailColor
+                        )
+                        if (info.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = info.releaseNotes,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState())
+                            )
+                        }
+                        Text(
+                            L10n.t("直接覆盖更新，书库、笔记与离线语音包均会完整保留。", "In-place update preserves your books, notes, and offline voice packs."),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { onDownload(info) },
+                        colors = ButtonDefaults.buttonColors(containerColor = theme.detailColor, contentColor = theme.bgColor)
+                    ) {
+                        Text(L10n.t("立即更新", "Update Now"), color = theme.bgColor)
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { onSkip(info.tagName) }) {
+                            Text(L10n.t("跳过此版", "Skip"))
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(L10n.t("稍后", "Later"))
+                        }
+                    }
+                }
+            )
+        }
+
+        is AppUpdateState.Downloading -> {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(L10n.t("正在下载 ${state.info.tagName}", "Downloading ${state.info.tagName}")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LinearProgressIndicator(
+                            progress = { state.progress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = theme.detailColor
+                        )
+                        Text(state.detail, fontSize = 12.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onCancelDownload) {
+                        Text(L10n.t("取消下载", "Cancel"))
+                    }
+                }
+            )
+        }
+
+        is AppUpdateState.ReadyToInstall -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(L10n.t("更新包已就绪", "Update Ready to Install")) },
+                text = {
+                    Text(
+                        if (state.needsPermission) {
+                            L10n.t(
+                                "请在系统设置中开启「允许来自此来源的应用」权限，返回后点击下方「立即安装」即可完成覆盖升级。",
+                                "Please enable \"Install unknown apps\" for EchoRead in Settings, then return and tap \"Install Now\"."
+                            )
+                        } else {
+                            L10n.t(
+                                "已下载 ${state.info.tagName} 安装包，点击「立即安装」即可原地升级。",
+                                "${state.info.tagName} is downloaded. Tap \"Install Now\" to update."
+                            )
+                        },
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { onInstall(state.info, state.apkFile) },
+                        colors = ButtonDefaults.buttonColors(containerColor = theme.detailColor, contentColor = theme.bgColor)
+                    ) {
+                        Text(L10n.t("立即安装", "Install Now"), color = theme.bgColor)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) { Text(L10n.t("稍后", "Later")) }
+                }
+            )
+        }
+
+        is AppUpdateState.Failed -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(L10n.t("更新提示", "Update Notice")) },
+                text = { Text(state.message, fontSize = 12.sp) },
+                confirmButton = {
+                    val info = state.retryInfo
+                    if (info != null) {
+                        Button(
+                            onClick = { onDownload(info) },
+                            colors = ButtonDefaults.buttonColors(containerColor = theme.detailColor, contentColor = theme.bgColor)
+                        ) {
+                            Text(L10n.t("重试下载", "Retry"), color = theme.bgColor)
+                        }
+                    } else {
+                        TextButton(onClick = onDismiss) { Text(L10n.t("知道了", "OK")) }
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        state.retryInfo?.let { info ->
+                            TextButton(onClick = { onOpenBrowser(info.htmlUrl) }) {
+                                Text(L10n.t("浏览器下载", "Browser"))
+                            }
+                        }
+                        TextButton(onClick = onDismiss) { Text(L10n.t("关闭", "Close")) }
+                    }
+                }
+            )
+        }
     }
 }
