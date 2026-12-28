@@ -38,14 +38,31 @@ public final class SpeechProbe: NSObject, ObservableObject, AVSpeechSynthesizerD
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static func needsCitationOrNoiseCleanup(_ sentence: String) -> Bool {
+        if sentence.range(of: #"(?:\[\d{1,3}\]|〔\d{1,3}〕|[①-⑳†‡])"#, options: .regularExpression) != nil {
+            return true
+        }
+        if sentence.contains("\n") {
+            let lines = sentence.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n")
+            if lines.contains(where: { Self.isNonBodySpeechLine(String($0)) }) {
+                return true
+            }
+        }
+        return false
+    }
+
     public static func segment(_ text: String) -> [SpeechSegment] {
         var raw: [(text: String, range: Range<String.Index>)] = []
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .bySentences) { sentence, range, _, _ in
             guard let sentence, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             if Self.isNonBodySpeechLine(sentence) { return }
-            let cleaned = Self.stripInlineCitations(sentence)
-            guard !cleaned.isEmpty, !Self.isNonBodySpeechLine(cleaned) else { return }
-            raw.append((cleaned, range))
+            if Self.needsCitationOrNoiseCleanup(sentence) {
+                let cleaned = Self.stripInlineCitations(sentence)
+                guard !cleaned.isEmpty, !Self.isNonBodySpeechLine(cleaned) else { return }
+                raw.append((cleaned, range))
+            } else {
+                raw.append((sentence, range))
+            }
         }
         // 修复系统按句切分把括号内感叹号/问号（如「超过18百京（也就是18后面有18个零！）粒稻米。」）
         // 错误拆成两句的问题：若前一句存在未闭合括号，或当前句以右括号开头，则合并回前一句。
