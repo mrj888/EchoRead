@@ -4,11 +4,24 @@ const path = require('path');
 const crypto = require('crypto');
 const JSZip = require('jszip');
 const { parseBookFile, extractPdfChapters } = require('./parsers');
+const { WindowsOfflineVoiceManager } = require('./offline-tts');
 const { toUnifiedManifest, mergeFromUnifiedManifest } = require('./manifest');
 const { autoUpdater } = require('electron-updater');
 
 let mainWindow = null;
 let powerBlockerId = null;
+let offlineVoiceManager = null;
+
+function getOfflineVoiceManager() {
+  if (!offlineVoiceManager) {
+    offlineVoiceManager = new WindowsOfflineVoiceManager(app.getPath('userData'), (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('voicepack:status', status);
+      }
+    });
+  }
+  return offlineVoiceManager;
+}
 
 // ---------- 自动更新（electron-updater，仅打包后的 NSIS 安装版） ----------
 let updateStatus = { state: 'idle' };
@@ -715,6 +728,42 @@ ipcMain.handle('app:check-for-updates', async () => {
   } catch (err) {
     return { state: 'error', message: err && err.message };
   }
+});
+
+// ==================== OFFLINE VOICE PACK (KOKORO 24kHz HD BILINGUAL) ====================
+
+ipcMain.handle('voicepack:status', () => {
+  return getOfflineVoiceManager().getStatus();
+});
+
+ipcMain.handle('voicepack:download', async () => {
+  return getOfflineVoiceManager().startDownload();
+});
+
+ipcMain.handle('voicepack:cancel', () => {
+  return getOfflineVoiceManager().cancelDownload();
+});
+
+ipcMain.handle('voicepack:import-zip', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择阅声离线高清语音包 (.zip)',
+    properties: ['openFile'],
+    filters: [{ name: 'Voice Pack ZIP', extensions: ['zip'] }]
+  });
+  if (res.canceled || !res.filePaths.length) return getOfflineVoiceManager().getStatus();
+  return getOfflineVoiceManager().importLocalZip(res.filePaths[0]);
+});
+
+ipcMain.handle('voicepack:delete', () => {
+  return getOfflineVoiceManager().deleteVoicePack();
+});
+
+ipcMain.handle('voicepack:synthesize', async (_, payload) => {
+  const text = payload && payload.text ? String(payload.text) : '';
+  const voiceId = (payload && payload.voiceId) || 'sherpa:zf_001';
+  const speed = Number(payload && payload.speed) || 1.0;
+  const wavBuf = await getOfflineVoiceManager().synthesizeToWavBuffer(text, voiceId, speed);
+  return new Uint8Array(wavBuf.buffer, wavBuf.byteOffset, wavBuf.byteLength);
 });
 
 ipcMain.on('reader:show-context-menu', (event, payload) => {

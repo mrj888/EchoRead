@@ -28,5 +28,15 @@ contextBridge.exposeInMainWorld('echoAPI', {
   onContextAction: (cb) => {
     ipcRenderer.removeAllListeners('reader:context-action');
     ipcRenderer.on('reader:context-action', (_, payload) => cb(payload));
+  },
+  voicePackStatus: () => ipcRenderer.invoke('voicepack:status'),
+  voicePackDownload: () => ipcRenderer.invoke('voicepack:download'),
+  voicePackCancel: () => ipcRenderer.invoke('voicepack:cancel'),
+  voicePackImportZip: () => ipcRenderer.invoke('voicepack:import-zip'),
+  voicePackDelete: () => ipcRenderer.invoke('voicepack:delete'),
+  voicePackSynthesize: (payload) => ipcRenderer.invoke('voicepack:synthesize', payload),
+  onVoicePackStatus: (cb) => {
+    ipcRenderer.removeAllListeners('voicepack:status');
+    ipcRenderer.on('voicepack:status', (_, payload) => cb(payload));
   }
 });

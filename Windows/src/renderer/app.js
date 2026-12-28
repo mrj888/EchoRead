@@ -167,6 +167,9 @@ let currentNav = 'all';
 let currentBook = null;
 let currentPdfBaseUrl = '';
 let currentChapters = [];
+let offlineVoicePackState = { state: 'not_installed', sizeMB: 0, progress: 0, detail: '' };
+let wasOfflinePackBusy = false;
+let isSettingsModalOpen = false;
 let currentChapterIndex = 0;
 let currentPageIndex = 0;
 let totalPageCount = 1;
@@ -1341,16 +1344,55 @@ function stopCustomAudio() {
   }
 }
 
+const SHERPA_FEMALE_ID = 'sherpa:zf_001';
+const SHERPA_MALE_ID = 'sherpa:zm_009';
+
+function isSherpaOfflineVoice(uri) {
+  return uri === SHERPA_FEMALE_ID || uri === SHERPA_MALE_ID;
+}
+
+async function fetchOfflineKokoroBlob(text, voiceId) {
+  if (!window.echoAPI || typeof window.echoAPI.voicePackSynthesize !== 'function') {
+    throw new Error(t('离线语音引擎不可用', 'Offline voice engine unavailable'));
+  }
+  const bytes = await window.echoAPI.voicePackSynthesize({ text, voiceId, speed: 1.0 });
+  if (!bytes || bytes.byteLength < 64) {
+    throw new Error(t('离线合成未返回有效音频', 'Offline synthesis returned empty audio'));
+  }
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
 function populateVoiceSelect() {
   speech.voices = curatedWindowsVoices();
   const sel = $('speech-voice');
   const current = db?.settings?.speechVoiceURI || '';
-  sel.innerHTML = `<option value="">自动优选（中文书不切英文，英文书自动切英文）</option>`;
+  sel.innerHTML = '';
+
+  if (offlineVoicePackState && offlineVoicePackState.state === 'installed') {
+    const optF = document.createElement('option');
+    optF.value = SHERPA_FEMALE_ID;
+    optF.textContent = t('✨ 离线高清女声 · Kokoro 24kHz（中英）', '✨ Offline HD Female · Kokoro 24kHz (ZH+EN)');
+    if (current === SHERPA_FEMALE_ID) optF.selected = true;
+    sel.appendChild(optF);
+
+    const optM = document.createElement('option');
+    optM.value = SHERPA_MALE_ID;
+    optM.textContent = t('✨ 离线沉稳男声 · Kokoro 24kHz（中英）', '✨ Offline HD Male · Kokoro 24kHz (ZH+EN)');
+    if (current === SHERPA_MALE_ID) optM.selected = true;
+    sel.appendChild(optM);
+  }
+
+  const optAuto = document.createElement('option');
+  optAuto.value = '';
+  optAuto.textContent = t('自动优选（中文书不切英文，英文书自动切英文）', 'System Auto (Matches Book Language)');
+  if (!current) optAuto.selected = true;
+  sel.appendChild(optAuto);
+
   const customCfg = getCustomTTSConfig();
   if (customCfg.url) {
     const opt = document.createElement('option');
     opt.value = 'custom:openai';
-    opt.textContent = `自定义 TTS 接口（${customCfg.voice}）`;
+    opt.textContent = t(`自定义 TTS 接口（${customCfg.voice}）`, `Custom TTS API (${customCfg.voice})`);
     if (current === 'custom:openai') opt.selected = true;
     sel.appendChild(opt);
   }
@@ -1458,8 +1500,14 @@ function speakCurrentSentence() {
   }
 
   const spokenText = speech.isEnglishBook ? sentence : correctChinesePronunciation(sentence);
+  const chosenVoice = db.settings.speechVoiceURI || '';
 
-  if ((db.settings.speechVoiceURI || '') === 'custom:openai') {
+  if (isSherpaOfflineVoice(chosenVoice) && offlineVoicePackState.state === 'installed') {
+    speakCurrentWithOfflineKokoro(spokenText, chosenVoice, speech.index, token);
+    return;
+  }
+
+  if (chosenVoice === 'custom:openai') {
     speakCurrentWithCustomTTS(spokenText, speech.index, token);
     return;
   }
@@ -1479,6 +1527,62 @@ function speakCurrentSentence() {
     if (speech.generation !== token || speech.state !== 'playing') return;
     window.speechSynthesis.speak(u);
   }, 50);
+}
+
+function speakCurrentWithOfflineKokoro(spokenText, voiceId, idx, token) {
+  const playBlob = (blob) => {
+    if (speech.generation !== token || speech.state !== 'playing') return;
+    stopCustomAudio();
+    const url = URL.createObjectURL(blob);
+    speech.customAudioUrl = url;
+    const audio = new Audio(url);
+    audio.playbackRate = db.settings.speechSpeed || 1.0;
+    speech.customAudio = audio;
+    audio.onended = () => {
+      if (speech.generation !== token || speech.state !== 'playing') return;
+      speech.index += 1;
+      speakCurrentSentence();
+    };
+    audio.onerror = () => {
+      if (speech.generation !== token) return;
+      showToast(t('离线高清语音播放失败', 'Offline HD voice playback failed'));
+      pauseSpeech();
+    };
+    audio.play().catch((err) => {
+      if (speech.generation !== token) return;
+      showToast(t('离线高清语音播放失败：', 'Offline HD playback error: ') + (err?.message || err));
+      pauseSpeech();
+    });
+
+    // 后台预取下一句，切句零缝隙
+    const nextIdx = idx + 1;
+    if (nextIdx < speech.segments.length && (!speech.customPrefetch || speech.customPrefetch.idx !== nextIdx || speech.customPrefetch.voiceId !== voiceId)) {
+      const nextRaw = speech.segments[nextIdx];
+      const nextSpoken = speech.isEnglishBook ? nextRaw : correctChinesePronunciation(nextRaw);
+      fetchOfflineKokoroBlob(nextSpoken, voiceId)
+        .then((nextBlob) => {
+          if (speech.generation === token) {
+            speech.customPrefetch = { idx: nextIdx, voiceId, blob: nextBlob };
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  if (speech.customPrefetch && speech.customPrefetch.idx === idx && speech.customPrefetch.voiceId === voiceId && speech.customPrefetch.blob) {
+    const cached = speech.customPrefetch.blob;
+    speech.customPrefetch = null;
+    playBlob(cached);
+    return;
+  }
+
+  fetchOfflineKokoroBlob(spokenText, voiceId)
+    .then(playBlob)
+    .catch((err) => {
+      if (speech.generation !== token) return;
+      showToast(t('离线高清语音合成失败：', 'Offline HD synthesis failed: ') + (err?.message || err));
+      pauseSpeech();
+    });
 }
 
 function speakCurrentWithCustomTTS(spokenText, idx, token) {
@@ -1679,6 +1783,7 @@ function openModal(title, renderFn) {
 }
 
 function closeModal() {
+  isSettingsModalOpen = false;
   $('modal-backdrop').classList.add('hidden');
 }
 
@@ -1889,6 +1994,7 @@ function showNoteEditor(quote, existing = null) {
 }
 
 function showSettingsPanel() {
+  isSettingsModalOpen = true;
   openModal(t('字体、排版与主题', 'Font, Layout & Theme'), (body) => {
     const s = db.settings;
 
@@ -2085,6 +2191,120 @@ function showSettingsPanel() {
     };
     gSpace.append(lhRow, padRow, indentRow);
     body.appendChild(gSpace);
+
+    // 4.4 阅声离线高清双语语音包（Kokoro 24kHz · 女声+男声）
+    const gOfflinePack = document.createElement('div');
+    gOfflinePack.className = 'settings-group';
+    const st = offlineVoicePackState || { state: 'not_installed', sizeMB: 0, progress: 0, detail: '' };
+    const badgeText = st.state === 'installed'
+      ? t(`已安装 · ${st.sizeMB} MB`, `Installed · ${st.sizeMB} MB`)
+      : st.state === 'downloading'
+        ? t('下载中', 'Downloading')
+        : st.state === 'installing'
+          ? t('解压校验中', 'Installing')
+          : t('100% 离线永久可用', '100% Offline');
+    gOfflinePack.innerHTML = `<div class="settings-label" style="display:flex;justify-content:space-between;align-items:center;"><span>${t('阅声离线高清双语语音包 · Kokoro 24kHz', 'EchoRead Offline HD Voice Pack · Kokoro 24kHz')}</span><span style="font-size:11px;opacity:0.85;">${badgeText}</span></div>`;
+
+    const packSub = document.createElement('div');
+    packSub.style.cssText = 'font-size:12px;opacity:0.75;margin-bottom:8px;line-height:1.5;';
+    if (st.state === 'installed') {
+      const activeVoiceLabel = s.speechVoiceURI === SHERPA_FEMALE_ID
+        ? t('高清双语女声（使用中）', 'HD Bilingual Female (Active)')
+        : s.speechVoiceURI === SHERPA_MALE_ID
+          ? t('沉稳男声（使用中）', 'HD Bilingual Male (Active)')
+          : t('已安装，点击下方音色即可启用', 'Installed — pick a voice below to activate');
+      packSub.textContent = `${t('24kHz 中英双语女声 + 沉稳男声，断网永久可用 · ', '24kHz ZH+EN Female & Male, 100% offline · ')}${activeVoiceLabel}`;
+      gOfflinePack.appendChild(packSub);
+
+      const voiceRow = document.createElement('div');
+      voiceRow.className = 'chip-grid';
+      voiceRow.style.gridTemplateColumns = '1fr 1fr';
+      voiceRow.style.marginBottom = '8px';
+
+      const mkVoiceBtn = (vid, labelZh, labelEn) => {
+        const active = s.speechVoiceURI === vid;
+        const btn = document.createElement('button');
+        btn.className = `chip-btn${active ? ' active' : ''}`;
+        btn.style.fontWeight = active ? '600' : '400';
+        btn.textContent = active ? `✓ ${t(labelZh, labelEn)} · ${t('使用中', 'Active')}` : t(labelZh, labelEn);
+        btn.onclick = () => {
+          s.speechVoiceURI = vid;
+          speech.customPrefetch = null;
+          persistDB();
+          populateVoiceSelect();
+          if (speech.state === 'playing') speakCurrentSentence();
+          showToast(t(`已切换为：${labelZh}`, `Switched to: ${labelEn}`));
+          showSettingsPanel();
+        };
+        return btn;
+      };
+      voiceRow.append(
+        mkVoiceBtn(SHERPA_FEMALE_ID, '高清双语女声', 'HD Bilingual Female'),
+        mkVoiceBtn(SHERPA_MALE_ID, '沉稳男声', 'HD Bilingual Male')
+      );
+      gOfflinePack.appendChild(voiceRow);
+
+      const actRow = document.createElement('div');
+      actRow.style.cssText = 'display:flex;justify-content:flex-end;';
+      const delBtn = document.createElement('button');
+      delBtn.className = 'chip-btn';
+      delBtn.style.color = '#dc2626';
+      delBtn.textContent = t('删除语音包', 'Delete Pack');
+      delBtn.onclick = async () => {
+        if (isSherpaOfflineVoice(s.speechVoiceURI)) {
+          s.speechVoiceURI = '';
+          speech.customPrefetch = null;
+          persistDB();
+        }
+        offlineVoicePackState = await window.echoAPI.voicePackDelete();
+        populateVoiceSelect();
+        showSettingsPanel();
+      };
+      actRow.appendChild(delBtn);
+      gOfflinePack.appendChild(actRow);
+    } else if (st.state === 'downloading' || st.state === 'installing') {
+      packSub.textContent = st.detail || t('正在下载…', 'Downloading…');
+      gOfflinePack.appendChild(packSub);
+      const progWrap = document.createElement('div');
+      progWrap.style.cssText = 'width:100%;height:8px;border-radius:999px;background:rgba(128,128,128,0.2);overflow:hidden;margin-bottom:8px;';
+      const progFill = document.createElement('div');
+      progFill.style.cssText = `height:100%;width:${Math.round((st.progress || 0) * 100)}%;background:var(--accent,#4A6C8C);transition:width 0.15s;`;
+      progWrap.appendChild(progFill);
+      gOfflinePack.appendChild(progWrap);
+      if (st.state === 'downloading') {
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'chip-btn';
+        cancelBtn.textContent = t('取消下载', 'Cancel');
+        cancelBtn.onclick = async () => {
+          offlineVoicePackState = await window.echoAPI.voicePackCancel();
+          showSettingsPanel();
+        };
+        gOfflinePack.appendChild(cancelBtn);
+      }
+    } else {
+      packSub.textContent = st.state === 'failed' && st.detail
+        ? st.detail
+        : t('内置 24kHz 高清中英双语女声 + 沉稳男声（约 101 MB，魔搭国内高速 + GitHub 自动回退），下载后断网永久可用。', 'Built-in 24kHz HD ZH+EN Female & Male (~101 MB, auto-mirror download). Works 100% offline once installed.');
+      if (st.state === 'failed') packSub.style.color = '#dc2626';
+      gOfflinePack.appendChild(packSub);
+      const dlRow = document.createElement('div');
+      dlRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'primary-btn';
+      dlBtn.textContent = st.state === 'failed' ? t('重试下载 (101 MB)', 'Retry Download (101 MB)') : t('一键下载高清双语包 (101 MB)', 'Download HD Bilingual Pack (101 MB)');
+      dlBtn.onclick = () => {
+        window.echoAPI.voicePackDownload();
+      };
+      const impBtn = document.createElement('button');
+      impBtn.className = 'chip-btn';
+      impBtn.textContent = t('本地导入 .zip', 'Import .zip');
+      impBtn.onclick = () => {
+        window.echoAPI.voicePackImportZip();
+      };
+      dlRow.append(dlBtn, impBtn);
+      gOfflinePack.appendChild(dlRow);
+    }
+    body.appendChild(gOfflinePack);
 
     // 4.5 自定义 TTS 接口（OpenAI /v1/audio/speech 兼容）
     const gCustomTTS = document.createElement('div');
@@ -2328,6 +2548,7 @@ function wireEvents() {
   };
   $('speech-voice').onchange = (e) => {
     db.settings.speechVoiceURI = e.target.value;
+    speech.customPrefetch = null;
     persistDB();
     if (speech.state === 'playing') speakCurrentSentence();
   };
@@ -2622,6 +2843,38 @@ window.addEventListener('DOMContentLoaded', async () => {
     $('btn-lang-toggle').onclick = () => {
       setAppLanguage(isEnglishUI() ? 'zhHans' : 'en');
     };
+  }
+  if (window.echoAPI && window.echoAPI.onVoicePackStatus) {
+    const applyVoicePackStatus = (st) => {
+      if (!st) return;
+      offlineVoicePackState = st;
+      if (st.state === 'downloading' || st.state === 'installing') {
+        wasOfflinePackBusy = true;
+      } else if (wasOfflinePackBusy && st.state === 'installed') {
+        wasOfflinePackBusy = false;
+        if (db && db.settings) {
+          db.settings.speechVoiceURI = SHERPA_FEMALE_ID;
+          speech.customPrefetch = null;
+          persistDB();
+        }
+        showToast(t('离线高清双语语音包安装完成，已自动切换为高清双语女声', 'Offline HD voice pack installed & activated'));
+      } else if (st.state === 'failed' || st.state === 'not_installed') {
+        wasOfflinePackBusy = false;
+      }
+      populateVoiceSelect();
+      if (isSettingsModalOpen && !$('modal-backdrop').classList.contains('hidden')) {
+        showSettingsPanel();
+      }
+    };
+    window.echoAPI.onVoicePackStatus(applyVoicePackStatus);
+    if (window.echoAPI.voicePackStatus) {
+      window.echoAPI.voicePackStatus().then((st) => {
+        if (st) {
+          offlineVoicePackState = st;
+          populateVoiceSelect();
+        }
+      }).catch(() => {});
+    }
   }
   await refreshLibrary();
   applyLanguageToDOM();
