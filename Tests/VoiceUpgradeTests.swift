@@ -30,7 +30,15 @@ final class VoiceUpgradeTests: XCTestCase {
         )
         XCTAssertEqual(
             SherpaOnnxOfflineTTS.preprocessForKokoro("There are 1000 pages in EchoRead"),
-            "There are 1000 pages in Echo Read"
+            "There are one thousand pages in Echo Read"
+        )
+        XCTAssertEqual(
+            SherpaOnnxOfflineTTS.preprocessForKokoro("Chapter 16 in 2026: v2.4.3 is 100% free."),
+            "Chapter sixteen in twenty twenty six: version two point four point three is one hundred percent free."
+        )
+        XCTAssertEqual(
+            SherpaOnnxOfflineTTS.preprocessForKokoro("On the 21st of May, 1984, it cost $50."),
+            "On the twenty first of May, nineteen eighty four, it cost fifty dollars."
         )
     }
 

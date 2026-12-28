@@ -9,10 +9,10 @@ const THEMES = {
 };
 
 const FONTS = {
-  wenkai: { name: '霞鹜文楷', nameEn: 'WenKai', sub: '温润书卷', subEn: 'Warm Serif', sample: '阅声', css: '"LXGW WenKai Lite", "KaiTi", "STKaiti", serif' },
-  songti: { name: '书卷宋体', nameEn: 'Songti', sub: '精装印刷', subEn: 'Book Print', sample: '阅声', css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif' },
-  inter:  { name: 'Inter 现代', nameEn: 'Inter', sub: '清爽混排', subEn: 'Clean Sans', sample: 'Aa 阅声', css: '"Inter", "Microsoft YaHei UI", "PingFang SC", sans-serif' },
-  kaiti:  { name: '清秀楷体', nameEn: 'Kaiti', sub: '传统手书', subEn: 'Calligraphy', sample: '阅声', css: '"KaiTi", "STKaiti", "LXGW WenKai Lite", serif' }
+  wenkai: { name: '霞鹜文楷', nameEn: 'Georgia',  sub: '温润书卷', subEn: 'Literary Serif', sample: '阅声', sampleEn: 'Aa',     css: '"LXGW WenKai Lite", "KaiTi", "STKaiti", serif',              cssEn: 'Georgia, "Cambria", "Times New Roman", serif' },
+  songti: { name: '书卷宋体', nameEn: 'Palatino', sub: '精装印刷', subEn: 'Classic Print',  sample: '阅声', sampleEn: 'Aa',     css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif',           cssEn: '"Palatino Linotype", "Book Antiqua", Georgia, serif' },
+  inter:  { name: 'Inter 现代', nameEn: 'Inter',  sub: '清爽混排', subEn: 'Clean Sans',     sample: 'Aa 阅声', sampleEn: 'Aa 123', css: '"Inter", "Microsoft YaHei UI", "PingFang SC", sans-serif', cssEn: '"Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif' },
+  kaiti:  { name: '清秀楷体', nameEn: 'Cambria',  sub: '传统手书', subEn: 'Editorial',      sample: '阅声', sampleEn: 'Aa',     css: '"KaiTi", "STKaiti", "LXGW WenKai Lite", serif',              cssEn: '"Cambria", "Garamond", Georgia, serif' }
 };
 
 const FONT_SIZE_PRESETS = [
@@ -466,9 +466,12 @@ function applyReaderSettings() {
   vp.classList.toggle('paginated', paginated);
   $('btn-layout-toggle').classList.toggle('active', s.pageLayout === 'double');
 
-  art.style.fontFamily = font.css;
+  const enMode = isEnglishUI();
+  art.style.fontFamily = enMode ? (font.cssEn || font.css) : font.css;
   art.style.fontWeight = s.fontWeight === 'light' ? '300' : '400';
-  art.style.fontFeatureSettings = '"palt" 1';
+  art.style.fontFeatureSettings = enMode ? '"kern" 1, "liga" 1' : '"palt" 1';
+  art.style.textAlign = enMode ? 'left' : 'justify';
+  art.style.hyphens = enMode ? 'auto' : 'none';
   art.style.fontSize = `${s.fontSize}px`;
   art.style.lineHeight = String(s.lineHeight);
 
@@ -494,8 +497,9 @@ function applyReaderSettings() {
     pdfFrame.style.filter = theme.dark ? 'invert(0.88) hue-rotate(180deg) contrast(0.95)' : 'none';
   }
 
+  const pSpace = (enMode && !s.firstLineIndent) ? Math.max(Number(s.paragraphSpacing) || 0.7, 0.88) : s.paragraphSpacing;
   art.querySelectorAll('p').forEach(p => {
-    p.style.margin = `${s.paragraphSpacing}em 0`;
+    p.style.margin = `${pSpace}em 0`;
     p.style.textIndent = s.firstLineIndent ? '2em' : '0';
   });
 
@@ -841,8 +845,8 @@ function updateProgressUI(ratio) {
   currentBook.progressFraction = frac;
 
   const txt = isPaginated()
-    ? `第 ${currentPageIndex + 1}/${totalPageCount} 页 · 全书 ${pct}%`
-    : `全书 ${pct}%`;
+    ? t(`第 ${currentPageIndex + 1}/${totalPageCount} 页 · 全书 ${pct}%`, `Page ${currentPageIndex + 1}/${totalPageCount} · ${pct}%`)
+    : t(`全书 ${pct}%`, `${pct}%`);
   $('reader-status-text').textContent = txt;
   $('footer-status').textContent = txt;
   persistDB();
@@ -2103,7 +2107,9 @@ function showSettingsPanel() {
     Object.entries(FONTS).forEach(([key, f]) => {
       const btn = document.createElement('button');
       btn.className = `chip-btn${activeFontKey === key ? ' active' : ''}`;
-      btn.innerHTML = `<div style="font-family:${f.css};font-weight:${s.fontWeight === 'light' ? 300 : 400};font-size:17px;margin-bottom:2px;">${f.sample}</div><div>${t(f.name, f.nameEn)}</div><div style="font-size:11px;opacity:0.65;">${t(f.sub, f.subEn)}</div>`;
+      const fCss = isEnglishUI() ? (f.cssEn || f.css) : f.css;
+      const fSample = isEnglishUI() ? (f.sampleEn || 'Aa') : f.sample;
+      btn.innerHTML = `<div style="font-family:${fCss};font-weight:${s.fontWeight === 'light' ? 300 : 400};font-size:17px;margin-bottom:2px;">${fSample}</div><div>${t(f.name, f.nameEn)}</div><div style="font-size:11px;opacity:0.65;">${t(f.sub, f.subEn)}</div>`;
       btn.onclick = () => {
         s.fontFamily = key;
         applyReaderSettings();

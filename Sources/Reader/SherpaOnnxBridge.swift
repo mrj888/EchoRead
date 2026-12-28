@@ -76,9 +76,9 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
             let range = NSRange(result.startIndex..<result.endIndex, in: result)
             result = camelRe.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "$1 $2")
         }
-        // 仅在包含中文字符的句子里做中文数字规范化（纯英文句子保留英文数字读法）
+        // 仅在包含中文字符的句子里做中文数字规范化；纯英文句子将数字转为英文词，防止底层 number-zh.fst 把英文里的数字念成中文
         let hasHan = result.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-        guard hasHan else { return result }
+        guard hasHan else { return expandEnglishNumbers(result) }
 
         // 1. 百分比：如 50% -> 百分之五十，3.5% -> 百分之三点五
         if let pctRe = try? NSRegularExpression(pattern: #"(?<![0-9A-Za-z])(\d+(?:\.\d+)?)%"#) {
@@ -113,6 +113,138 @@ public final class SherpaOnnxOfflineTTS: @unchecked Sendable {
             }
         }
         return result
+    }
+
+    private static func englishIntToWords(_ nInput: Int64) -> String {
+        if nInput == 0 { return "zero" }
+        if nInput < 0 { return "minus " + englishIntToWords(-nInput) }
+        let ones = [
+            "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+            "seventeen", "eighteen", "nineteen"
+        ]
+        let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+        func under1000(_ num: Int) -> String {
+            var parts: [String] = []
+            let h = num / 100
+            let rem = num % 100
+            if h > 0 { parts.append("\(ones[h]) hundred") }
+            if rem >= 20 {
+                let t = tens[rem / 10]
+                let o = ones[rem % 10]
+                parts.append(o.isEmpty ? t : "\(t) \(o)")
+            } else if rem > 0 {
+                parts.append(ones[rem])
+            }
+            return parts.joined(separator: " ")
+        }
+        let scales = ["", "thousand", "million", "billion"]
+        var n = nInput
+        var idx = 0
+        var groups: [String] = []
+        while n > 0 && idx < scales.count {
+            let chunk = Int(n % 1000)
+            if chunk > 0 {
+                let w = under1000(chunk)
+                groups.append(scales[idx].isEmpty ? w : "\(w) \(scales[idx])")
+            }
+            n /= 1000
+            idx += 1
+        }
+        return groups.reversed().joined(separator: " ")
+    }
+
+    private static func englishDecimalToWords(_ raw: String) -> String {
+        let segs = raw.split(separator: ".").map(String.init)
+        guard let firstStr = segs.first else { return raw }
+        let first = englishIntToWords(Int64(firstStr) ?? 0)
+        let rest = segs.dropFirst().map { part -> String in
+            if segs.count > 2 {
+                return englishIntToWords(Int64(part) ?? 0)
+            }
+            return part.compactMap { ch -> String? in
+                guard let d = ch.wholeNumberValue else { return nil }
+                return englishIntToWords(Int64(d))
+            }.joined(separator: " ")
+        }
+        return ([first] + rest).joined(separator: " point ")
+    }
+
+    /// 将纯英文句子中的阿拉伯数字/年份/百分比/序数/版本号转为英文词，避免 number-zh.fst 误念成中文
+    public static func expandEnglishNumbers(_ text: String) -> String {
+        guard text.contains(where: { $0.isASCII && $0.isNumber }) else { return text }
+        var out = text
+
+        func replaceRegex(_ pattern: String, options: NSRegularExpression.Options = [], transform: (NSTextCheckingResult, String) -> String?) {
+            guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return }
+            let matches = re.matches(in: out, range: NSRange(out.startIndex..<out.endIndex, in: out))
+            for m in matches.reversed() {
+                guard let fullRange = Range(m.range, in: out) else { continue }
+                if let rep = transform(m, out) {
+                    out.replaceSubrange(fullRange, with: rep)
+                }
+            }
+        }
+
+        // Version numbers: v2.4.3
+        replaceRegex(#"\bv(\d+(?:\.\d+)+)\b"#, options: .caseInsensitive) { m, s in
+            guard let r = Range(m.range(at: 1), in: s) else { return nil }
+            return "version " + englishDecimalToWords(String(s[r]))
+        }
+        // Decimals & multi-dot numbers: 3.14, 2.4.3
+        replaceRegex(#"(?<![0-9.])(\d+\.\d+(?:\.\d+)*)(?![0-9.])"#) { m, s in
+            guard let r = Range(m.range(at: 1), in: s) else { return nil }
+            return englishDecimalToWords(String(s[r]))
+        }
+        // Percentages: 100%
+        replaceRegex(#"(?<![0-9])(\d{1,3}(?:,\d{3})*|\d+)%"#) { m, s in
+            guard let r = Range(m.range(at: 1), in: s),
+                  let n = Int64(String(s[r]).replacingOccurrences(of: ",", with: "")) else { return nil }
+            return "\(englishIntToWords(n)) percent"
+        }
+        // USD currency: $50
+        replaceRegex(#"\$(\d{1,3}(?:,\d{3})*|\d+)"#) { m, s in
+            guard let r = Range(m.range(at: 1), in: s),
+                  let n = Int64(String(s[r]).replacingOccurrences(of: ",", with: "")) else { return nil }
+            return "\(englishIntToWords(n)) \(n == 1 ? "dollar" : "dollars")"
+        }
+        // Ordinals: 1st, 2nd, 3rd, 21st
+        replaceRegex(#"\b(\d{1,4})(st|nd|rd|th)\b"#, options: .caseInsensitive) { m, s in
+            guard let r = Range(m.range(at: 1), in: s),
+                  let n = Int(s[r]), (1...9999).contains(n) else { return nil }
+            var parts = englishIntToWords(Int64(n)).split(separator: " ").map(String.init)
+            guard let last = parts.last else { return nil }
+            let special: [String: String] = [
+                "one": "first", "two": "second", "three": "third", "five": "fifth",
+                "eight": "eighth", "nine": "ninth", "twelve": "twelfth"
+            ]
+            if let sp = special[last] {
+                parts[parts.count - 1] = sp
+            } else if last.hasSuffix("y") {
+                parts[parts.count - 1] = String(last.dropLast()) + "ieth"
+            } else {
+                parts[parts.count - 1] = last + "th"
+            }
+            return parts.joined(separator: " ")
+        }
+        // Years: 1900-2099
+        replaceRegex(#"(?<![0-9,])(19\d{2}|20\d{2})(?![0-9])(?!,\d)"#) { m, s in
+            guard let r = Range(m.range(at: 1), in: s), let y = Int(s[r]) else { return nil }
+            let hi = y / 100
+            let lo = y % 100
+            if y == 2000 { return "two thousand" }
+            if (2001...2009).contains(y) { return "two thousand \(englishIntToWords(Int64(lo)))" }
+            if lo == 0 { return "\(englishIntToWords(Int64(hi))) hundred" }
+            if lo < 10 { return "\(englishIntToWords(Int64(hi))) oh \(englishIntToWords(Int64(lo)))" }
+            return "\(englishIntToWords(Int64(hi))) \(englishIntToWords(Int64(lo)))"
+        }
+        // Comma-formatted & plain integers
+        replaceRegex(#"(?<![0-9])(\d{1,3}(?:,\d{3})+|\d{1,9})(?![0-9])"#) { m, s in
+            guard let r = Range(m.range(at: 1), in: s),
+                  let n = Int64(String(s[r]).replacingOccurrences(of: ",", with: "")) else { return nil }
+            return englishIntToWords(n)
+        }
+        return out
     }
 
     private static func digitToHan(_ ch: Character) -> String {

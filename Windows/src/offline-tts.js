@@ -91,17 +91,102 @@ function ensureKokoroEnglishPatched(dir) {
  * (e.g. "（Mac / iPhone / Windows）", "「Markdown」", "EPUB/PDF") so sherpa-onnx v2.x
  * lexicon tokenizer never glues punctuation to English words as OOV.
  */
+function englishIntToWords(nInput) {
+  let n = Math.floor(Number(nInput));
+  if (!Number.isFinite(n)) return String(nInput);
+  if (n === 0) return 'zero';
+  if (n < 0) return 'minus ' + englishIntToWords(-n);
+  const ones = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+    'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  const under1000 = (num) => {
+    const parts = [];
+    const h = Math.floor(num / 100);
+    const rem = num % 100;
+    if (h > 0) parts.push(`${ones[h]} hundred`);
+    if (rem >= 20) {
+      const t = tens[Math.floor(rem / 10)];
+      const o = ones[rem % 10];
+      parts.push(o ? `${t} ${o}` : t);
+    } else if (rem > 0) {
+      parts.push(ones[rem]);
+    }
+    return parts.join(' ');
+  };
+  const scales = ['', 'thousand', 'million', 'billion'];
+  const groups = [];
+  let idx = 0;
+  while (n > 0 && idx < scales.length) {
+    const chunk = n % 1000;
+    if (chunk > 0) {
+      const w = under1000(chunk);
+      groups.push(scales[idx] ? `${w} ${scales[idx]}` : w);
+    }
+    n = Math.floor(n / 1000);
+    idx++;
+  }
+  return groups.reverse().join(' ');
+}
+
+function englishDecimalToWords(raw) {
+  const segs = String(raw).split('.');
+  const first = englishIntToWords(parseInt(segs[0], 10) || 0);
+  const rest = segs.slice(1).map((part) => (
+    segs.length > 2
+      ? englishIntToWords(parseInt(part, 10) || 0)
+      : part.split('').map((c) => englishIntToWords(parseInt(c, 10) || 0)).join(' ')
+  ));
+  return [first, ...rest].join(' point ');
+}
+
+function expandEnglishNumbers(text) {
+  if (!/\d/.test(text)) return text;
+  let out = text;
+  out = out.replace(/\bv(\d+(?:\.\d+)+)\b/gi, (_, ver) => `version ${englishDecimalToWords(ver)}`);
+  out = out.replace(/(?<![0-9.])(\d+\.\d+(?:\.\d+)*)(?![0-9.])/g, (_, dec) => englishDecimalToWords(dec));
+  out = out.replace(/(?<![0-9])(\d{1,3}(?:,\d{3})*|\d+)%/g, (_, num) => `${englishIntToWords(parseInt(num.replace(/,/g, ''), 10))} percent`);
+  out = out.replace(/\$(\d{1,3}(?:,\d{3})*|\d+)/g, (_, num) => {
+    const n = parseInt(num.replace(/,/g, ''), 10);
+    return `${englishIntToWords(n)} ${n === 1 ? 'dollar' : 'dollars'}`;
+  });
+  out = out.replace(/\b(\d{1,4})(st|nd|rd|th)\b/gi, (m, num) => {
+    const n = parseInt(num, 10);
+    if (!Number.isFinite(n) || n < 1 || n > 9999) return m;
+    const base = englishIntToWords(n).split(' ');
+    const last = base[base.length - 1];
+    const special = { one: 'first', two: 'second', three: 'third', five: 'fifth', eight: 'eighth', nine: 'ninth', twelve: 'twelfth' };
+    base[base.length - 1] = special[last] || (last.endsWith('y') ? last.slice(0, -1) + 'ieth' : last + 'th');
+    return base.join(' ');
+  });
+  out = out.replace(/(?<![0-9,])(19\d{2}|20\d{2})(?![0-9])(?!,\d)/g, (_, yr) => {
+    const y = parseInt(yr, 10);
+    const hi = Math.floor(y / 100);
+    const lo = y % 100;
+    if (y === 2000) return 'two thousand';
+    if (y >= 2001 && y <= 2009) return `two thousand ${englishIntToWords(lo)}`;
+    if (lo === 0) return `${englishIntToWords(hi)} hundred`;
+    if (lo < 10) return `${englishIntToWords(hi)} oh ${englishIntToWords(lo)}`;
+    return `${englishIntToWords(hi)} ${englishIntToWords(lo)}`;
+  });
+  out = out.replace(/(?<![0-9])(\d{1,3}(?:,\d{3})+|\d{1,9})(?![0-9])/g, (_, num) => englishIntToWords(parseInt(num.replace(/,/g, ''), 10)));
+  return out.replace(/[ \t]{2,}/g, ' ').trim();
+}
+
 function preprocessForKokoro(raw) {
   let text = String(raw || '');
+  const hasHan = /[\u4E00-\u9FFF]/.test(text);
   text = text.replace(/([a-z])([A-Z])/g, '$1 $2');
-  text = text.replace(/（/g, ' ( ').replace(/）/g, ' ) ').replace(/、/g, '，');
+  text = text.replace(/（/g, ' ( ').replace(/）/g, ' ) ').replace(/、/g, hasHan ? '，' : ',');
   text = text.replace(/·/g, ' ');
-  text = text.replace(/\//g, '，');
+  text = text.replace(/\//g, hasHan ? '，' : ' ');
   text = text.replace(/([^\x00-\x7F])([A-Za-z])/g, '$1 $2');
   text = text.replace(/([A-Za-z])([^\x00-\x7F])/g, '$1 $2');
   text = text.replace(/([(\["'「『（【《])([A-Za-z])/g, '$1 $2');
   text = text.replace(/([A-Za-z])([)\]"'」』）】》])/g, '$1 $2');
   text = text.replace(/[ \t]{2,}/g, ' ').trim();
+  if (!hasHan) {
+    text = expandEnglishNumbers(text);
+  }
   return text;
 }
 
@@ -478,6 +563,7 @@ module.exports = {
   MIRROR_URLS,
   WindowsOfflineVoiceManager,
   preprocessForKokoro,
+  expandEnglishNumbers,
   trimEdgeSilence,
   encodeWavPcm16,
   ensureKokoroEnglishPatched,

@@ -1089,10 +1089,10 @@ fun ReaderScreen(
                                             ) {
                                                 Text(
                                                     text = when (ff) {
-                                                        ReaderFontFamily.WENKAI -> L10n.t("文楷", "WenKai")
-                                                        ReaderFontFamily.SONGTI -> L10n.t("宋体", "Songti")
+                                                        ReaderFontFamily.WENKAI -> L10n.t("文楷", "Georgia")
+                                                        ReaderFontFamily.SONGTI -> L10n.t("宋体", "Palatino")
                                                         ReaderFontFamily.INTER -> "Inter"
-                                                        ReaderFontFamily.KAITI -> L10n.t("楷体", "Kaiti")
+                                                        ReaderFontFamily.KAITI -> L10n.t("楷体", "Baskerville")
                                                     },
                                                     fontSize = 12.sp,
                                                     color = if (active) theme.detailColor else theme.textColor,
@@ -2859,7 +2859,15 @@ private fun buildReaderHtml(
     hasPrevChapter: Boolean = true,
     hasNextChapter: Boolean = true
 ): String {
+    val isEn = L10n.isEnglish
     val indentCss = if (settings.firstLineIndent) "2em" else "0"
+    val paragraphBottomEm = if (isEn && !settings.firstLineIndent) maxOf(settings.paragraphSpacing, 0.85) else settings.paragraphSpacing
+    val textAlignCss = if (isEn) "left" else "justify"
+    val englishTypographyCss = if (isEn) {
+        "font-kerning: normal; font-variant-ligatures: common-ligatures; text-rendering: optimizeLegibility; -webkit-hyphens: auto; hyphens: auto; overflow-wrap: break-word;"
+    } else {
+        "word-break: break-word;"
+    }
     val fontWeightCss = ReaderFontWeight.fromKey(settings.fontWeight).cssWeight
     val isPaginated = ReaderTurnMode.fromKey(settings.turnMode) == ReaderTurnMode.PAGINATED
     val hlStyle = HighlightStyle.fromKey(settings.highlightStyle)
@@ -2947,14 +2955,13 @@ private fun buildReaderHtml(
     font-size: ${settings.fontSize}px;
     line-height: ${settings.lineHeight};
     -webkit-font-smoothing: antialiased;
-  }
-  body {
-    word-break: break-word;
+    $englishTypographyCss
   }
   $paginatedCss
   p {
     text-indent: $indentCss;
-    margin: 0 0 ${settings.paragraphSpacing}em 0;
+    text-align: $textAlignCss;
+    margin: 0 0 ${paragraphBottomEm}em 0;
     transition: opacity 0.22s ease;
   }
   img { max-width: 100%; height: auto; border-radius: 6px; }

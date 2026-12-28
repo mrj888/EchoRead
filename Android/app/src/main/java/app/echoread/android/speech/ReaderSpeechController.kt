@@ -436,7 +436,11 @@ class ReaderSpeechController(private val context: Context) {
         val customVoice = if (voiceId.isNotEmpty()) {
             try { engine.voices?.firstOrNull { it.name == voiceId } } catch (_: Exception) { null }
         } else null
-        if (customVoice != null) {
+        val customMatchesLang = customVoice != null && (
+            if (isEnglishBook) customVoice.locale?.language.equals("en", ignoreCase = true)
+            else customVoice.locale?.language.equals("zh", ignoreCase = true)
+        )
+        if (customVoice != null && customMatchesLang) {
             engine.voice = customVoice
         } else {
             engine.language = if (isEnglishBook) Locale.US else Locale.SIMPLIFIED_CHINESE

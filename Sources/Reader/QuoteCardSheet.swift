@@ -64,15 +64,24 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .wenkai:   return L10n.t("文楷", "WenKai")
-        case .songti:   return L10n.t("宋体", "Serif")
-        case .kaiti:    return L10n.t("楷体", "Kaiti")
-        case .fangsong: return L10n.t("仿宋", "FangSong")
+        case .wenkai:   return L10n.t("文楷", "New York")
+        case .songti:   return L10n.t("宋体", "Georgia")
+        case .kaiti:    return L10n.t("楷体", "Baskerville")
+        case .fangsong: return L10n.t("仿宋", "Palatino")
         case .pingfang: return L10n.t("黑体", "Sans")
         }
     }
 
     public func font(size: CGFloat) -> Font {
+        if L10n.isEnglish {
+            switch self {
+            case .wenkai:   return .system(size: size, weight: .regular, design: .serif)
+            case .songti:   return .custom("Georgia", size: size)
+            case .kaiti:    return .custom("Baskerville", size: size)
+            case .fangsong: return .custom("Palatino-Roman", size: size)
+            case .pingfang: return .system(size: size, weight: .light, design: .default)
+            }
+        }
         switch self {
         case .wenkai:   return .custom("LXGWWenKaiLite-Regular", size: size)
         case .songti:   return .custom("STSongti-SC-Light", size: size)
@@ -83,6 +92,15 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
     }
 
     public func titleFont(size: CGFloat) -> Font {
+        if L10n.isEnglish {
+            switch self {
+            case .wenkai:   return .system(size: size, weight: .semibold, design: .serif)
+            case .songti:   return .custom("Georgia", size: size)
+            case .kaiti:    return .custom("Baskerville", size: size)
+            case .fangsong: return .custom("Palatino-Roman", size: size)
+            case .pingfang: return .system(size: size, weight: .medium, design: .default)
+            }
+        }
         switch self {
         case .wenkai:   return .custom("LXGWWenKaiLite-Regular", size: size)
         case .songti:   return .custom("STSongti-SC-Regular", size: size)

@@ -715,15 +715,31 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         return latinCount >= 40 && hanCount * 10 < latinCount
     }
 
+    private static func isEnglishDominantSentence(_ sentence: String) -> Bool {
+        var hanCount = 0
+        var latinCount = 0
+        for scalar in sentence.unicodeScalars {
+            let v = scalar.value
+            if (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v) {
+                hanCount += 1
+            } else if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
+                latinCount += 1
+            }
+        }
+        return latinCount >= 6 && hanCount == 0
+    }
+
     private func resolveVoice(for sentence: String) -> AVSpeechSynthesisVoice? {
+        let useEnglish = isEnglishBook || Self.isEnglishDominantSentence(sentence)
         if !selectedVoiceIdentifier.isEmpty,
            let chosen = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier) {
-            if isEnglishBook || chosen.language.hasPrefix("zh") {
+            let matchesLang = useEnglish ? chosen.language.hasPrefix("en") : chosen.language.hasPrefix("zh")
+            if matchesLang {
                 return chosen
             }
         }
         let curated = Self.curatedVoices()
-        if !isEnglishBook {
+        if !useEnglish {
             if let bestZh = curated.first(where: { $0.language.hasPrefix("zh") }),
                let voice = AVSpeechSynthesisVoice(identifier: bestZh.id) {
                 return voice

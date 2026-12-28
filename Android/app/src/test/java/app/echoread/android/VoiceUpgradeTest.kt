@@ -36,8 +36,16 @@ class VoiceUpgradeTest {
             SherpaOnnxEngine.preprocessForKokoro("他存了1000元，在2026年增长了98.5%。")
         )
         assertEquals(
-            "There are 1000 pages in Echo Read",
+            "There are one thousand pages in Echo Read",
             SherpaOnnxEngine.preprocessForKokoro("There are 1000 pages in EchoRead")
+        )
+        assertEquals(
+            "Chapter sixteen in twenty twenty six: version two point four point three is one hundred percent free.",
+            SherpaOnnxEngine.preprocessForKokoro("Chapter 16 in 2026: v2.4.3 is 100% free.")
+        )
+        assertEquals(
+            "On the twenty first of May, nineteen eighty four, it cost fifty dollars.",
+            SherpaOnnxEngine.preprocessForKokoro("On the 21st of May, 1984, it cost $50.")
         )
     }
 

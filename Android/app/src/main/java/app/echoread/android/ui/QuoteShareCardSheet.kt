@@ -253,6 +253,7 @@ private fun saveQuoteCardPng(context: Context, bitmap: Bitmap, fileName: String)
 }
 
 private fun loadWenKaiTypeface(context: Context): Typeface {
+    if (L10n.isEnglish) return Typeface.SERIF
     return try {
         Typeface.createFromAsset(context.assets, "fonts/LXGWWenKaiLite-Regular.ttf")
     } catch (_: Exception) {

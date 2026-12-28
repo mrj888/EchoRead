@@ -551,6 +551,124 @@ object SherpaOnnxEngine {
     private val yearRegex = Regex("(?<![0-9])(19\\d{2}|20\\d{2})(?=年)")
     private val numRegex = Regex("(?<![0-9A-Za-z.])([1-9]\\d{0,7}(?:\\.\\d+)?|0\\.\\d+)(?![0-9A-Za-z.])")
 
+    private fun englishIntToWords(nInput: Long): String {
+        if (nInput == 0L) return "zero"
+        if (nInput < 0L) return "minus " + englishIntToWords(-nInput)
+        val ones = arrayOf(
+            "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+            "seventeen", "eighteen", "nineteen"
+        )
+        val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+        fun under1000(num: Int): String {
+            val parts = mutableListOf<String>()
+            val h = num / 100
+            val rem = num % 100
+            if (h > 0) parts.add("${ones[h]} hundred")
+            if (rem >= 20) {
+                val t = tens[rem / 10]
+                val o = ones[rem % 10]
+                parts.add(if (o.isNotEmpty()) "$t $o" else t)
+            } else if (rem > 0) {
+                parts.add(ones[rem])
+            }
+            return parts.joinToString(" ")
+        }
+        val scales = arrayOf("", "thousand", "million", "billion")
+        var n = nInput
+        var idx = 0
+        val groups = mutableListOf<String>()
+        while (n > 0L && idx < scales.size) {
+            val chunk = (n % 1000L).toInt()
+            if (chunk > 0) {
+                val words = under1000(chunk)
+                groups.add(if (scales[idx].isNotEmpty()) "$words ${scales[idx]}" else words)
+            }
+            n /= 1000L
+            idx++
+        }
+        return groups.reversed().joinToString(" ")
+    }
+
+    private fun englishOrdinalToWords(num: Int): String {
+        val base = englishIntToWords(num.toLong())
+        val special = mapOf(
+            "one" to "first", "two" to "second", "three" to "third", "five" to "fifth",
+            "eight" to "eighth", "nine" to "ninth", "twelve" to "twelfth"
+        )
+        val parts = base.split(" ").toMutableList()
+        val last = parts.lastOrNull() ?: return base
+        parts[parts.lastIndex] = special[last] ?: when {
+            last.endsWith("y") -> last.dropLast(1) + "ieth"
+            else -> last + "th"
+        }
+        return parts.joinToString(" ")
+    }
+
+    private fun englishDecimalToWords(raw: String): String {
+        val segs = raw.split(".")
+        val first = englishIntToWords(segs[0].toLongOrNull() ?: 0L)
+        val rest = segs.drop(1).map { part ->
+            if (segs.size > 2) {
+                englishIntToWords(part.toLongOrNull() ?: 0L)
+            } else {
+                part.map { c -> englishIntToWords((c - '0').toLong()) }.joinToString(" ")
+            }
+        }
+        return (listOf(first) + rest).joinToString(" point ")
+    }
+
+    /**
+     * Expand Arabic numerals in English-only sentences into English words before sherpa-onnx
+     * sees them, preventing Chinese ruleFsts (number-zh.fst / date-zh.fst) from reading
+     * English numbers like "16", "2026", "2.4.3", or "100%" in Chinese.
+     */
+    fun expandEnglishNumbers(text: String): String {
+        if (!text.any { it.isDigit() }) return text
+        var out = text
+        // Version / multi-dot numbers: v2.4.3 or 2.4.3
+        out = Regex("\\bv(\\d+(?:\\.\\d+)+)\\b", RegexOption.IGNORE_CASE).replace(out) {
+            "version " + englishDecimalToWords(it.groupValues[1])
+        }
+        out = Regex("(?<![0-9.])(\\d+\\.\\d+(?:\\.\\d+)*)(?![0-9.])").replace(out) {
+            englishDecimalToWords(it.groupValues[1])
+        }
+        // Percentages: 100%
+        out = Regex("(?<![0-9])(\\d{1,3}(?:,\\d{3})*|\\d+)%").replace(out) {
+            val n = it.groupValues[1].replace(",", "").toLongOrNull()
+            if (n != null) "${englishIntToWords(n)} percent" else it.value
+        }
+        // USD currency: $50
+        out = Regex("\\$(\\d{1,3}(?:,\\d{3})*|\\d+)").replace(out) {
+            val n = it.groupValues[1].replace(",", "").toLongOrNull()
+            if (n != null) "${englishIntToWords(n)} ${if (n == 1L) "dollar" else "dollars"}" else it.value
+        }
+        // Ordinals: 1st, 2nd, 3rd, 21st
+        out = Regex("\\b(\\d{1,4})(st|nd|rd|th)\\b", RegexOption.IGNORE_CASE).replace(out) {
+            val n = it.groupValues[1].toIntOrNull()
+            if (n != null && n in 1..9999) englishOrdinalToWords(n) else it.value
+        }
+        // Years 1900-2099
+        out = Regex("(?<![0-9,])(19\\d{2}|20\\d{2})(?![0-9])(?!,\\d)").replace(out) {
+            val y = it.groupValues[1].toInt()
+            val hi = y / 100
+            val lo = y % 100
+            when {
+                y == 2000 -> "two thousand"
+                y in 2001..2009 -> "two thousand ${englishIntToWords(lo.toLong())}"
+                lo == 0 -> "${englishIntToWords(hi.toLong())} hundred"
+                lo < 10 -> "${englishIntToWords(hi.toLong())} oh ${englishIntToWords(lo.toLong())}"
+                else -> "${englishIntToWords(hi.toLong())} ${englishIntToWords(lo.toLong())}"
+            }
+        }
+        // Comma-formatted & plain integers
+        out = Regex("(?<![0-9])(\\d{1,3}(?:,\\d{3})+|\\d{1,9})(?![0-9])").replace(out) {
+            val n = it.groupValues[1].replace(",", "").toLongOrNull()
+            if (n != null) englishIntToWords(n) else it.value
+        }
+        return multiSpaceRegex.replace(out, " ").trim()
+    }
+
     fun warmUpIfNeeded(context: Context) {
         val dir = OfflineVoicePackManager.resolvedModelDir(context) ?: return
         Thread {
@@ -564,20 +682,23 @@ object SherpaOnnxEngine {
     }
 
     fun preprocessForKokoro(text: String): String {
+        val rawHasHan = text.any { it.code in 0x4E00..0x9FFF }
         var result = text
             .replace('（', '(')
             .replace('）', ')')
-            .replace('、', '，')
+            .replace('、', if (rawHasHan) '，' else ',')
             .replace('·', ' ')
-            .replace('/', '，')
+            .replace('/', if (rawHasHan) '，' else ' ')
         result = camelCaseRegex.replace(result, "$1 $2")
-        // Isolate English words from adjacent CJK characters and punctuation (e.g. "（Mac", "Windows）", "EPUB/PDF", "「Markdown」")
-        // so sherpa-onnx v2.x lexicon tokenizer never glues punctuation to English words as OOV.
-        result = nonLatinBeforeWordRegex.replace(result, "$1 $2")
-        result = wordBeforeNonLatinRegex.replace(result, "$1 $2")
+        if (rawHasHan) {
+            // Isolate English words from adjacent CJK characters and punctuation (e.g. "（Mac", "Windows）", "EPUB/PDF", "「Markdown」")
+            // so sherpa-onnx v2.x lexicon tokenizer never glues punctuation to English words as OOV.
+            result = nonLatinBeforeWordRegex.replace(result, "$1 $2")
+            result = wordBeforeNonLatinRegex.replace(result, "$1 $2")
+        }
         result = multiSpaceRegex.replace(result, " ").trim()
         val hasHan = result.any { it.code in 0x4E00..0x9FFF }
-        if (!hasHan) return result
+        if (!hasHan) return expandEnglishNumbers(result)
         result = pctRegex.replace(result) { "百分之" + chineseNumberString(it.groupValues[1]) }
         result = yearRegex.replace(result) { m -> m.groupValues[1].map { digitToHan(it) }.joinToString("") }
         result = numRegex.replace(result) { chineseNumberString(it.groupValues[1]) }

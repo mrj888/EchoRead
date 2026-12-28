@@ -157,7 +157,8 @@ public final class EPUBWebBridge: ObservableObject {
             "lh": style.lineHeight,
             "pad": style.horizontalPadding,
             "pSpacing": style.paragraphSpacing,
-            "indent": style.firstLineIndent ? 2 : 0,
+            "indent": (L10n.isEnglish && !style.firstLineIndent) ? 0 : (style.firstLineIndent ? 2 : 0),
+            "isEnglish": L10n.isEnglish,
             "twoPage": style.twoPage,
             "paginated": style.paginated,
             "spotlight": style.speechSpotlight
@@ -875,7 +876,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  -webkit-text-size-adjust: 100% !important;' +
       '  text-size-adjust: 100% !important;' +
       '  font-kerning: normal;' +
-      '  font-feature-settings: "palt" 1;' +
+      (cfg.isEnglish
+        ? '  font-variant-ligatures: common-ligatures; text-rendering: optimizeLegibility; -webkit-hyphens: auto; hyphens: auto;'
+        : '  font-feature-settings: "palt" 1;') +
       '  -webkit-font-smoothing: antialiased;' +
       '  word-break: normal;' +
       '}' +
@@ -889,7 +892,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
       '  line-height: inherit !important;' +
       '}' +
       'b, strong { font-weight: 600 !important; }' +
-      'p { margin: 0 0 ' + (cfg.pSpacing || 0.65) + 'em 0 !important; text-align: justify; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
+      'p { margin: 0 0 ' + (cfg.isEnglish ? Math.max(cfg.pSpacing || 0.65, 0.85) : (cfg.pSpacing || 0.65)) + 'em 0 !important; text-align: ' + (cfg.isEnglish ? 'left' : 'justify') + '; text-indent: ' + (cfg.indent || 0) + 'em !important; orphans: 1; widows: 1; }' +
       'h1, h2, h3, h4 { color: inherit !important; font-family: inherit !important; line-height: 1.35 !important; margin: 1.2em 0 0.6em !important; text-indent: 0 !important; }' +
       'h1 { font-size: 1.48em !important; font-weight: 600 !important; }' +
       'h2 { font-size: 1.28em !important; font-weight: 600 !important; }' +

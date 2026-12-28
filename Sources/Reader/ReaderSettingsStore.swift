@@ -126,23 +126,31 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .wenkai:   return L10n.t("霞鹜文楷", "WenKai")
-        case .songti:   return L10n.t("书卷宋体", "Songti")
-        case .pingfang: return L10n.t("Inter 现代", "Inter Sans")
-        case .kaiti:    return L10n.t("清秀楷体", "Kaiti")
+        case .wenkai:   return L10n.t("霞鹜文楷", "New York")
+        case .songti:   return L10n.t("书卷宋体", "Palatino")
+        case .pingfang: return L10n.t("Inter 现代", "Inter")
+        case .kaiti:    return L10n.t("清秀楷体", "Baskerville")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .wenkai:   return L10n.t("温润书卷", "Literary")
-        case .songti:   return L10n.t("精装印刷", "Editorial")
-        case .pingfang: return L10n.t("清爽混排", "Modern")
-        case .kaiti:    return L10n.t("传统手书", "Classic")
+        case .wenkai:   return L10n.t("温润书卷", "Literary Serif")
+        case .songti:   return L10n.t("精装印刷", "Classic Print")
+        case .pingfang: return L10n.t("清爽混排", "Clean Sans")
+        case .kaiti:    return L10n.t("传统手书", "Editorial")
         }
     }
 
     public var cssFamily: String {
+        if L10n.isEnglish {
+            switch self {
+            case .wenkai:   return "ui-serif, 'New York', 'Iowan Old Style', Georgia, serif"
+            case .songti:   return "'Palatino', 'Palatino Linotype', 'Book Antiqua', Georgia, serif"
+            case .pingfang: return "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+            case .kaiti:    return "'Baskerville', 'Hoefler Text', 'Iowan Old Style', Georgia, serif"
+            }
+        }
         switch self {
         case .wenkai:   return "'LXGW WenKai Lite', 'Kaiti SC', 'STKaiti', 'Songti SC', serif"
         case .songti:   return "'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif"
@@ -152,6 +160,14 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
     }
 
     public func previewFontName(weight: ReaderFontWeight) -> String? {
+        if L10n.isEnglish {
+            switch self {
+            case .wenkai:   return "Georgia"
+            case .songti:   return "Palatino-Roman"
+            case .pingfang: return weight == .light ? "HelveticaNeue-Light" : "HelveticaNeue"
+            case .kaiti:    return "Baskerville"
+            }
+        }
         switch self {
         case .wenkai:
             return "LXGWWenKaiLite-Regular"
