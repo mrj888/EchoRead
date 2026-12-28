@@ -458,19 +458,87 @@ object BookParser {
     }
 
     private fun markdownToHtml(md: String): String {
-        var html = escapeHtml(md)
-        html = Regex("""^###\s+(.+)$""", RegexOption.MULTILINE).replace(html, "<h3>$1</h3>")
-        html = Regex("""^##\s+(.+)$""", RegexOption.MULTILINE).replace(html, "<h2>$1</h2>")
-        html = Regex("""^#\s+(.+)$""", RegexOption.MULTILINE).replace(html, "<h1>$1</h1>")
-        html = Regex("""\*\*(.+?)\*\*""").replace(html, "<strong>$1</strong>")
-        html = Regex("""\*(.+?)\*""").replace(html, "<em>$1</em>")
-        html = Regex("""`([^`]+)`""").replace(html, "<code>$1</code>")
-        return html.split(Regex("""\n{2,}"""))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n") { block ->
-                if (block.startsWith("<h")) block else "<p>${block.replace("\n", "<br/>")}</p>"
+        val lines = md.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        val sb = StringBuilder()
+        var inCode = false
+        var inUl = false
+        var inOl = false
+        val codeBuf = StringBuilder()
+
+        fun closeLists() {
+            if (inUl) { sb.append("</ul>\n"); inUl = false }
+            if (inOl) { sb.append("</ol>\n"); inOl = false }
+        }
+        fun inlineFmt(s: String): String {
+            var r = escapeHtml(s)
+            r = Regex("""!\[([^\]]*)\]\(([^)]+)\)""").replace(r, "<img src=\"$2\" alt=\"$1\" />")
+            r = Regex("""\[([^\]]+)\]\(([^)]+)\)""").replace(r, "<a href=\"$2\">$1</a>")
+            r = Regex("""\*\*(.+?)\*\*""").replace(r, "<strong>$1</strong>")
+            r = Regex("""\*(.+?)\*""").replace(r, "<em>$1</em>")
+            r = Regex("""`([^`]+)`""").replace(r, "<code>$1</code>")
+            return r
+        }
+
+        for (rawLine in lines) {
+            val trimmed = rawLine.trim()
+            if (trimmed.startsWith("```")) {
+                closeLists()
+                if (!inCode) {
+                    inCode = true
+                    codeBuf.clear()
+                } else {
+                    sb.append("<pre><code>").append(escapeHtml(codeBuf.toString().trimEnd())).append("</code></pre>\n")
+                    inCode = false
+                }
+                continue
             }
+            if (inCode) {
+                codeBuf.append(rawLine).append('\n')
+                continue
+            }
+            if (trimmed.isEmpty()) {
+                closeLists()
+                continue
+            }
+            if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
+                closeLists()
+                sb.append("<hr />\n")
+                continue
+            }
+            val hMatch = Regex("""^(#{1,4})\s+(.+)$""").find(trimmed)
+            if (hMatch != null) {
+                closeLists()
+                val lvl = hMatch.groupValues[1].length
+                sb.append("<h$lvl>").append(inlineFmt(hMatch.groupValues[2])).append("</h$lvl>\n")
+                continue
+            }
+            if (trimmed.startsWith("> ")) {
+                closeLists()
+                sb.append("<blockquote>").append(inlineFmt(trimmed.removePrefix("> "))).append("</blockquote>\n")
+                continue
+            }
+            val ulMatch = Regex("""^[-*+]\s+(.+)$""").find(trimmed)
+            if (ulMatch != null) {
+                if (inOl) { sb.append("</ol>\n"); inOl = false }
+                if (!inUl) { sb.append("<ul>\n"); inUl = true }
+                sb.append("<li>").append(inlineFmt(ulMatch.groupValues[1])).append("</li>\n")
+                continue
+            }
+            val olMatch = Regex("""^\d+\.\s+(.+)$""").find(trimmed)
+            if (olMatch != null) {
+                if (inUl) { sb.append("</ul>\n"); inUl = false }
+                if (!inOl) { sb.append("<ol>\n"); inOl = true }
+                sb.append("<li>").append(inlineFmt(olMatch.groupValues[1])).append("</li>\n")
+                continue
+            }
+            closeLists()
+            sb.append("<p>").append(inlineFmt(trimmed)).append("</p>\n")
+        }
+        if (inCode) {
+            sb.append("<pre><code>").append(escapeHtml(codeBuf.toString().trimEnd())).append("</code></pre>\n")
+        }
+        closeLists()
+        return sb.toString()
     }
 
     // ==================== CBZ / CBR ====================

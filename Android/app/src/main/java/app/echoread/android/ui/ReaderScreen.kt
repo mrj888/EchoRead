@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -309,6 +312,8 @@ fun ReaderScreen(
                         file = bookFile,
                         pageCount = parsedBook?.pdfPageCount?.coerceAtLeast(1) ?: 1,
                         pageIndex = pdfPageIndex,
+                        theme = theme,
+                        turnMode = ReaderTurnMode.fromKey(settings.turnMode),
                         onPageChanged = { newPage -> pdfPageIndex = newPage },
                         onTapCenter = { showChrome = !showChrome }
                     )
@@ -362,6 +367,18 @@ fun ReaderScreen(
                         onScrollFractionChanged = { frac ->
                             scrollFraction = frac
                             persistCurrentProgress()
+                        },
+                        onChapterBoundary = { forward ->
+                            val chapters = parsedBook?.chapters.orEmpty()
+                            if (forward && chapterIndex + 1 < chapters.size) {
+                                scrollFraction = 0.0
+                                shouldRestoreScroll = false
+                                chapterIndex += 1
+                            } else if (!forward && chapterIndex > 0) {
+                                scrollFraction = 1.0
+                                shouldRestoreScroll = true
+                                chapterIndex -= 1
+                            }
                         }
                     )
                 }
@@ -1333,6 +1350,8 @@ private fun PdfPageViewer(
     file: File,
     pageCount: Int,
     pageIndex: Int,
+    theme: ReaderTheme,
+    turnMode: ReaderTurnMode,
     onPageChanged: (Int) -> Unit,
     onTapCenter: () -> Unit
 ) {
@@ -1341,10 +1360,24 @@ private fun PdfPageViewer(
         initialPage = pageIndex.coerceIn(0, safeCount - 1),
         pageCount = { safeCount }
     )
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = pageIndex.coerceIn(0, safeCount - 1))
     val scope = rememberCoroutineScope()
     val renderMutex = remember(file.absolutePath) { Mutex() }
     val bitmapCache = remember(file.absolutePath) {
-        object : LruCache<Int, Bitmap>(5) {}
+        object : LruCache<Int, Bitmap>(6) {}
+    }
+    val darkPdfFilter = remember {
+        // 柔和深色反色滤镜（与松烟深色主题协调，夜间读 PDF 不刺眼）
+        ColorFilter.colorMatrix(
+            ColorMatrix(
+                floatArrayOf(
+                    -0.84f, 0f, 0f, 0f, 224f,
+                    0f, -0.84f, 0f, 0f, 220f,
+                    0f, 0f, -0.84f, 0f, 212f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+        )
     }
 
     // Open a single PdfRenderer for the lifetime of this viewer (fast & leak-free)
@@ -1365,17 +1398,28 @@ private fun PdfPageViewer(
         }
     }
 
-    // Sync external page jumps (TOC / slider / bookmark) into pager
-    LaunchedEffect(pageIndex) {
+    // Sync external page jumps (TOC / slider / bookmark) into active pager/list
+    LaunchedEffect(pageIndex, turnMode) {
         val target = pageIndex.coerceIn(0, safeCount - 1)
-        if (pagerState.currentPage != target) {
-            pagerState.scrollToPage(target)
+        if (turnMode == ReaderTurnMode.SCROLL) {
+            if (listState.firstVisibleItemIndex != target) {
+                listState.scrollToItem(target)
+            }
+        } else {
+            if (pagerState.currentPage != target) {
+                pagerState.scrollToPage(target)
+            }
         }
     }
-    // Report user swipes back to ReaderScreen for automatic reading position persistence
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != pageIndex) {
+    // Report user swipes/scrolls back to ReaderScreen for automatic reading position persistence
+    LaunchedEffect(pagerState.currentPage, turnMode) {
+        if (turnMode == ReaderTurnMode.PAGINATED && pagerState.currentPage != pageIndex) {
             onPageChanged(pagerState.currentPage)
+        }
+    }
+    LaunchedEffect(listState.firstVisibleItemIndex, turnMode) {
+        if (turnMode == ReaderTurnMode.SCROLL && listState.firstVisibleItemIndex != pageIndex) {
+            onPageChanged(listState.firstVisibleItemIndex)
         }
     }
 
@@ -1424,9 +1468,52 @@ private fun PdfPageViewer(
         }
     }
 
+    if (turnMode == ReaderTurnMode.SCROLL) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(theme.bgColor)
+                .pointerInput(Unit) { detectTapGestures(onTap = { onTapCenter() }) },
+            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(safeCount) { page ->
+                var bmp by remember(file.absolutePath, page) { mutableStateOf<Bitmap?>(bitmapCache.get(page)) }
+                LaunchedEffect(file.absolutePath, page) {
+                    if (bmp == null) bmp = loadPageBitmap(page)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 360.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val currentBmp = bmp
+                    if (currentBmp != null) {
+                        Image(
+                            bitmap = currentBmp.asImageBitmap(),
+                            contentDescription = "PDF 第 ${page + 1} 页",
+                            contentScale = ContentScale.FillWidth,
+                            colorFilter = if (theme.isDark) darkPdfFilter else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    } else {
+                        CircularProgressIndicator(color = theme.detailColor)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     HorizontalPager(
         state = pagerState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(theme.bgColor),
         beyondViewportPageCount = 1
     ) { page ->
         var bmp by remember(file.absolutePath, page) { mutableStateOf<Bitmap?>(bitmapCache.get(page)) }
@@ -1490,6 +1577,7 @@ private fun PdfPageViewer(
                     bitmap = currentBmp.asImageBitmap(),
                     contentDescription = "PDF 第 ${page + 1} 页",
                     contentScale = ContentScale.Fit,
+                    colorFilter = if (theme.isDark) darkPdfFilter else null,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(4.dp)
@@ -1630,12 +1718,14 @@ private fun EpubWebView(
     onPageFinished: () -> Unit,
     onToggleChrome: () -> Unit,
     onSelectionChanged: (String) -> Unit,
-    onScrollFractionChanged: (Double) -> Unit
+    onScrollFractionChanged: (Double) -> Unit,
+    onChapterBoundary: (Boolean) -> Unit
 ) {
     val toggleState by rememberUpdatedState(onToggleChrome)
     val selectionState by rememberUpdatedState(onSelectionChanged)
     val finishedState by rememberUpdatedState(onPageFinished)
     val scrollState by rememberUpdatedState(onScrollFractionChanged)
+    val boundaryState by rememberUpdatedState(onChapterBoundary)
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -1659,6 +1749,11 @@ private fun EpubWebView(
                     @JavascriptInterface
                     fun onScrollFraction(frac: Double) {
                         post { scrollState(frac.coerceIn(0.0, 1.0)) }
+                    }
+
+                    @JavascriptInterface
+                    fun onChapterBoundary(forward: Boolean) {
+                        post { boundaryState(forward) }
                     }
                 }, "EchoBridge")
                 webViewClient = object : WebViewClient() {
@@ -1788,6 +1883,35 @@ private fun buildReaderHtml(
     transition: opacity 0.22s ease;
   }
   img { max-width: 100%; height: auto; border-radius: 6px; }
+  h1, h2, h3, h4 { font-weight: 600; line-height: 1.4; margin: 1.1em 0 0.55em 0; }
+  blockquote {
+    margin: 0.9em 0;
+    padding: 0.45em 0.95em;
+    border-left: 3px solid ${theme.detailHex};
+    background: ${theme.sideHex}55;
+    border-radius: 0 8px 8px 0;
+    text-indent: 0;
+  }
+  pre {
+    margin: 0.9em 0;
+    padding: 12px 14px;
+    background: ${theme.sideHex}88;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.86em;
+    line-height: 1.55;
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.88em;
+    background: ${theme.sideHex}77;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  pre code { background: transparent; padding: 0; }
+  ul, ol { margin: 0.6em 0 0.9em 0; padding-left: 1.5em; }
+  li { margin: 0.25em 0; }
+  hr { border: none; border-top: 1px solid ${theme.textHex}24; margin: 1.3em 0; }
   mark.echo-tts {
     color: inherit;
     $markCss
@@ -1831,11 +1955,33 @@ $bodyHtml
     lastScrollAt = Date.now();
   }, { passive: true });
 
+  var isPaginatedMode = ${if (isPaginated) "true" else "false"};
   document.addEventListener('click', function(e) {
     if (touchDidMove) { touchDidMove = false; return; }
     if (Date.now() - lastScrollAt < 350) return;
     var sel = (window.getSelection() || '').toString().trim();
     if (sel.length > 0) return;
+    if (isPaginatedMode) {
+      var w = window.innerWidth || 1;
+      var ratio = e.clientX / w;
+      var maxX = Math.max(0, document.documentElement.scrollWidth - w);
+      if (ratio < 0.25) {
+        if (window.scrollX <= 4) {
+          if (window.EchoBridge && window.EchoBridge.onChapterBoundary) window.EchoBridge.onChapterBoundary(false);
+        } else {
+          window.scrollTo({ left: Math.max(0, window.scrollX - w), behavior: 'smooth' });
+        }
+        return;
+      }
+      if (ratio > 0.75) {
+        if (window.scrollX >= maxX - 4) {
+          if (window.EchoBridge && window.EchoBridge.onChapterBoundary) window.EchoBridge.onChapterBoundary(true);
+        } else {
+          window.scrollTo({ left: Math.min(maxX, window.scrollX + w), behavior: 'smooth' });
+        }
+        return;
+      }
+    }
     if (window.EchoBridge) window.EchoBridge.toggleChrome();
   });
 
