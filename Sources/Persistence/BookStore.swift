@@ -1128,8 +1128,22 @@ public enum BookStore {
     public static func detectPendingBackup(context: ModelContext) -> DetectedBackupInfo? {
         let folder = libraryFolderURL()
         let localBookCount = (try? context.fetchCount(FetchDescriptor<BookRecord>())) ?? 0
+        let localHighlightCount = (try? context.fetchCount(FetchDescriptor<HighlightRecord>())) ?? 0
+        let localBookmarkCount = (try? context.fetchCount(FetchDescriptor<BookmarkRecord>())) ?? 0
         let lastOwnSig = UserDefaults.standard.string(forKey: lastManifestSigKey)
         let dismissedSig = UserDefaults.standard.string(forKey: dismissedBackupSigKey)
+
+        func hasMeaningfulChange(_ info: DetectedBackupInfo) -> Bool {
+            if localBookCount == 0 { return info.bookCount > 0 }
+            // 如果当前设备的书籍数、笔记数、书签数与清单完全一致，说明没有实际变动，静默记住签名不再打扰
+            if info.bookCount == localBookCount
+                && info.highlightCount == localHighlightCount
+                && info.bookmarkCount == localBookmarkCount {
+                UserDefaults.standard.set(info.fileSignature, forKey: lastManifestSigKey)
+                return false
+            }
+            return true
+        }
 
         // 1. Check in-place `library-data.json` first (zero-copy single-folder restore!)
         let manifestURL = manifestFileURL()
@@ -1137,7 +1151,8 @@ public enum BookStore {
            let info = inspectBackup(at: manifestURL),
            info.bookCount > 0,
            info.fileSignature != dismissedSig,
-           !(info.fileSignature == lastOwnSig && localBookCount > 0) {
+           !(info.fileSignature == lastOwnSig && localBookCount > 0),
+           hasMeaningfulChange(info) {
             return info
         }
 
@@ -1152,7 +1167,8 @@ public enum BookStore {
                 guard let info = inspectBackup(at: url),
                       info.bookCount > 0,
                       info.fileSignature != dismissedSig,
-                      !(info.fileSignature == lastOwnSig && localBookCount > 0) else { continue }
+                      !(info.fileSignature == lastOwnSig && localBookCount > 0),
+                      hasMeaningfulChange(info) else { continue }
                 return info
             }
         }
