@@ -853,15 +853,13 @@ public struct BookReaderView: View {
                     case .lookupDictionary(let term):
                         openDictionaryLookup(for: term)
                     case .navigateToResource(let relPath, _):
-                        if let epub {
-                            let targetLower = relPath.removingPercentEncoding?.lowercased() ?? relPath.lowercased()
-                            let targetBase = (targetLower as NSString).lastPathComponent
-                            if let idx = epub.chapters.firstIndex(where: { ch in
-                                let r = ch.resource.lowercased()
-                                return r == targetLower || r.hasSuffix("/" + targetLower) || (r as NSString).lastPathComponent == targetBase
-                            }) {
-                                goToChapter(idx, scroll: 0)
-                            }
+                        let targetLower = relPath.removingPercentEncoding?.lowercased() ?? relPath.lowercased()
+                        let targetBase = (targetLower as NSString).lastPathComponent
+                        if let idx = epub.chapters.firstIndex(where: { ch in
+                            let r = ch.resource.lowercased()
+                            return r == targetLower || r.hasSuffix("/" + targetLower) || (r as NSString).lastPathComponent == targetBase
+                        }) {
+                            goToChapter(idx, scroll: 0)
                         }
                     }
                 }
