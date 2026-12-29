@@ -60,6 +60,8 @@ public struct LibraryView: View {
     @State private var showHelp = false
     @State private var showNewCollection = false
     @State private var newCollectionName = ""
+    @State private var renamingCollection: CollectionRecord?
+    @State private var renameCollectionText = ""
     @State private var statusBanner: String?
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .detail
 
@@ -248,8 +250,42 @@ public struct LibraryView: View {
                 if !name.isEmpty, !collections.contains(where: { $0.name == name }) {
                     modelContext.insert(CollectionRecord(name: name))
                     try? modelContext.save()
+                    selectedFilter = .collection(name)
+                    BookStore.syncLibraryManifestNow(context: modelContext)
                 }
                 newCollectionName = ""
+            }
+        }
+        .alert(
+            L10n.t("重命名分组", "Rename Collection"),
+            isPresented: Binding(
+                get: { renamingCollection != nil },
+                set: { if !$0 { renamingCollection = nil } }
+            )
+        ) {
+            TextField(L10n.t("新分组名称", "New Name"), text: $renameCollectionText)
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                renamingCollection = nil
+                renameCollectionText = ""
+            }
+            Button(L10n.t("保存", "Save")) {
+                if let target = renamingCollection {
+                    let oldName = target.name
+                    let nextName = renameCollectionText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !nextName.isEmpty && nextName != oldName && !collections.contains(where: { $0.name == nextName }) {
+                        target.name = nextName
+                        for b in books where b.collectionName == oldName {
+                            b.collectionName = nextName
+                        }
+                        if selectedFilter == .collection(oldName) {
+                            selectedFilter = .collection(nextName)
+                        }
+                        try? modelContext.save()
+                        BookStore.syncLibraryManifestNow(context: modelContext)
+                    }
+                }
+                renamingCollection = nil
+                renameCollectionText = ""
             }
         }
     }
@@ -284,13 +320,23 @@ public struct LibraryView: View {
                             preferredCompactColumn = .detail
                         }
                         .contextMenu {
-                            Button(L10n.t("删除分组", "Delete Collection"), role: .destructive) {
+                            Button {
+                                renamingCollection = col
+                                renameCollectionText = col.name
+                            } label: {
+                                Label(L10n.t("重命名分组…", "Rename Collection…"), systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
                                 for b in books where b.collectionName == col.name {
                                     b.collectionName = ""
                                 }
                                 if selectedFilter == .collection(col.name) { selectedFilter = .all }
                                 modelContext.delete(col)
                                 try? modelContext.save()
+                                BookStore.syncLibraryManifestNow(context: modelContext)
+                                showStatus(L10n.t("已删除分组「\(col.name)」，原书籍已保留在全部书籍", "Deleted collection \"\(col.name)\" (books preserved)"))
+                            } label: {
+                                Label(L10n.t("删除分组（保留书籍）", "Delete Collection (Keep Books)"), systemImage: "trash")
                             }
                         }
                     }
@@ -860,6 +906,10 @@ public struct LibraryView: View {
             }
             do {
                 let res = try BookStore.importFile(from: url, context: modelContext)
+                if case .collection(let targetCol) = selectedFilter, res.record.collectionName != targetCol {
+                    res.record.collectionName = targetCol
+                    try? modelContext.save()
+                }
                 lastBook = res.record
                 if res.alreadyExisted { existingCount += 1 } else { importedCount += 1 }
             } catch {
@@ -867,7 +917,7 @@ public struct LibraryView: View {
             }
         }
 
-        if importedCount > 0 {
+        if importedCount > 0 || (existingCount > 0 && { if case .collection = selectedFilter { return true }; return false }()) {
             BookStore.syncLibraryManifestNow(context: modelContext)
         }
         if detectedBackup != nil && importedCount == 0 && existingCount == 0 && lastError == nil {
@@ -935,10 +985,13 @@ private struct BookCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topTrailing) {
                 if let coverImage {
-                    coverImage
-                        .resizable()
-                        .scaledToFill()
+                    Color.clear
                         .frame(height: 210)
+                        .overlay {
+                            coverImage
+                                .resizable()
+                                .scaledToFill()
+                        }
                         .clipped()
                 } else {
                     placeholderCover
