@@ -222,8 +222,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
             return L10n.t("阅声离线 · 沉稳男声", "EchoRead Offline · Male")
         }
-        if selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier {
-            let v = customTTSConfig.voice.trimmingCharacters(in: .whitespacesAndNewlines)
+        if CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier) {
+            let v = CustomTTSClient.resolvedVoiceName(for: selectedVoiceIdentifier, config: customTTSConfig)
             return v.isEmpty ? L10n.t("自定义 TTS", "Custom TTS") : L10n.t("自定义 · \(v)", "Custom · \(v)")
         }
         if let curated = Self.curatedVoices().first(where: { $0.id == selectedVoiceIdentifier }) {
@@ -233,7 +233,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     private var isExternalAudioEngineSelected: Bool {
-        selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier
+        CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier)
             || selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
             || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID
     }
@@ -809,7 +809,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         guard sentenceIndex >= 0, sentenceIndex < segments.count else { return [] }
         let raw = segments[sentenceIndex].text
         let spoken = isEnglishBook ? raw : Self.correctChinesePronunciation(raw)
-        if voiceID == CustomTTSClient.voiceIdentifier {
+        if CustomTTSClient.isCustomVoiceID(voiceID) {
             return [spoken]
         }
         let prepared = SherpaOnnxOfflineTTS.preprocessForKokoro(spoken)
@@ -818,11 +818,12 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     private func synthesizeClauseAudio(clauseText: String, voiceID: String) async throws -> Data {
-        if voiceID == CustomTTSClient.voiceIdentifier {
+        if CustomTTSClient.isCustomVoiceID(voiceID) {
             return try await CustomTTSClient.synthesize(
                 text: clauseText,
                 speed: 1.0,
-                config: customTTSConfig
+                config: customTTSConfig,
+                voiceOverride: CustomTTSClient.resolvedVoiceName(for: voiceID, config: customTTSConfig)
             )
         }
         let sid = (voiceID == OfflineVoicePackManager.maleVoiceID) ? 1 : 0

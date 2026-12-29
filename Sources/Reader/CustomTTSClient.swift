@@ -24,6 +24,20 @@ public struct CustomTTSConfig: Equatable, Sendable {
         normalizedSpeechURL() != nil
     }
 
+    /// 将用户填写的音色字符串按 `/`、`,`、`、`、`;` 拆分为多个独立可选音色（如 `mei/hao/wei` -> `["mei", "hao", "wei"]`）
+    public var parsedVoices: [String] {
+        let separators = CharacterSet(charactersIn: "/,，、;；\n")
+        var seen = Set<String>()
+        var list: [String] = []
+        for raw in voice.components(separatedBy: separators) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && seen.insert(trimmed).inserted {
+                list.append(trimmed)
+            }
+        }
+        return list.isEmpty ? ["default"] : list
+    }
+
     /// 自动兼容用户填写根地址（如 `http://127.0.0.1:8880`）、`/v1` 或完整 `/v1/audio/speech`
     public func normalizedSpeechURL() -> URL? {
         let trimmed = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,6 +110,24 @@ public enum CustomTTSError: LocalizedError {
 
 public enum CustomTTSClient {
     public static let voiceIdentifier = "custom:openai"
+    public static let voicePrefix = "custom:voice:"
+
+    public static func voiceID(for voiceName: String) -> String {
+        let trimmed = voiceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? voiceIdentifier : "\(voicePrefix)\(trimmed)"
+    }
+
+    public static func isCustomVoiceID(_ id: String) -> Bool {
+        id == voiceIdentifier || id.hasPrefix(voicePrefix)
+    }
+
+    public static func resolvedVoiceName(for id: String, config: CustomTTSConfig) -> String {
+        if id.hasPrefix(voicePrefix) {
+            let name = String(id.dropFirst(voicePrefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { return name }
+        }
+        return config.parsedVoices.first ?? "default"
+    }
 
     private static let session: URLSession = {
         let cfg = URLSessionConfiguration.default
@@ -108,7 +140,8 @@ public enum CustomTTSClient {
     public static func synthesize(
         text: String,
         speed: Float = 1.0,
-        config: CustomTTSConfig
+        config: CustomTTSConfig,
+        voiceOverride: String? = nil
     ) async throws -> Data {
         guard let url = config.normalizedSpeechURL() else {
             throw CustomTTSError.invalidEndpoint
@@ -124,10 +157,13 @@ public enum CustomTTSClient {
         }
 
         let clampedSpeed = min(max(Double(speed), 0.25), 4.0)
+        let effectiveVoice = (voiceOverride?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? config.parsedVoices.first
+            ?? "zf_001"
         let payload: [String: Any] = [
             "model": config.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "kokoro" : config.model.trimmingCharacters(in: .whitespacesAndNewlines),
             "input": text,
-            "voice": config.voice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "zf_001" : config.voice.trimmingCharacters(in: .whitespacesAndNewlines),
+            "voice": effectiveVoice,
             "response_format": "mp3",
             "speed": clampedSpeed
         ]

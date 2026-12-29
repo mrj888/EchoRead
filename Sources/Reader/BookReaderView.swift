@@ -1173,12 +1173,15 @@ public struct BookReaderView: View {
             }
 
             if speech.customTTSConfig.isConfigured {
-                Button {
-                    speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
-                } label: {
-                    HStack {
-                        Text(L10n.t("自定义接口 · \(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)", "Custom API · \(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)"))
-                        if speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier { Image(systemName: "checkmark") }
+                ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
+                    let vid = CustomTTSClient.voiceID(for: vName)
+                    Button {
+                        speech.selectedVoiceIdentifier = vid
+                    } label: {
+                        HStack {
+                            Text(L10n.t("自定义接口 · \(vName)", "Custom API · \(vName)"))
+                            if speech.selectedVoiceIdentifier == vid { Image(systemName: "checkmark") }
+                        }
                     }
                 }
                 Divider()
@@ -1499,7 +1502,9 @@ public struct BookReaderView: View {
                         Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
                     }
                     if speech.customTTSConfig.isConfigured {
-                        Text(L10n.t("自定义接口 · \(speech.customTTSConfig.voice.isEmpty ? "TTS" : speech.customTTSConfig.voice)", "Custom · \(speech.customTTSConfig.voice.isEmpty ? "TTS" : speech.customTTSConfig.voice)")).tag(CustomTTSClient.voiceIdentifier)
+                        ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
+                            Text(L10n.t("自定义接口 · \(vName)", "Custom · \(vName)")).tag(CustomTTSClient.voiceID(for: vName))
+                        }
                     }
                     Text(L10n.t("系统自动优选", "System Auto")).tag("")
                     ForEach(ReaderSpeechController.curatedVoices()) { voice in
@@ -3716,7 +3721,9 @@ public struct BookReaderView: View {
                             Text(L10n.t("阅声离线 · 沉稳男声（Kokoro 自然）", "EchoRead Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
                         }
                         if speech.customTTSConfig.isConfigured {
-                            Text(L10n.t("自定义 TTS 接口（\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)）", "Custom TTS (\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice))")).tag(CustomTTSClient.voiceIdentifier)
+                            ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
+                                Text(L10n.t("自定义接口 · \(vName)", "Custom · \(vName)")).tag(CustomTTSClient.voiceID(for: vName))
+                            }
                         }
                         Text(L10n.t("系统自动优选（中文书不切英文）", "System Auto (Match Book Language)")).tag("")
                         ForEach(ReaderSpeechController.curatedVoices()) { voice in
@@ -4177,7 +4184,9 @@ public struct BookReaderView: View {
                                     Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
                                 }
                                 if speech.customTTSConfig.isConfigured {
-                                    Text(L10n.t("自定义接口（\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice)）", "Custom (\(speech.customTTSConfig.voice.isEmpty ? "OpenAI" : speech.customTTSConfig.voice))")).tag(CustomTTSClient.voiceIdentifier)
+                                    ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
+                                        Text(L10n.t("自定义接口 · \(vName)", "Custom · \(vName)")).tag(CustomTTSClient.voiceID(for: vName))
+                                    }
                                 }
                                 Text(L10n.t("系统自动优选", "System Auto")).tag("")
                                 ForEach(ReaderSpeechController.curatedVoices()) { voice in
@@ -4191,35 +4200,93 @@ public struct BookReaderView: View {
                     .padding(14)
                     .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                    // 3. 自定义 TTS 接口（OpenAI /v1/audio/speech）
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(L10n.t("自定义 TTS 接口（OpenAI /v1/audio/speech）", "Custom TTS API (/v1/audio/speech)"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(settings.theme.textColor)
+                    // 3. 自定义 TTS 接口（OpenAI /v1/audio/speech）— 清晰带标签高对比表单，支持 `/` 或 `,` 填多音色
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Label(L10n.t("自定义 TTS 接口（OpenAI 兼容）", "Custom TTS API (OpenAI)"), systemImage: "network")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(settings.theme.textColor)
+                            Spacer()
+                            Button {
+                                if speech.customTTSConfig.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    speech.customTTSConfig.endpointURL = "http://127.0.0.1:8880/v1/audio/speech"
+                                }
+                            } label: {
+                                Text(L10n.t("填入本机 8880", "Fill :8880"))
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(settings.theme.detailColor)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(settings.theme.detailColor.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
 
-                        Group {
-                            TextField(L10n.t("接口地址（如 http://127.0.0.1:8880/v1/audio/speech）", "Endpoint URL"), text: $speech.customTTSConfig.endpointURL)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.t("接口地址（支持 http://局域网IP:端口）", "Endpoint URL (supports LAN IP:port)"))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                            TextField(L10n.t("例：http://10.0.0.10:8880/v1/audio/speech", "e.g. http://192.168.1.10:8880/v1/audio/speech"), text: $speech.customTTSConfig.endpointURL)
                                 #if os(iOS)
                                 .keyboardType(.URL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 #endif
-                            TextField(L10n.t("Model（如 kokoro / tts-1 / cosyvoice）", "Model"), text: $speech.customTTSConfig.model)
-                                #if os(iOS)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #endif
-                            TextField(L10n.t("Voice 音色名（如 zf_001 / zm_009 / alloy）", "Voice"), text: $speech.customTTSConfig.voice)
-                                #if os(iOS)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #endif
-                            SecureField(L10n.t("API Key（本机/局域网服务可留空）", "API Key (optional)"), text: $speech.customTTSConfig.apiKey)
+                                .font(.subheadline)
+                                .foregroundStyle(settings.theme.textColor)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
                         }
-                        .font(.subheadline)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .background(chipFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(L10n.t("模型（Model）", "Model"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                                TextField("neutts-mini-1", text: $speech.customTTSConfig.model)
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    #endif
+                                    .font(.subheadline)
+                                    .foregroundStyle(settings.theme.textColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
+                            }
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(L10n.t("音色（多个用 / 分隔）", "Voices (split by /)"))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                                TextField("mei/hao/wei", text: $speech.customTTSConfig.voice)
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    #endif
+                                    .font(.subheadline)
+                                    .foregroundStyle(settings.theme.textColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L10n.t("API Key（本机/局域网服务可留空）", "API Key (optional for local server)"))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                            SecureField(L10n.t("选填", "Optional"), text: $speech.customTTSConfig.apiKey)
+                                .font(.subheadline)
+                                .foregroundStyle(settings.theme.textColor)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
+                        }
 
                         HStack(spacing: 10) {
                             Button {
@@ -4241,31 +4308,33 @@ public struct BookReaderView: View {
                                     if isTestingCustomTTS {
                                         ProgressView().controlSize(.small)
                                     } else {
-                                        Image(systemName: "play.circle")
+                                        Image(systemName: "play.circle.fill")
                                     }
                                     Text(L10n.t("试听测试", "Test Voice"))
                                 }
-                                .font(.caption.weight(.medium))
+                                .font(.subheadline.weight(.medium))
                                 .foregroundStyle(settings.theme.textColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(chipFill, in: Capsule())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                             .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
 
                             Button {
-                                speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
+                                let firstID = CustomTTSClient.voiceID(for: speech.customTTSConfig.parsedVoices.first ?? "default")
+                                speech.selectedVoiceIdentifier = firstID
                                 showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
                             } label: {
-                                Text(speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
-                                    .font(.caption.weight(.semibold))
+                                Text(CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(speech.customTTSConfig.isConfigured ? settings.theme.backgroundColor : settings.theme.textColor.opacity(0.35))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
                                     .background(
                                         speech.customTTSConfig.isConfigured ? settings.theme.detailColor : chipFill,
-                                        in: Capsule()
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     )
                             }
                             .buttonStyle(.plain)
