@@ -146,7 +146,8 @@ object BookParser {
                         index = chapters.size,
                         title = headingTitle,
                         htmlBody = body,
-                        plainText = plain
+                        plainText = plain,
+                        resourcePath = path
                     )
                 )
             }

@@ -498,6 +498,16 @@ fun ReaderScreen(
                         },
                         onScrolledAwayFromSpoken = { away ->
                             webScrolledAway = away
+                        },
+                        onLinkClick = { rawHref ->
+                            val chapters = parsedBook?.chapters.orEmpty()
+                            val curPath = currentChapter.resourcePath
+                            val targetIdx = resolveEpubLinkChapterIndex(rawHref, curPath, chapters)
+                            if (targetIdx != null && targetIdx in chapters.indices) {
+                                scrollFraction = 0.0
+                                shouldRestoreScroll = false
+                                chapterIndex = targetIdx
+                            }
                         }
                     )
                 }
@@ -2727,7 +2737,8 @@ private fun EpubWebView(
     onSelectionRectChanged: (String, Float?, Float?, Int?, Int?, String) -> Unit = { text, _, _, _, _, _ -> onSelectionChanged(text) },
     onScrollFractionChanged: (Double) -> Unit,
     onChapterBoundary: (Boolean) -> Unit,
-    onScrolledAwayFromSpoken: (Boolean) -> Unit = {}
+    onScrolledAwayFromSpoken: (Boolean) -> Unit = {},
+    onLinkClick: (String) -> Unit = {}
 ) {
     val toggleState by rememberUpdatedState(onToggleChrome)
     val selectionState by rememberUpdatedState(onSelectionChanged)
@@ -2736,6 +2747,7 @@ private fun EpubWebView(
     val scrollState by rememberUpdatedState(onScrollFractionChanged)
     val boundaryState by rememberUpdatedState(onChapterBoundary)
     val scrolledAwayState by rememberUpdatedState(onScrolledAwayFromSpoken)
+    val linkClickState by rememberUpdatedState(onLinkClick)
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -2810,6 +2822,20 @@ private fun EpubWebView(
                     }
                 }, "EchoBridge")
                 webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?
+                    ): Boolean {
+                        val url = request?.url?.toString() ?: return false
+                        return handleInternalWebLink(view, url, linkClickState)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                        if (url.isNullOrBlank()) return false
+                        return handleInternalWebLink(view, url, linkClickState)
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         finishedState()
@@ -2825,6 +2851,67 @@ private fun EpubWebView(
             }
         }
     )
+}
+
+private fun handleInternalWebLink(view: WebView?, rawUrl: String, onLinkClick: (String) -> Unit): Boolean {
+    if (rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)) {
+        return true // 离线阅读器不跳出外部网页
+    }
+    if (rawUrl.startsWith("mailto:", ignoreCase = true) || rawUrl.startsWith("javascript:", ignoreCase = true)) {
+        return true
+    }
+    // 剥离 loadDataWithBaseURL 拼接的 file:///android_asset/ 前缀
+    val stripped = rawUrl
+        .removePrefix("file:///android_asset/")
+        .removePrefix("file:///")
+    if (stripped.startsWith("#")) {
+        val anchor = stripped.removePrefix("#")
+        val esc = escapeJsString(anchor)
+        view?.evaluateJavascript(
+            "(function(){var el=document.getElementById('$esc')||document.getElementsByName('$esc')[0];if(el)el.scrollIntoView({behavior:'smooth',block:'start'});})();",
+            null
+        )
+        return true
+    }
+    onLinkClick(stripped)
+    return true
+}
+
+internal fun resolveEpubLinkChapterIndex(rawHref: String, currentResourcePath: String, chapters: List<BookChapter>): Int? {
+    val cleanHref = try {
+        java.net.URLDecoder.decode(rawHref.substringBefore("#").substringBefore("?"), "UTF-8")
+    } catch (_: Exception) {
+        rawHref.substringBefore("#").substringBefore("?")
+    }.trim().trimStart('/')
+    if (cleanHref.isEmpty()) return null
+
+    // 1. 相对当前章节目录解析路径（处理 ../ 与 ./）
+    val baseDir = currentResourcePath.substringBeforeLast('/', "")
+    val combined = if (baseDir.isNotEmpty() && !cleanHref.startsWith(baseDir + "/")) "$baseDir/$cleanHref" else cleanHref
+    val parts = ArrayList<String>()
+    for (seg in combined.split('/')) {
+        when (seg) {
+            "", "." -> continue
+            ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+            else -> parts.add(seg)
+        }
+    }
+    val resolved = parts.joinToString("/").lowercase()
+    val targetBase = cleanHref.substringAfterLast('/').lowercase()
+
+    // 精准路径匹配
+    chapters.indexOfFirst { it.resourcePath.lowercase() == resolved }.takeIf { it >= 0 }?.let { return it }
+    // 相对路径直接匹配
+    chapters.indexOfFirst { it.resourcePath.lowercase() == cleanHref.lowercase() }.takeIf { it >= 0 }?.let { return it }
+    // 后缀匹配（如 Text/ch01.xhtml 匹配 OEBPS/Text/ch01.xhtml）
+    chapters.indexOfFirst { it.resourcePath.lowercase().endsWith("/$resolved") || it.resourcePath.lowercase().endsWith("/${cleanHref.lowercase()}") }
+        .takeIf { it >= 0 }?.let { return it }
+    // 文件名匹配兜底（如 ch01.xhtml）
+    if (targetBase.isNotEmpty()) {
+        chapters.indexOfFirst { it.resourcePath.substringAfterLast('/').lowercase() == targetBase }
+            .takeIf { it >= 0 }?.let { return it }
+    }
+    return null
 }
 
 private fun exportNotesToMarkdown(book: BookRecord, highlights: List<HighlightRecord>): String = buildString {

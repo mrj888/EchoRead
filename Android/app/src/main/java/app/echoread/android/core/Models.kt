@@ -224,7 +224,8 @@ data class BookChapter(
     val index: Int,
     val title: String,
     val htmlBody: String,
-    val plainText: String
+    val plainText: String,
+    val resourcePath: String = ""
 )
 
 data class ParsedBook(

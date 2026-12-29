@@ -16,6 +16,7 @@ public enum ReaderContextAction: Sendable {
     case saveImage(String)
     case shareQuoteCard(String)
     case lookupDictionary(String)
+    case navigateToResource(path: String, fragment: String?)
 }
 
 public struct HighlightRenderItem: Equatable, Sendable {
@@ -604,6 +605,16 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         guard targetPath.hasPrefix(rootPath + "/") else {
             decisionHandler(.cancel)
             return
+        }
+        // 拦截书内目录页 / 跨章节 <a href="..."> 跳转：交由 BookReaderView 同步切换 chapterIndex，避免页码与顶栏错位
+        if navigationAction.navigationType == .linkActivated {
+            let currentPath = webView.url?.resolvingSymlinksInPath().standardizedFileURL.path
+            if currentPath != targetPath {
+                let relPath = String(targetPath.dropFirst(rootPath.count + 1))
+                onContextAction(.navigateToResource(path: relPath, fragment: url.fragment))
+                decisionHandler(.cancel)
+                return
+            }
         }
         decisionHandler(.allow)
     }

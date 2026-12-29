@@ -747,6 +747,50 @@ function renderChapter(scrollRatio = 0) {
   $('reader-article').style.padding = '';
   $('reader-article').style.margin = '';
   $('reader-article').innerHTML = chap.html;
+  // 拦截书内目录页 / 跨章节 <a href="..."> 跳转，防止 Electron 跳转到不存在的本地路径报错
+  $('reader-article').onclick = (ev) => {
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a) return;
+    const rawHref = (a.getAttribute('href') || '').trim();
+    if (!rawHref) return;
+    ev.preventDefault();
+    if (/^(https?:|mailto:|javascript:)/i.test(rawHref)) return;
+    if (rawHref.startsWith('#')) {
+      const id = decodeURIComponent(rawHref.slice(1));
+      const el = document.getElementById(id) || document.getElementsByName(id)[0];
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const [hrefFileRaw, hash] = rawHref.split('#');
+    let clean = hrefFileRaw.split('?')[0];
+    try { clean = decodeURIComponent(clean); } catch (_) {}
+    const curHref = (currentChapters[currentChapterIndex]?.href || '');
+    const curDir = curHref.includes('/') ? curHref.slice(0, curHref.lastIndexOf('/')) : '';
+    const joined = (curDir && !clean.startsWith('/') && !clean.startsWith(curDir + '/')) ? `${curDir}/${clean}` : clean.replace(/^\/+/, '');
+    const segs = [];
+    for (const s of joined.split('/')) {
+      if (!s || s === '.') continue;
+      if (s === '..') segs.pop();
+      else segs.push(s);
+    }
+    const resolved = segs.join('/').toLowerCase();
+    const base = clean.split('/').pop().toLowerCase();
+    const targetIdx = currentChapters.findIndex(c => {
+      const h = (c.href || '').toLowerCase();
+      return h && (h === resolved || h === clean.toLowerCase() || h.endsWith('/' + resolved) || h.split('/').pop() === base);
+    });
+    if (targetIdx >= 0) {
+      currentChapterIndex = targetIdx;
+      renderChapter(0);
+      saveProgressNow();
+      if (hash) {
+        setTimeout(() => {
+          const el = document.getElementById(decodeURIComponent(hash));
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      }
+    }
+  };
 
   // Apply paragraph spacing/indent & enforce font inheritance
   const s = db.settings;

@@ -410,7 +410,7 @@ async function parseEPUB(buf, fallbackTitle) {
       || (hMatch ? stripTags(hMatch[1]).slice(0, 60) : '')
       || `第 ${chapters.length + 1} 节`;
 
-    chapters.push({ title: chapTitle, html: bodyHtml, text: plainText });
+    chapters.push({ title: chapTitle, href: chapPath, html: bodyHtml, text: plainText });
   }
 
   if (chapters.length === 0) {
