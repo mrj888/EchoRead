@@ -60,7 +60,8 @@ function toUnifiedManifest(db) {
       totalChapters: Number(b.totalChapters || 1),
       readingSeconds: Number(b.readingSeconds || 0),
       lastSpokenChapterIndex: Number(b.lastSpokenChapterIndex || 0),
-      lastSpokenSentenceIndex: Number(b.lastSpokenSentenceIndex || 0)
+      lastSpokenSentenceIndex: Number(b.lastSpokenSentenceIndex || 0),
+      isPinned: Boolean(b.isPinned)
     })),
     highlights: (db.highlights || []).map((h) => ({
       id: h.id || crypto.randomUUID(),
@@ -138,6 +139,7 @@ function mergeFromUnifiedManifest(currentDb, manifest) {
         existing.coverRelativePath = dto.coverRelativePath;
         existing.hasCover = true;
       }
+      if (dto.isPinned) existing.isPinned = true;
     } else {
       const rec = {
         id: dto.id || crypto.randomUUID(),
@@ -156,6 +158,7 @@ function mergeFromUnifiedManifest(currentDb, manifest) {
         readingSeconds: Number(dto.readingSeconds || 0),
         lastSpokenChapterIndex: Number(dto.lastSpokenChapterIndex || 0),
         lastSpokenSentenceIndex: Number(dto.lastSpokenSentenceIndex || 0),
+        isPinned: Boolean(dto.isPinned),
         collectionName: dto.collectionName || '',
         addedAt: fromISO(dto.addedAt),
         lastOpenedAt: dto.lastOpenedAt ? fromISO(dto.lastOpenedAt) : null

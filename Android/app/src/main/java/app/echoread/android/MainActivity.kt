@@ -217,7 +217,39 @@ class MainActivity : ComponentActivity() {
                             )
                             manifest = next
                             store.saveManifest(next)
-                            statusMessage = L10n.t("已移至「$targetGroup」", "Moved to \"$targetGroup\"")
+                            val label = if (targetGroup == "默认分组" || targetGroup.isBlank()) L10n.t("未分组", "Ungrouped") else targetGroup
+                            statusMessage = L10n.t("已移至「$label」", "Moved to \"$label\"")
+                        },
+                        onUpdateBookMeta = { updated ->
+                            val next = manifest.copy(
+                                books = manifest.books.map { if (it.id == updated.id) updated else it }
+                            )
+                            manifest = next
+                            store.saveManifest(next)
+                        },
+                        onReplaceBookCover = { book, uri ->
+                            scope.launch {
+                                manifest = store.replaceCover(book, uri, manifest)
+                                statusMessage = L10n.t("已更新《${book.title}》封面", "Updated cover for \"${book.title}\"")
+                            }
+                        },
+                        onBatchMoveBooks = { ids, targetGroup ->
+                            val next = manifest.copy(
+                                books = manifest.books.map { if (it.id in ids) it.copy(collectionName = targetGroup) else it }
+                            )
+                            manifest = next
+                            store.saveManifest(next)
+                            val label = if (targetGroup == "默认分组" || targetGroup.isBlank()) L10n.t("未分组", "Ungrouped") else targetGroup
+                            statusMessage = L10n.t("已将 ${ids.size} 本书移至「$label」", "Moved ${ids.size} book(s) to \"$label\"")
+                        },
+                        onBatchDeleteBooks = { ids, deleteFiles ->
+                            var cur = manifest
+                            val targets = cur.books.filter { it.id in ids }
+                            for (b in targets) {
+                                cur = store.deleteBook(b, deleteFiles, cur)
+                            }
+                            manifest = cur
+                            statusMessage = L10n.t("已删除 ${targets.size} 本书籍", "Deleted ${targets.size} book(s)")
                         },
                         statusMessage = statusMessage,
                         hasUpdateBadge = hasUpdateBadge,

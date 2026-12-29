@@ -12,6 +12,7 @@ import UIKit
 private enum LibraryFilter: Hashable {
     case all
     case recent
+    case ungrouped
     case allNotes
     case collection(String)
 }
@@ -20,12 +21,38 @@ private enum LibrarySort: String, CaseIterable, Identifiable {
     case recent = "recent"
     case added = "added"
     case title = "title"
+    case progress = "progress"
+    case readingTime = "readingTime"
     var id: String { rawValue }
     var displayName: String {
         switch self {
         case .recent: return L10n.t("最近阅读", "Recently Read")
-        case .added: return L10n.t("最近添加", "Recently Added")
+        case .added: return L10n.t("最近导入", "Recently Added")
         case .title: return L10n.t("书名排序", "Title")
+        case .progress: return L10n.t("阅读进度", "Progress")
+        case .readingTime: return L10n.t("阅读时长", "Reading Time")
+        }
+    }
+}
+
+private enum LibraryStatusFilter: String, CaseIterable, Identifiable {
+    case all = "all"
+    case reading = "reading"
+    case unread = "unread"
+    case finished = "finished"
+    case epub = "epub"
+    case pdf = "pdf"
+    case other = "other"
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .all: return L10n.t("全部状态", "All")
+        case .reading: return L10n.t("在读", "Reading")
+        case .unread: return L10n.t("未读", "Unread")
+        case .finished: return L10n.t("已读", "Finished")
+        case .epub: return "EPUB"
+        case .pdf: return "PDF"
+        case .other: return L10n.t("其他格式", "Other Formats")
         }
     }
 }
@@ -42,11 +69,22 @@ public struct LibraryView: View {
 
     @State private var selectedFilter: LibraryFilter = .all
     @State private var sortOrder: LibrarySort = .recent
+    @State private var statusFilter: LibraryStatusFilter = .all
+    @State private var isListView = false
+    @State private var isSelectionMode = false
+    @State private var selectedBookIDs: Set<UUID> = []
+    @State private var showBatchDeleteConfirm = false
+    @State private var editingBook: BookRecord? = nil
+    @State private var editBookTitle = ""
+    @State private var editBookAuthor = ""
+    @State private var coverRefreshToken = UUID()
+    @State private var dropTargetCollection: String? = nil
     @State private var searchText = ""
     @State private var notesSearchText = ""
     private enum ActiveFileImporter {
         case books
         case backup
+        case cover
     }
 
     @State private var activeBook: BookRecord?
@@ -84,10 +122,21 @@ public struct LibraryView: View {
             break
         case .recent:
             list = list.filter { $0.lastOpenedAt != nil }
+        case .ungrouped:
+            list = list.filter { $0.collectionName.isEmpty || $0.collectionName == "默认分组" }
         case .allNotes:
             break
         case .collection(let name):
             list = list.filter { $0.collectionName == name }
+        }
+        switch statusFilter {
+        case .all: break
+        case .reading: list = list.filter { $0.progressFraction > 0.005 && $0.progressFraction < 0.99 }
+        case .unread: list = list.filter { $0.progressFraction <= 0.005 }
+        case .finished: list = list.filter { $0.progressFraction >= 0.99 }
+        case .epub: list = list.filter { $0.format.lowercased() == "epub" }
+        case .pdf: list = list.filter { $0.format.lowercased() == "pdf" }
+        case .other: list = list.filter { $0.format.lowercased() != "epub" && $0.format.lowercased() != "pdf" }
         }
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !q.isEmpty {
@@ -95,13 +144,22 @@ public struct LibraryView: View {
                 $0.title.lowercased().contains(q) || $0.author.lowercased().contains(q)
             }
         }
-        switch sortOrder {
-        case .recent:
-            return list.sorted { ($0.lastOpenedAt ?? $0.addedAt) > ($1.lastOpenedAt ?? $1.addedAt) }
-        case .added:
-            return list.sorted { $0.addedAt > $1.addedAt }
-        case .title:
-            return list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return list.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned && !rhs.isPinned }
+            switch sortOrder {
+            case .recent:
+                return (lhs.lastOpenedAt ?? lhs.addedAt) > (rhs.lastOpenedAt ?? rhs.addedAt)
+            case .added:
+                return lhs.addedAt > rhs.addedAt
+            case .title:
+                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            case .progress:
+                if lhs.progressFraction != rhs.progressFraction { return lhs.progressFraction > rhs.progressFraction }
+                return (lhs.lastOpenedAt ?? lhs.addedAt) > (rhs.lastOpenedAt ?? rhs.addedAt)
+            case .readingTime:
+                if lhs.readingSeconds != rhs.readingSeconds { return lhs.readingSeconds > rhs.readingSeconds }
+                return (lhs.lastOpenedAt ?? lhs.addedAt) > (rhs.lastOpenedAt ?? rhs.addedAt)
+            }
         }
     }
 
@@ -109,6 +167,7 @@ public struct LibraryView: View {
         switch selectedFilter {
         case .all: return L10n.t("书架", "Library")
         case .recent: return L10n.t("最近阅读", "Recent")
+        case .ungrouped: return L10n.t("未分组", "Ungrouped")
         case .allNotes: return L10n.t("全部笔记", "All Notes")
         case .collection(let name): return name
         }
@@ -202,8 +261,8 @@ public struct LibraryView: View {
             Color.clear
                 .fileImporter(
                     isPresented: $showFileImporter,
-                    allowedContentTypes: activeImporterMode == .backup ? [.zip] : Self.supportedImportTypes,
-                    allowsMultipleSelection: activeImporterMode != .backup
+                    allowedContentTypes: activeImporterMode == .backup ? [.zip] : (activeImporterMode == .cover ? [.image] : Self.supportedImportTypes),
+                    allowsMultipleSelection: activeImporterMode == .books
                 ) { result in
                     switch activeImporterMode {
                     case .books:
@@ -226,6 +285,22 @@ public struct LibraryView: View {
                             }
                         case .failure(let err):
                             showStatus(L10n.t("恢复失败：\(err.localizedDescription)", "Restore failed: \(err.localizedDescription)"))
+                        }
+                    case .cover:
+                        if case .success(let urls) = result, let url = urls.first, let target = editingBook {
+                            let accessed = url.startAccessingSecurityScopedResource()
+                            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                            if let data = try? Data(contentsOf: url) {
+                                do {
+                                    _ = try BookStore.replaceCover(for: target, imageData: data)
+                                    try? modelContext.save()
+                                    BookStore.syncLibraryManifestNow(context: modelContext)
+                                    coverRefreshToken = UUID()
+                                    showStatus(L10n.t("已更新《\(target.title)》封面", "Updated cover for \"\(target.title)\""))
+                                } catch {
+                                    showStatus(L10n.t("换封面失败：\(error.localizedDescription)", "Failed to update cover: \(error.localizedDescription)"))
+                                }
+                            }
                         }
                     }
                 }
@@ -284,9 +359,59 @@ public struct LibraryView: View {
                         BookStore.syncLibraryManifestNow(context: modelContext)
                     }
                 }
-                renamingCollection = nil
-                renameCollectionText = ""
+                editingBook = nil
             }
+        }
+        .sheet(item: $editingBook) { book in
+            NavigationStack {
+                Form {
+                    Section(L10n.t("书籍信息", "Book Metadata")) {
+                        TextField(L10n.t("书名", "Title"), text: $editBookTitle)
+                        TextField(L10n.t("作者", "Author"), text: $editBookAuthor)
+                    }
+                    Section(L10n.t("封面图片", "Cover Image")) {
+                        Button {
+                            activeImporterMode = .cover
+                            showFileImporter = true
+                        } label: {
+                            Label(L10n.t("从本地选择新封面…", "Choose New Cover Image…"), systemImage: "photo.on.rectangle")
+                        }
+                    }
+                }
+                .navigationTitle(L10n.t("编辑书籍信息", "Edit Book"))
+                #if os(macOS)
+                .frame(minWidth: 380, minHeight: 240)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.t("取消", "Cancel")) { editingBook = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.t("保存", "Save")) {
+                            let t = editBookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !t.isEmpty { book.title = t }
+                            book.author = editBookAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
+                            try? modelContext.save()
+                            BookStore.syncLibraryManifestNow(context: modelContext)
+                            editingBook = nil
+                            showStatus(L10n.t("已保存书籍信息", "Saved book metadata"))
+                        }
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            L10n.t("确认删除选中的 \(selectedBookIDs.count) 本书？", "Delete \(selectedBookIDs.count) selected books?"),
+            isPresented: $showBatchDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.t("仅移出书架（保留本地原文件）", "Remove from Shelf (Keep Files)"), role: .destructive) {
+                performBatchDelete(deleteLocalFiles: false)
+            }
+            Button(L10n.t("移出书架并删除本地原文件", "Delete Books & Local Files"), role: .destructive) {
+                performBatchDelete(deleteLocalFiles: true)
+            }
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
         }
     }
 
@@ -301,6 +426,21 @@ public struct LibraryView: View {
                     sidebarRow(title: L10n.t("最近阅读", "Recent"), icon: "clock", count: books.filter { $0.lastOpenedAt != nil }.count, active: selectedFilter == .recent) {
                         selectedFilter = .recent
                         preferredCompactColumn = .detail
+                    }
+                    sidebarRow(
+                        title: L10n.t("未分组", "Ungrouped"),
+                        icon: "tray",
+                        count: books.filter { $0.collectionName.isEmpty || $0.collectionName == "默认分组" }.count,
+                        active: selectedFilter == .ungrouped
+                    ) {
+                        selectedFilter = .ungrouped
+                        preferredCompactColumn = .detail
+                    }
+                    .background(dropTargetCollection == "" ? settings.theme.accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .dropDestination(for: String.self) { items, _ in
+                        moveDraggedBooks(items, toCollection: "")
+                    } isTargeted: { targeted in
+                        dropTargetCollection = targeted ? "" : (dropTargetCollection == "" ? nil : dropTargetCollection)
                     }
                     sidebarRow(title: L10n.t("全部笔记", "All Notes"), icon: "highlighter", count: allHighlights.count, active: selectedFilter == .allNotes) {
                         selectedFilter = .allNotes
@@ -318,6 +458,12 @@ public struct LibraryView: View {
                         ) {
                             selectedFilter = .collection(col.name)
                             preferredCompactColumn = .detail
+                        }
+                        .background(dropTargetCollection == col.name ? settings.theme.accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .dropDestination(for: String.self) { items, _ in
+                            moveDraggedBooks(items, toCollection: col.name)
+                        } isTargeted: { targeted in
+                            dropTargetCollection = targeted ? col.name : (dropTargetCollection == col.name ? nil : dropTargetCollection)
                         }
                         .contextMenu {
                             Button {
@@ -419,48 +565,189 @@ public struct LibraryView: View {
                             emptyStateView
                         } else {
                             ScrollView {
-                                VStack(spacing: 16) {
+                                VStack(spacing: 14) {
+                                    // 搜索栏 + 排序 + 筛选 + 网格/列表切换 + 多选模式
                                     HStack(spacing: 8) {
-                                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                                        TextField(L10n.t("搜索书名或作者", "Search title or author"), text: $searchText)
-                                            .textFieldStyle(.plain)
-                                            .foregroundStyle(.primary)
-                                        if !searchText.isEmpty {
-                                            Button { searchText = "" } label: {
-                                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                                            TextField(L10n.t("搜索书名或作者", "Search title or author"), text: $searchText)
+                                                .textFieldStyle(.plain)
+                                                .foregroundStyle(.primary)
+                                            if !searchText.isEmpty {
+                                                Button { searchText = "" } label: {
+                                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                                }
+                                                .buttonStyle(.plain)
                                             }
-                                            .buttonStyle(.plain)
                                         }
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
-                                        ForEach(filteredBooks) { book in
-                                            BookCardView(book: book, accent: settings.theme.accent)
-                                                .onTapGesture { activeBook = book }
-                                                .contextMenu {
-                                                    Button { activeBook = book } label: { Label(L10n.t("打开阅读", "Open"), systemImage: "book.pages") }
-                                                    Menu(L10n.t("移入分组", "Move to Collection")) {
-                                                        Button(L10n.t("未分组", "None")) {
-                                                            book.collectionName = ""
-                                                            try? modelContext.save()
-                                                        }
-                                                        ForEach(collections) { col in
-                                                            Button(col.name) {
-                                                                book.collectionName = col.name
-                                                                try? modelContext.save()
-                                                            }
-                                                        }
-                                                    }
-                                                    Divider()
-                                                    Button(role: .destructive) {
-                                                        confirmDeleteBook(book)
-                                                    } label: {
-                                                        Label(L10n.t("删除书籍", "Delete"), systemImage: "trash")
+                                        Menu {
+                                            Picker(L10n.t("排序", "Sort"), selection: $sortOrder) {
+                                                ForEach(LibrarySort.allCases) { s in
+                                                    Text(s.displayName).tag(s)
+                                                }
+                                            }
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "arrow.up.arrow.down")
+                                                Text(sortOrder.displayName).lineLimit(1)
+                                            }
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 8)
+                                            .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Menu {
+                                            Picker(L10n.t("筛选", "Filter"), selection: $statusFilter) {
+                                                ForEach(LibraryStatusFilter.allCases) { f in
+                                                    Text(f.displayName).tag(f)
+                                                }
+                                            }
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: "line.3.horizontal.decrease.circle")
+                                                Text(statusFilter == .all ? L10n.t("筛选", "Filter") : statusFilter.displayName).lineLimit(1)
+                                            }
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(statusFilter == .all ? .primary : settings.theme.accent)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 8)
+                                            .background((statusFilter == .all ? Color.secondary.opacity(0.14) : settings.theme.accent.opacity(0.16)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            withAnimation(.easeInOut(duration: 0.16)) { isListView.toggle() }
+                                        } label: {
+                                            Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(.primary)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 8)
+                                                .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help(isListView ? L10n.t("切换网格视图", "Grid View") : L10n.t("切换列表视图", "List View"))
+
+                                        Button {
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                isSelectionMode.toggle()
+                                                if !isSelectionMode { selectedBookIDs.removeAll() }
+                                            }
+                                        } label: {
+                                            Text(isSelectionMode ? L10n.t("完成", "Done") : L10n.t("选择", "Select"))
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(isSelectionMode ? settings.theme.backgroundColor : .primary)
+                                                .padding(.horizontal, 11)
+                                                .padding(.vertical, 8)
+                                                .background(isSelectionMode ? settings.theme.accent : Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    // 多选批量操作栏
+                                    if isSelectionMode {
+                                        HStack(spacing: 12) {
+                                            Text(L10n.t("已选 \(selectedBookIDs.count) 本", "\(selectedBookIDs.count) selected"))
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(settings.theme.accent)
+
+                                            Button(selectedBookIDs.count == filteredBooks.count ? L10n.t("取消全选", "Deselect All") : L10n.t("全选", "Select All")) {
+                                                if selectedBookIDs.count == filteredBooks.count {
+                                                    selectedBookIDs.removeAll()
+                                                } else {
+                                                    selectedBookIDs = Set(filteredBooks.map(\.id))
+                                                }
+                                            }
+                                            .font(.caption)
+                                            .buttonStyle(.plain)
+
+                                            Spacer()
+
+                                            Menu {
+                                                Button(L10n.t("移出分组（未分组）", "Ungrouped")) {
+                                                    batchMoveSelectedBooks(to: "")
+                                                }
+                                                ForEach(collections) { col in
+                                                    Button(col.name) {
+                                                        batchMoveSelectedBooks(to: col.name)
                                                     }
                                                 }
+                                            } label: {
+                                                Label(L10n.t("批量移入分组", "Move Selected"), systemImage: "folder")
+                                                    .font(.caption.weight(.medium))
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(.secondary.opacity(0.15), in: Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(selectedBookIDs.isEmpty)
+
+                                            Button(role: .destructive) {
+                                                showBatchDeleteConfirm = true
+                                            } label: {
+                                                Label(L10n.t("批量删除", "Delete"), systemImage: "trash")
+                                                    .font(.caption.weight(.medium))
+                                                    .foregroundStyle(.red)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(Color.red.opacity(0.12), in: Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .disabled(selectedBookIDs.isEmpty)
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 8)
+                                        .background(settings.theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+
+                                    if isListView {
+                                        LazyVStack(spacing: 10) {
+                                            ForEach(filteredBooks) { book in
+                                                BookListRowView(
+                                                    book: book,
+                                                    accent: settings.theme.accent,
+                                                    isSelectionMode: isSelectionMode,
+                                                    isSelected: selectedBookIDs.contains(book.id),
+                                                    refreshToken: coverRefreshToken
+                                                )
+                                                .onTapGesture {
+                                                    if isSelectionMode {
+                                                        toggleSelection(book.id)
+                                                    } else {
+                                                        activeBook = book
+                                                    }
+                                                }
+                                                .draggable(book.id.uuidString)
+                                                .contextMenu { bookContextMenu(for: book) }
+                                            }
+                                        }
+                                    } else {
+                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
+                                            ForEach(filteredBooks) { book in
+                                                BookCardView(
+                                                    book: book,
+                                                    accent: settings.theme.accent,
+                                                    isSelectionMode: isSelectionMode,
+                                                    isSelected: selectedBookIDs.contains(book.id),
+                                                    refreshToken: coverRefreshToken
+                                                )
+                                                .onTapGesture {
+                                                    if isSelectionMode {
+                                                        toggleSelection(book.id)
+                                                    } else {
+                                                        activeBook = book
+                                                    }
+                                                }
+                                                .draggable(book.id.uuidString)
+                                                .contextMenu { bookContextMenu(for: book) }
+                                            }
                                         }
                                     }
                                 }
@@ -960,6 +1247,138 @@ public struct LibraryView: View {
             }
         }
     }
+
+    // MARK: - Bookshelf Management Helpers
+
+    @ViewBuilder
+    private func bookContextMenu(for book: BookRecord) -> some View {
+        Button { activeBook = book } label: { Label(L10n.t("打开阅读", "Open"), systemImage: "book.pages") }
+
+        Button {
+            book.isPinned.toggle()
+            try? modelContext.save()
+            BookStore.syncLibraryManifestNow(context: modelContext)
+            showStatus(book.isPinned ? L10n.t("已置顶《\(book.title)》", "Pinned \"\(book.title)\"") : L10n.t("已取消置顶", "Unpinned"))
+        } label: {
+            Label(
+                book.isPinned ? L10n.t("取消置顶", "Unpin") : L10n.t("置顶书籍", "Pin to Top"),
+                systemImage: book.isPinned ? "pin.slash" : "pin"
+            )
+        }
+
+        Button {
+            editBookTitle = book.title
+            editBookAuthor = book.author
+            editingBook = book
+        } label: {
+            Label(L10n.t("编辑书名 / 作者 / 换封面…", "Edit Info & Cover…"), systemImage: "pencil")
+        }
+
+        Menu(L10n.t("移入分组", "Move to Collection")) {
+            Button(L10n.t("未分组", "Ungrouped")) {
+                book.collectionName = ""
+                try? modelContext.save()
+                BookStore.syncLibraryManifestNow(context: modelContext)
+            }
+            ForEach(collections) { col in
+                Button {
+                    book.collectionName = col.name
+                    try? modelContext.save()
+                    BookStore.syncLibraryManifestNow(context: modelContext)
+                    showStatus(L10n.t("已移入「\(col.name)」", "Moved to \"\(col.name)\""))
+                } label: {
+                    HStack {
+                        Text(col.name)
+                        if book.collectionName == col.name { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        }
+
+        if !book.collectionName.isEmpty && book.collectionName != "默认分组" {
+            Button {
+                let prev = book.collectionName
+                book.collectionName = ""
+                try? modelContext.save()
+                BookStore.syncLibraryManifestNow(context: modelContext)
+                showStatus(L10n.t("已从「\(prev)」移出", "Removed from \"\(prev)\""))
+            } label: {
+                Label(L10n.t("移出当前分组", "Remove from Collection"), systemImage: "folder.badge.minus")
+            }
+        }
+
+        #if os(macOS)
+        if let fileURL = BookStore.fileURL(for: book.relativeFilePath),
+           FileManager.default.fileExists(atPath: fileURL.path) {
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+            } label: {
+                Label(L10n.t("在访达中显示原文件", "Reveal in Finder"), systemImage: "folder")
+            }
+        }
+        #endif
+
+        Divider()
+        Button(role: .destructive) {
+            confirmDeleteBook(book)
+        } label: {
+            Label(L10n.t("删除书籍", "Delete"), systemImage: "trash")
+        }
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selectedBookIDs.contains(id) {
+            selectedBookIDs.remove(id)
+        } else {
+            selectedBookIDs.insert(id)
+        }
+    }
+
+    private func batchMoveSelectedBooks(to collectionName: String) {
+        let targets = books.filter { selectedBookIDs.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        for b in targets {
+            b.collectionName = collectionName
+        }
+        try? modelContext.save()
+        BookStore.syncLibraryManifestNow(context: modelContext)
+        let label = collectionName.isEmpty ? L10n.t("未分组", "Ungrouped") : collectionName
+        showStatus(L10n.t("已将 \(targets.count) 本书移入「\(label)」", "Moved \(targets.count) books to \"\(label)\""))
+        selectedBookIDs.removeAll()
+        isSelectionMode = false
+    }
+
+    private func performBatchDelete(deleteLocalFiles: Bool) {
+        let targets = books.filter { selectedBookIDs.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        for b in targets {
+            BookStore.deleteBook(b, deleteLocalFile: deleteLocalFiles, context: modelContext)
+        }
+        BookStore.syncLibraryManifestNow(context: modelContext)
+        showStatus(L10n.t("已删除 \(targets.count) 本书籍", "Deleted \(targets.count) books"))
+        selectedBookIDs.removeAll()
+        isSelectionMode = false
+    }
+
+    private func moveDraggedBooks(_ idStrings: [String], toCollection collectionName: String) -> Bool {
+        var moved = 0
+        for raw in idStrings {
+            guard let uuid = UUID(uuidString: raw),
+                  let book = books.first(where: { $0.id == uuid }) else { continue }
+            if book.collectionName != collectionName {
+                book.collectionName = collectionName
+                moved += 1
+            }
+        }
+        if moved > 0 {
+            try? modelContext.save()
+            BookStore.syncLibraryManifestNow(context: modelContext)
+            let label = collectionName.isEmpty ? L10n.t("未分组", "Ungrouped") : collectionName
+            showStatus(L10n.t("已将 \(moved) 本书拖入「\(label)」", "Moved \(moved) book(s) to \"\(label)\""))
+            return true
+        }
+        return false
+    }
 }
 
 // MARK: - Book Card
@@ -967,8 +1386,12 @@ public struct LibraryView: View {
 private struct BookCardView: View {
     let book: BookRecord
     let accent: Color
+    var isSelectionMode: Bool = false
+    var isSelected: Bool = false
+    var refreshToken: UUID = UUID()
 
     private var coverImage: Image? {
+        _ = refreshToken
         guard let rel = book.coverRelativePath,
               let url = BookStore.fileURL(for: rel),
               let data = try? Data(contentsOf: url) else { return nil }
@@ -997,17 +1420,44 @@ private struct BookCardView: View {
                     placeholderCover
                 }
 
-                Text(book.format.uppercased())
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(.black.opacity(0.6), in: Capsule())
-                    .foregroundStyle(.white)
-                    .padding(8)
+                HStack(spacing: 4) {
+                    if book.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(5)
+                            .background(accent, in: Circle())
+                            .foregroundStyle(.white)
+                    }
+                    Text(book.format.uppercased())
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .padding(8)
+
+                if isSelectionMode {
+                    VStack {
+                        HStack {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(isSelected ? accent : .white)
+                                .shadow(color: .black.opacity(0.4), radius: 2)
+                                .padding(8)
+                            Spacer()
+                        }
+                        Spacer()
+                    }
+                }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 210)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(isSelected ? accent : Color.clear, lineWidth: 2.5)
+            )
             .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
 
             Text(book.title)
@@ -1065,6 +1515,113 @@ private struct BookCardView: View {
             }
             .padding(14)
         }
+    }
+}
+
+// MARK: - Book List Row (列表视图)
+
+private struct BookListRowView: View {
+    let book: BookRecord
+    let accent: Color
+    var isSelectionMode: Bool = false
+    var isSelected: Bool = false
+    var refreshToken: UUID = UUID()
+
+    private var coverImage: Image? {
+        _ = refreshToken
+        guard let rel = book.coverRelativePath,
+              let url = BookStore.fileURL(for: rel),
+              let data = try? Data(contentsOf: url) else { return nil }
+        #if os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #endif
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if isSelectionMode {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(isSelected ? accent : .secondary)
+            }
+
+            Group {
+                if let coverImage {
+                    Color.clear
+                        .frame(width: 48, height: 66)
+                        .overlay { coverImage.resizable().scaledToFill() }
+                        .clipped()
+                } else {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(accent.opacity(0.22))
+                        .frame(width: 48, height: 66)
+                        .overlay {
+                            Text(book.format.uppercased())
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(accent)
+                        }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if book.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(accent)
+                    }
+                    Text(book.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(book.format.uppercased())
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.secondary.opacity(0.16), in: Capsule())
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    Text(book.author.isEmpty ? L10n.t("本地书籍", "Local Book") : book.author)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if !book.collectionName.isEmpty && book.collectionName != "默认分组" {
+                        Text("· \(book.collectionName)")
+                            .font(.caption)
+                            .foregroundStyle(accent)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if book.readingSeconds >= 60 {
+                        Text(L10n.t("读 \(book.readingSeconds / 60) 分", "\(book.readingSeconds / 60)m"))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(book.progressFraction > 0 ? "\(Int((book.progressFraction * 100).rounded()))%" : L10n.t("未读", "New"))
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(book.progressFraction > 0 ? accent : .secondary)
+                }
+
+                ProgressView(value: book.progressFraction)
+                    .tint(accent)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(.secondary.opacity(isSelected ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(isSelected ? accent : Color.clear, lineWidth: 1.5)
+        )
+        .contentShape(Rectangle())
     }
 }
 

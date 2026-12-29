@@ -11,6 +11,7 @@ import SwiftData
     public var relativeFilePath: String = ""
     public var coverRelativePath: String? = nil
     public var collectionName: String = ""
+    public var isPinned: Bool = false
     public var addedAt: Date = Date()
     public var lastOpenedAt: Date? = nil
     public var progressFraction: Double = 0

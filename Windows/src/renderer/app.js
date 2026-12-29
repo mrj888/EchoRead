@@ -216,6 +216,300 @@ async function persistDB() {
 
 // ==================== LIBRARY ====================
 
+let libraryViewMode = localStorage.getItem('echoread_view_mode') === 'list' ? 'list' : 'grid';
+let isSelectingBooks = false;
+const selectedBookIds = new Set();
+let activeCtxMenu = null;
+let lastRenderedBooks = [];
+
+function closeBookContextMenu() {
+  if (activeCtxMenu) {
+    activeCtxMenu.remove();
+    activeCtxMenu = null;
+  }
+}
+
+document.addEventListener('click', closeBookContextMenu);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeBookContextMenu();
+});
+
+function isBookUngrouped(book) {
+  return !book.collectionName || book.collectionName === '默认分组';
+}
+
+function getActiveCollectionName() {
+  return currentNav.startsWith('col:') ? currentNav.slice(4) : '';
+}
+
+function updateBatchBar() {
+  const bar = $('batch-bar');
+  const selectBtn = $('btn-select-mode');
+  if (!bar) return;
+  if (!isSelectingBooks || currentNav === 'notes') {
+    bar.classList.add('hidden');
+    if (selectBtn) selectBtn.classList.remove('active');
+    return;
+  }
+  bar.classList.remove('hidden');
+  if (selectBtn) selectBtn.classList.add('active');
+  const countEl = $('batch-count');
+  if (countEl) countEl.textContent = t(`已选 ${selectedBookIds.size} 本`, `${selectedBookIds.size} selected`);
+  const allBtn = $('batch-select-all');
+  if (allBtn) {
+    const allSelected = lastRenderedBooks.length > 0 && lastRenderedBooks.every(b => selectedBookIds.has(b.id));
+    allBtn.textContent = allSelected ? t('取消全选', 'Deselect All') : t('全选', 'Select All');
+  }
+  const moveBtn = $('batch-move');
+  const delBtn = $('batch-delete');
+  if (moveBtn) moveBtn.disabled = selectedBookIds.size === 0;
+  if (delBtn) delBtn.disabled = selectedBookIds.size === 0;
+}
+
+function moveBooksToCollection(bookIds, targetCollectionName) {
+  const idSet = new Set(bookIds);
+  if (targetCollectionName && targetCollectionName !== '默认分组' && !(db.collections || []).includes(targetCollectionName)) {
+    db.collections = [...(db.collections || ['默认分组']), targetCollectionName];
+  }
+  let changed = 0;
+  for (const b of (db.books || [])) {
+    if (idSet.has(b.id)) {
+      b.collectionName = targetCollectionName || '';
+      changed += 1;
+    }
+  }
+  if (changed > 0) {
+    persistDB();
+    renderCollections();
+    renderLibrary();
+  }
+  return changed;
+}
+
+function openMoveToCollectionModal(bookIds) {
+  if (!bookIds.length) return;
+  openModal(t(`移入分组（${bookIds.length} 本）`, `Move to Collection (${bookIds.length})`), (body) => {
+    const cols = (db.collections || []).filter(c => c && c !== '默认分组');
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+        <button type="button" class="secondary-btn full" data-col="">📂 ${t('移出分组（未分组）', 'Remove from Collection (Ungrouped)')}</button>
+        ${cols.map(c => `<button type="button" class="secondary-btn full" data-col="${escapeHtml(c)}">📁 ${escapeHtml(c)}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <input id="new-col-inline" type="text" placeholder="${t('或输入新分组名称…', 'Or new collection name…')}" style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;" />
+        <button type="button" id="btn-create-and-move" class="primary-btn">${t('新建并移入', 'Create & Move')}</button>
+      </div>
+    `;
+    body.querySelectorAll('button[data-col]').forEach(btn => {
+      btn.onclick = () => {
+        const target = btn.dataset.col || '';
+        const n = moveBooksToCollection(bookIds, target);
+        closeModal();
+        showToast(target ? t(`已将 ${n} 本书移入「${target}」`, `Moved ${n} book(s) to "${target}"`) : t(`已将 ${n} 本书移出分组`, `Removed ${n} book(s) from collection`));
+      };
+    });
+    body.querySelector('#btn-create-and-move').onclick = () => {
+      const name = (body.querySelector('#new-col-inline').value || '').trim();
+      if (!name || name === '默认分组') return;
+      const n = moveBooksToCollection(bookIds, name);
+      closeModal();
+      showToast(t(`已新建分组「${name}」并移入 ${n} 本书`, `Created "${name}" & moved ${n} book(s)`));
+    };
+  });
+}
+
+function openEditBookModal(book) {
+  openModal(t('编辑书籍信息', 'Edit Book Info'), (body) => {
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+          <span>${t('书名', 'Title')}</span>
+          <input id="edit-book-title" type="text" value="${escapeHtml(book.title || '')}" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;" />
+        </label>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+          <span>${t('作者', 'Author')}</span>
+          <input id="edit-book-author" type="text" value="${escapeHtml(book.author || '')}" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;" />
+        </label>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding-top:4px;">
+          <button type="button" id="btn-change-cover" class="secondary-btn">🖼 ${t('更换封面图片…', 'Change Cover Image…')}</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="btn-edit-cancel" class="secondary-btn">${t('取消', 'Cancel')}</button>
+            <button type="button" id="btn-edit-save" class="primary-btn">${t('保存', 'Save')}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    body.querySelector('#btn-edit-cancel').onclick = () => closeModal();
+    body.querySelector('#btn-change-cover').onclick = async () => {
+      const res = await window.echoAPI.replaceBookCover(book.id);
+      if (res && res.changed) {
+        await refreshLibrary();
+        showToast(t('已更新书籍封面', 'Book cover updated'));
+      }
+    };
+    body.querySelector('#btn-edit-save').onclick = () => {
+      const nextTitle = (body.querySelector('#edit-book-title').value || '').trim();
+      const nextAuthor = (body.querySelector('#edit-book-author').value || '').trim();
+      if (nextTitle) book.title = nextTitle;
+      book.author = nextAuthor || '未知作者';
+      persistDB();
+      closeModal();
+      renderLibrary();
+      showToast(t('已保存书籍信息', 'Book info saved'));
+    };
+  });
+}
+
+function openDeleteBooksModal(booksToDelete) {
+  if (!booksToDelete.length) return;
+  const isSingle = booksToDelete.length === 1;
+  const heading = isSingle
+    ? t('移除书籍', 'Remove Book')
+    : t(`批量移除 ${booksToDelete.length} 本书籍`, `Remove ${booksToDelete.length} Books`);
+  const promptHtml = isSingle
+    ? t(`确定从书架移除《<b>${escapeHtml(booksToDelete[0].title)}</b>》吗？`, `Remove <b>${escapeHtml(booksToDelete[0].title)}</b> from bookshelf?`)
+    : t(`确定从书架移除选中的 <b>${booksToDelete.length}</b> 本书籍吗？`, `Remove <b>${booksToDelete.length}</b> selected books from bookshelf?`);
+  openModal(heading, (body) => {
+    body.innerHTML = `
+      <div style="margin-bottom:14px;line-height:1.6;">${promptHtml}</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:18px;user-select:none;">
+        <input type="checkbox" id="chk-del-local-file" />
+        <span>${t('同时删除本地原书文件（不勾选仅从阅声书架移除）', 'Also delete local source files')}</span>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" id="btn-del-cancel" class="secondary-btn">${t('取消', 'Cancel')}</button>
+        <button type="button" id="btn-del-confirm" class="primary-btn" style="background:#b84c4c;">${t('确定移除', 'Remove')}</button>
+      </div>
+    `;
+    body.querySelector('#btn-del-cancel').onclick = () => closeModal();
+    body.querySelector('#btn-del-confirm').onclick = async () => {
+      const deleteLocalFile = Boolean(body.querySelector('#chk-del-local-file').checked);
+      closeModal();
+      for (const b of booksToDelete) {
+        await window.echoAPI.deleteBook({ bookId: b.id, deleteLocalFile });
+        selectedBookIds.delete(b.id);
+      }
+      await refreshLibrary();
+      showToast(deleteLocalFile
+        ? t(`已移除 ${booksToDelete.length} 本书并删除本地文件`, `Removed ${booksToDelete.length} book(s) & local files`)
+        : t(`已从书架移除 ${booksToDelete.length} 本书（保留本地原文件）`, `Removed ${booksToDelete.length} book(s) from shelf`));
+    };
+  });
+}
+
+function showBookContextMenu(e, book) {
+  e.preventDefault();
+  e.stopPropagation();
+  closeBookContextMenu();
+
+  const menu = document.createElement('div');
+  menu.className = 'ctx-menu';
+  const addItem = (label, onClick, isDanger = false) => {
+    const btn = document.createElement('button');
+    btn.className = `ctx-item${isDanger ? ' danger' : ''}`;
+    btn.textContent = label;
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      closeBookContextMenu();
+      onClick();
+    };
+    menu.appendChild(btn);
+  };
+  const addSep = () => {
+    const sep = document.createElement('div');
+    sep.className = 'ctx-sep';
+    menu.appendChild(sep);
+  };
+
+  addItem(t('📖 打开阅读', '📖 Open'), () => openBook(book));
+  addItem(book.isPinned ? t('📌 取消置顶', '📌 Unpin') : t('📌 置顶书籍', '📌 Pin to Top'), () => {
+    book.isPinned = !book.isPinned;
+    persistDB();
+    renderLibrary();
+    showToast(book.isPinned ? t('已置顶书籍', 'Book pinned') : t('已取消置顶', 'Book unpinned'));
+  });
+  addItem(t('✏️ 编辑书名 / 作者 / 换封面', '✏️ Edit Info / Cover'), () => openEditBookModal(book));
+  addSep();
+  addItem(t('📁 移入分组…', '📁 Move to Collection…'), () => openMoveToCollectionModal([book.id]));
+  if (book.collectionName && book.collectionName !== '默认分组') {
+    addItem(t('📤 移出当前分组', '📤 Remove from Collection'), () => {
+      moveBooksToCollection([book.id], '');
+      showToast(t('已移出当前分组', 'Removed from collection'));
+    });
+  }
+  addItem(t('🗂 在资源管理器中显示原文件', '🗂 Reveal in Explorer'), async () => {
+    const ok = await window.echoAPI.revealBookFile(book.id);
+    if (!ok) showToast(t('找不到本地原书文件', 'Source file not found'));
+  });
+  addSep();
+  addItem(t('🗑 移除书籍…', '🗑 Remove Book…'), () => openDeleteBooksModal([book]), true);
+
+  document.body.appendChild(menu);
+  const rect = menu.getBoundingClientRect();
+  const left = Math.min(e.clientX, window.innerWidth - rect.width - 10);
+  const top = Math.min(e.clientY, window.innerHeight - rect.height - 10);
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
+  activeCtxMenu = menu;
+}
+
+function renameCollection(oldName) {
+  if (!oldName || oldName === '默认分组') return;
+  const next = prompt(t(`重命名分组「${oldName}」为：`, `Rename collection "${oldName}" to:`), oldName);
+  const trimmed = (next || '').trim();
+  if (!trimmed || trimmed === oldName || trimmed === '默认分组') return;
+  if ((db.collections || []).includes(trimmed)) {
+    showToast(t('已存在同名分组', 'Collection already exists'));
+    return;
+  }
+  db.collections = (db.collections || []).map(c => (c === oldName ? trimmed : c));
+  for (const b of (db.books || [])) {
+    if (b.collectionName === oldName) b.collectionName = trimmed;
+  }
+  if (currentNav === `col:${oldName}`) currentNav = `col:${trimmed}`;
+  persistDB();
+  renderCollections();
+  renderLibrary();
+  showToast(t(`分组已重命名为「${trimmed}」`, `Renamed to "${trimmed}"`));
+}
+
+function deleteCollection(colName) {
+  if (!colName || colName === '默认分组') return;
+  if (!confirm(t(`确定删除分组「${colName}」吗？（不会删除分组内的书籍）`, `Delete collection "${colName}"? Books will be kept.`))) return;
+  db.collections = (db.collections || []).filter(c => c !== colName);
+  for (const b of (db.books || [])) {
+    if (b.collectionName === colName) b.collectionName = '';
+  }
+  if (currentNav === `col:${colName}`) currentNav = 'all';
+  persistDB();
+  updateNavActive();
+  renderLibrary();
+  showToast(t(`已删除分组「${colName}」（书籍已保留）`, `Deleted "${colName}" (books kept)`));
+}
+
+function bindCollectionDropTarget(el, targetCollectionName) {
+  el.ondragover = (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.types.includes('text/echoread-books')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    el.classList.add('drop-target');
+  };
+  el.ondragleave = () => el.classList.remove('drop-target');
+  el.ondrop = (e) => {
+    el.classList.remove('drop-target');
+    const raw = e.dataTransfer && e.dataTransfer.getData('text/echoread-books');
+    if (!raw) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const ids = raw.split(',').filter(Boolean);
+    if (!ids.length) return;
+    const n = moveBooksToCollection(ids, targetCollectionName);
+    showToast(targetCollectionName
+      ? t(`已将 ${n} 本书移入「${targetCollectionName}」`, `Moved ${n} book(s) to "${targetCollectionName}"`)
+      : t(`已将 ${n} 本书移至未分组`, `Moved ${n} book(s) to Ungrouped`));
+  };
+}
+
 async function refreshLibrary() {
   db = await window.echoAPI.loadLibrary();
   renderCollections();
@@ -225,16 +519,37 @@ async function refreshLibrary() {
 function renderCollections() {
   const container = $('collection-list');
   container.innerHTML = '';
-  for (const name of db.collections || []) {
+  const allBooks = db.books || [];
+  for (const name of (db.collections || []).filter(c => c && c !== '默认分组')) {
+    const count = allBooks.filter(b => b.collectionName === name).length;
+    const row = document.createElement('div');
+    row.className = 'col-row';
     const btn = document.createElement('button');
     btn.className = `nav-item${currentNav === `col:${name}` ? ' active' : ''}`;
-    btn.textContent = `📁 ${name}`;
+    btn.innerHTML = `<span class="col-name">📁 ${escapeHtml(name)}</span><span class="col-count">${count}</span>`;
     btn.onclick = () => {
       currentNav = `col:${name}`;
       updateNavActive();
       renderLibrary();
     };
-    container.appendChild(btn);
+    bindCollectionDropTarget(btn, name);
+
+    const renameBtn = document.createElement('button');
+    renameBtn.className = 'col-act';
+    renameBtn.title = t('重命名分组', 'Rename');
+    renameBtn.textContent = '✎';
+    renameBtn.onclick = (ev) => { ev.stopPropagation(); renameCollection(name); };
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'col-act';
+    delBtn.title = t('删除分组（不删除书籍）', 'Delete Collection');
+    delBtn.textContent = '✕';
+    delBtn.onclick = (ev) => { ev.stopPropagation(); deleteCollection(name); };
+
+    row.appendChild(btn);
+    row.appendChild(renameBtn);
+    row.appendChild(delBtn);
+    container.appendChild(row);
   }
 }
 
@@ -249,6 +564,7 @@ function updateNavActive() {
 function renderLibrary() {
   const query = ($('library-search').value || '').trim().toLowerCase();
   const sort = $('library-sort').value;
+  const filter = ($('library-filter') && $('library-filter').value) || 'all';
   const grid = $('book-grid');
   const notesEl = $('global-notes-list');
   const empty = $('empty-state');
@@ -258,6 +574,7 @@ function renderLibrary() {
     grid.classList.add('hidden');
     empty.classList.add('hidden');
     notesEl.classList.remove('hidden');
+    updateBatchBar();
     renderGlobalNotes(query);
     return;
   }
@@ -267,12 +584,29 @@ function renderLibrary() {
   if (currentNav === 'recent') {
     $('library-heading').textContent = t('最近阅读', 'Recent');
     books = books.filter(b => b.progressFraction > 0 || b.readingSeconds > 0);
+  } else if (currentNav === 'ungrouped') {
+    $('library-heading').textContent = t('未分组', 'Ungrouped');
+    books = books.filter(isBookUngrouped);
   } else if (currentNav.startsWith('col:')) {
     const col = currentNav.slice(4);
     $('library-heading').textContent = col;
     books = books.filter(b => b.collectionName === col);
   } else {
     $('library-heading').textContent = t('全部书籍', 'All Books');
+  }
+
+  if (filter === 'reading') {
+    books = books.filter(b => (b.progressFraction || 0) > 0 && (b.progressFraction || 0) < 0.995);
+  } else if (filter === 'unread') {
+    books = books.filter(b => (b.progressFraction || 0) <= 0 && (b.readingSeconds || 0) <= 0);
+  } else if (filter === 'finished') {
+    books = books.filter(b => (b.progressFraction || 0) >= 0.995);
+  } else if (filter === 'epub') {
+    books = books.filter(b => (b.format || '').toLowerCase() === 'epub');
+  } else if (filter === 'pdf') {
+    books = books.filter(b => (b.format || '').toLowerCase() === 'pdf');
+  } else if (filter === 'other') {
+    books = books.filter(b => !['epub', 'pdf'].includes((b.format || '').toLowerCase()));
   }
 
   if (query) {
@@ -283,12 +617,25 @@ function renderLibrary() {
   }
 
   books.sort((a, b) => {
+    const pinDiff = (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+    if (pinDiff !== 0) return pinDiff;
     if (sort === 'title') return (a.title || '').localeCompare(b.title || '', 'zh-CN');
     if (sort === 'added') return (b.addedAt || 0) - (a.addedAt || 0);
     if (sort === 'progress') return (b.progressFraction || 0) - (a.progressFraction || 0);
+    if (sort === 'duration') return (b.readingSeconds || 0) - (a.readingSeconds || 0);
     return (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0);
   });
 
+  lastRenderedBooks = books;
+  updateBatchBar();
+
+  const viewToggleBtn = $('btn-view-toggle');
+  if (viewToggleBtn) {
+    viewToggleBtn.textContent = libraryViewMode === 'list' ? '⊞' : '☰';
+    viewToggleBtn.title = libraryViewMode === 'list' ? t('切换为网格视图', 'Switch to Grid') : t('切换为列表视图', 'Switch to List');
+  }
+
+  grid.className = libraryViewMode === 'list' ? 'book-list' : 'book-grid';
   grid.innerHTML = '';
   if (books.length === 0) {
     grid.classList.add('hidden');
@@ -299,43 +646,76 @@ function renderLibrary() {
   grid.classList.remove('hidden');
 
   for (const book of books) {
-    const card = document.createElement('div');
-    card.className = 'book-card';
     const pct = Math.round((book.progressFraction || 0) * 100);
     const mins = Math.floor((book.readingSeconds || 0) / 60);
-    card.innerHTML = `
-      <button class="book-card-del" title="删除书籍">✕</button>
-      <div class="book-cover">${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="" />` : escapeHtml(book.title)}</div>
-      <div class="book-title" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</div>
-      <div class="book-meta"><span>${escapeHtml(book.author || '未知')}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
-      <div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div>
-    `;
-    card.querySelector('.book-card-del').onclick = (e) => {
-      e.stopPropagation();
-      openModal('移除书籍', (body) => {
-        body.innerHTML = `
-          <div style="margin-bottom:14px;line-height:1.6;">确定从书架移除《<b>${escapeHtml(book.title)}</b>》吗？</div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:18px;user-select:none;">
-            <input type="checkbox" id="chk-del-local-file" />
-            <span>同时删除本地原书文件（不勾选仅从阅声书架移除）</span>
-          </label>
-          <div style="display:flex;justify-content:flex-end;gap:10px;">
-            <button type="button" id="btn-del-cancel" class="secondary-btn">取消</button>
-            <button type="button" id="btn-del-confirm" class="primary-btn" style="background:#b84c4c;">确定移除</button>
-          </div>
-        `;
-        body.querySelector('#btn-del-cancel').onclick = () => closeModal();
-        body.querySelector('#btn-del-confirm').onclick = async () => {
-          const deleteLocalFile = Boolean(body.querySelector('#chk-del-local-file').checked);
-          closeModal();
-          await window.echoAPI.deleteBook({ bookId: book.id, deleteLocalFile });
-          await refreshLibrary();
-          showToast(deleteLocalFile ? '已移除书籍并删除本地文件' : '已从书架移除（保留本地原文件）');
-        };
-      });
+    const isSel = selectedBookIds.has(book.id);
+    const fmt = (book.format || 'epub').toUpperCase();
+    const item = document.createElement('div');
+    item.draggable = true;
+    item.ondragstart = (e) => {
+      const dragIds = (isSelectingBooks && selectedBookIds.has(book.id))
+        ? Array.from(selectedBookIds)
+        : [book.id];
+      e.dataTransfer.setData('text/echoread-books', dragIds.join(','));
+      e.dataTransfer.effectAllowed = 'move';
     };
-    card.onclick = () => openBook(book);
-    grid.appendChild(card);
+    item.oncontextmenu = (e) => showBookContextMenu(e, book);
+
+    if (libraryViewMode === 'list') {
+      item.className = `book-row${isSel ? ' selected' : ''}`;
+      item.innerHTML = `
+        ${isSelectingBooks ? `<input type="checkbox" ${isSel ? 'checked' : ''} style="pointer-events:none;width:16px;height:16px;" />` : ''}
+        <div class="book-row-cover">${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="" />` : escapeHtml((book.title || '').slice(0, 6))}</div>
+        <div class="book-row-info">
+          <div class="book-row-title">
+            ${book.isPinned ? '<span>📌</span>' : ''}
+            <span class="title-text" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</span>
+            <span class="book-row-pill">${escapeHtml(fmt)}</span>
+            ${book.collectionName && book.collectionName !== '默认分组' ? `<span class="book-row-pill">📁 ${escapeHtml(book.collectionName)}</span>` : ''}
+          </div>
+          <div class="book-row-sub">
+            <span>${escapeHtml(book.author || '未知')}</span>
+            ${mins > 0 ? `<span>${t(`读 ${mins} 分`, `${mins}m read`)}</span>` : ''}
+          </div>
+        </div>
+        <div class="book-row-right">
+          <div class="book-row-prog"><div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div></div>
+          <span class="book-row-pct">${pct}%</span>
+          ${!isSelectingBooks ? `<button class="secondary-btn row-more-btn" title="${t('更多操作', 'More')}">⋯</button>` : ''}
+        </div>
+      `;
+      const moreBtn = item.querySelector('.row-more-btn');
+      if (moreBtn) {
+        moreBtn.onclick = (e) => showBookContextMenu(e, book);
+      }
+    } else {
+      item.className = `book-card${isSel ? ' selected' : ''}`;
+      item.innerHTML = `
+        ${book.isPinned ? '<span class="book-card-pin">📌</span>' : ''}
+        ${isSelectingBooks
+          ? `<span class="book-card-check">${isSel ? '✓' : ''}</span>`
+          : `<button class="book-card-more" title="${t('更多操作', 'More')}">⋯</button>`}
+        <div class="book-cover">${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="" />` : escapeHtml(book.title)}</div>
+        <div class="book-title" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</div>
+        <div class="book-meta"><span>${escapeHtml(book.author || '未知')}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
+        <div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div>
+      `;
+      const moreBtn = item.querySelector('.book-card-more');
+      if (moreBtn) {
+        moreBtn.onclick = (e) => showBookContextMenu(e, book);
+      }
+    }
+
+    item.onclick = () => {
+      if (isSelectingBooks) {
+        if (selectedBookIds.has(book.id)) selectedBookIds.delete(book.id);
+        else selectedBookIds.add(book.id);
+        renderLibrary();
+      } else {
+        openBook(book);
+      }
+    };
+    grid.appendChild(item);
   }
 }
 
@@ -2469,14 +2849,60 @@ function wireEvents() {
       updateNavActive();
       renderLibrary();
     };
+    if (btn.dataset.nav === 'ungrouped') {
+      bindCollectionDropTarget(btn, '');
+    }
   });
 
   $('library-search').oninput = () => renderLibrary();
   $('library-sort').onchange = () => renderLibrary();
+  if ($('library-filter')) $('library-filter').onchange = () => renderLibrary();
+
+  if ($('btn-view-toggle')) {
+    $('btn-view-toggle').onclick = () => {
+      libraryViewMode = libraryViewMode === 'list' ? 'grid' : 'list';
+      localStorage.setItem('echoread_view_mode', libraryViewMode);
+      renderLibrary();
+    };
+  }
+  if ($('btn-select-mode')) {
+    $('btn-select-mode').onclick = () => {
+      isSelectingBooks = !isSelectingBooks;
+      if (!isSelectingBooks) selectedBookIds.clear();
+      renderLibrary();
+    };
+  }
+  if ($('batch-select-all')) {
+    $('batch-select-all').onclick = () => {
+      const allSelected = lastRenderedBooks.length > 0 && lastRenderedBooks.every(b => selectedBookIds.has(b.id));
+      if (allSelected) {
+        for (const b of lastRenderedBooks) selectedBookIds.delete(b.id);
+      } else {
+        for (const b of lastRenderedBooks) selectedBookIds.add(b.id);
+      }
+      renderLibrary();
+    };
+  }
+  if ($('batch-move')) {
+    $('batch-move').onclick = () => openMoveToCollectionModal(Array.from(selectedBookIds));
+  }
+  if ($('batch-delete')) {
+    $('batch-delete').onclick = () => {
+      const targets = (db.books || []).filter(b => selectedBookIds.has(b.id));
+      openDeleteBooksModal(targets);
+    };
+  }
+  if ($('batch-done')) {
+    $('batch-done').onclick = () => {
+      isSelectingBooks = false;
+      selectedBookIds.clear();
+      renderLibrary();
+    };
+  }
 
   $('btn-new-collection').onclick = () => {
     const name = prompt('输入新分组名称：');
-    if (name && name.trim() && !db.collections.includes(name.trim())) {
+    if (name && name.trim() && name.trim() !== '默认分组' && !db.collections.includes(name.trim())) {
       db.collections.push(name.trim());
       persistDB();
       renderCollections();
@@ -2484,7 +2910,8 @@ function wireEvents() {
   };
 
   const doImport = async () => {
-    const res = await window.echoAPI.importDialog();
+    const activeCol = getActiveCollectionName();
+    const res = await window.echoAPI.importDialog(activeCol);
     if (res.imported > 0 || res.skipped > 0) {
       await refreshLibrary();
       showToast(`已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`);
@@ -2535,14 +2962,19 @@ function wireEvents() {
 
   // Drag & Drop import
   const dz = $('drop-zone');
-  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag-over'); };
+  dz.ondragover = (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('text/echoread-books')) return;
+    e.preventDefault();
+    dz.classList.add('drag-over');
+  };
   dz.ondragleave = () => dz.classList.remove('drag-over');
   dz.ondrop = async (e) => {
+    if (e.dataTransfer && e.dataTransfer.types.includes('text/echoread-books')) return;
     e.preventDefault();
     dz.classList.remove('drag-over');
     const paths = [...e.dataTransfer.files].map(f => f.path).filter(Boolean);
     if (!paths.length) return;
-    const res = await window.echoAPI.importPaths(paths);
+    const res = await window.echoAPI.importPaths(paths, getActiveCollectionName());
     await refreshLibrary();
     showToast(`已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`);
   };

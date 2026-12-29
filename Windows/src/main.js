@@ -214,10 +214,13 @@ function saveDB(db) {
   }
 }
 
-async function importSingleFile(filePath, db) {
+async function importSingleFile(filePath, db, targetCollectionName = '') {
   const parsed = await parseBookFile(filePath);
   const existing = db.books.find(b => b.hash === parsed.hash);
   if (existing) {
+    if (targetCollectionName && existing.collectionName !== targetCollectionName) {
+      existing.collectionName = targetCollectionName;
+    }
     return { skipped: true, book: existing };
   }
 
@@ -267,7 +270,8 @@ async function importSingleFile(filePath, db) {
     readingSeconds: 0,
     lastSpokenChapterIndex: 0,
     lastSpokenSentenceIndex: 0,
-    collectionName: '',
+    isPinned: false,
+    collectionName: targetCollectionName || '',
     addedAt: Date.now(),
     lastOpenedAt: Date.now()
   };
@@ -496,7 +500,7 @@ ipcMain.handle('library:save-db', (_, nextDb) => {
   return true;
 });
 
-ipcMain.handle('library:import-dialog', async () => {
+ipcMain.handle('library:import-dialog', async (_, targetCollectionName = '') => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: '导入本地电子书',
     properties: ['openFile', 'multiSelections'],
@@ -509,21 +513,26 @@ ipcMain.handle('library:import-dialog', async () => {
     ]
   });
   if (res.canceled || !res.filePaths.length) return { imported: 0, skipped: 0, errors: [] };
-  return importFilesBatch(res.filePaths);
+  return importFilesBatch(res.filePaths, targetCollectionName);
 });
 
-ipcMain.handle('library:import-paths', async (_, filePaths) => {
-  return importFilesBatch(filePaths || []);
+ipcMain.handle('library:import-paths', async (_, payload) => {
+  const filePaths = Array.isArray(payload) ? payload : (payload && payload.paths) || [];
+  const targetCollectionName = Array.isArray(payload) ? '' : ((payload && payload.collectionName) || '');
+  return importFilesBatch(filePaths, targetCollectionName);
 });
 
-async function importFilesBatch(filePaths) {
+async function importFilesBatch(filePaths, targetCollectionName = '') {
   const db = loadDB();
+  if (targetCollectionName && !(db.collections || []).includes(targetCollectionName)) {
+    db.collections = [...(db.collections || ['默认分组']), targetCollectionName];
+  }
   let imported = 0;
   let skipped = 0;
   const errors = [];
   for (const fp of filePaths) {
     try {
-      const r = await importSingleFile(fp, db);
+      const r = await importSingleFile(fp, db, targetCollectionName);
       if (r.skipped) skipped += 1;
       else imported += 1;
     } catch (err) {
@@ -611,6 +620,45 @@ ipcMain.handle('library:delete-book', (_, payload) => {
   }
   fs.rmSync(path.join(root, '.cache', bookId), { recursive: true, force: true });
   return true;
+});
+
+ipcMain.handle('library:replace-cover', async (_, bookId) => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择书籍封面图片',
+    properties: ['openFile'],
+    filters: [{ name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'webp'] }]
+  });
+  if (res.canceled || !res.filePaths.length) return { changed: false };
+  const srcPath = res.filePaths[0];
+  const db = loadDB();
+  const target = db.books.find(b => b.id === bookId);
+  if (!target) return { changed: false };
+  const root = libraryRoot();
+  const coversDir = path.join(root, 'Covers');
+  fs.mkdirSync(coversDir, { recursive: true });
+  const ext = (path.extname(srcPath) || '.jpg').toLowerCase().replace('.', '');
+  const safeExt = ['png', 'webp', 'jpeg', 'jpg'].includes(ext) ? (ext === 'jpeg' ? 'jpg' : ext) : 'jpg';
+  const coverRel = `Covers/${target.hash || target.id}_${Date.now()}.${safeExt}`;
+  fs.copyFileSync(srcPath, path.join(root, coverRel));
+  if (target.coverRelativePath && target.coverRelativePath !== coverRel) {
+    try { fs.rmSync(path.join(root, target.coverRelativePath), { force: true }); } catch {}
+  }
+  target.coverRelativePath = coverRel;
+  target.hasCover = true;
+  saveDB(db);
+  return { changed: true, coverRelativePath: coverRel };
+});
+
+ipcMain.handle('library:reveal-book', (_, bookId) => {
+  const db = loadDB();
+  const target = db.books.find(b => b.id === bookId);
+  if (!target || !target.relativeFilePath) return false;
+  const fullPath = path.join(libraryRoot(), target.relativeFilePath);
+  if (fs.existsSync(fullPath)) {
+    shell.showItemInFolder(fullPath);
+    return true;
+  }
+  return false;
 });
 
 ipcMain.handle('library:export-markdown', async (_, { title, markdown }) => {

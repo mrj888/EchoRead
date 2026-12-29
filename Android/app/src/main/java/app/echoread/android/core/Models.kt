@@ -155,6 +155,7 @@ data class BookRecord(
     val relativeFilePath: String,
     val coverRelativePath: String? = null,
     val collectionName: String = "默认分组",
+    val isPinned: Boolean = false,
     val currentChapterIndex: Int = 0,
     val currentScrollOffset: Double = 0.0,
     val currentPDFPage: Int = 0,

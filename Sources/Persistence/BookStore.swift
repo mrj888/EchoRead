@@ -145,6 +145,7 @@ private struct BackupPayload: Codable {
         var readingSeconds: Int
         var lastSpokenChapterIndex: Int
         var lastSpokenSentenceIndex: Int
+        var isPinned: Bool? = nil
     }
     struct HighlightDTO: Codable {
         var id: UUID
@@ -823,7 +824,8 @@ public enum BookStore {
                     progressFraction: $0.progressFraction, currentChapterIndex: $0.currentChapterIndex,
                     currentScrollOffset: $0.currentScrollOffset, currentPDFPage: $0.currentPDFPage,
                     totalChapters: $0.totalChapters, readingSeconds: $0.readingSeconds,
-                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex
+                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex,
+                    isPinned: $0.isPinned
                 )
             },
             highlights: highlights.map {
@@ -930,6 +932,7 @@ public enum BookStore {
                 record.readingSeconds = dto.readingSeconds
                 record.lastSpokenChapterIndex = dto.lastSpokenChapterIndex
                 record.lastSpokenSentenceIndex = dto.lastSpokenSentenceIndex
+                record.isPinned = dto.isPinned ?? false
                 context.insert(record)
                 existingByHash[dto.contentHash] = record
                 idMap[dto.id] = record.id
@@ -1010,6 +1013,24 @@ public enum BookStore {
 
     /// Writes lightweight `library-data.json` (~20 KB, < 2ms, zero book copying/zipping) directly inside the single library folder.
     /// Never overwrites an existing manifest when local library has 0 books (protects data copied into a fresh install).
+    /// 替换指定书籍的本地封面图片，返回新的相对路径并同步更新 `book.coverRelativePath`
+    @discardableResult
+    public static func replaceCover(for book: BookRecord, imageData: Data) throws -> String {
+        let base = try baseDirectory()
+        let coversDir = base.appendingPathComponent("Covers", isDirectory: true)
+        try FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
+        let stamp = Int(Date().timeIntervalSince1970)
+        let safeHash = book.contentHash.isEmpty ? book.id.uuidString : String(book.contentHash.prefix(16))
+        let rel = "Covers/\(safeHash)-\(stamp).jpg"
+        let dest = base.appendingPathComponent(rel)
+        try imageData.write(to: dest, options: .atomic)
+        if let oldRel = book.coverRelativePath, oldRel != rel, let oldURL = fileURL(for: oldRel) {
+            try? FileManager.default.removeItem(at: oldURL)
+        }
+        book.coverRelativePath = rel
+        return rel
+    }
+
     public static func syncLibraryManifestNow(context: ModelContext) {
         let books = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         guard !books.isEmpty else { return }
@@ -1041,7 +1062,8 @@ public enum BookStore {
                     progressFraction: $0.progressFraction, currentChapterIndex: $0.currentChapterIndex,
                     currentScrollOffset: $0.currentScrollOffset, currentPDFPage: $0.currentPDFPage,
                     totalChapters: $0.totalChapters, readingSeconds: $0.readingSeconds,
-                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex
+                    lastSpokenChapterIndex: $0.lastSpokenChapterIndex, lastSpokenSentenceIndex: $0.lastSpokenSentenceIndex,
+                    isPinned: $0.isPinned
                 )
             },
             highlights: highlights.map {

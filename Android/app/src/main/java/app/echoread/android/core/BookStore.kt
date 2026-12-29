@@ -160,6 +160,23 @@ class BookStore(private val context: Context) {
             next to added.size
         }
 
+    suspend fun replaceCover(book: BookRecord, uri: Uri, currentManifest: LibraryDataManifest): LibraryDataManifest =
+        withContext(Dispatchers.IO) {
+            val stamp = System.currentTimeMillis()
+            val relCoverPath = "Covers/${book.contentHash}-$stamp.jpg"
+            val dest = File(baseDir, relCoverPath)
+            dest.parentFile?.mkdirs()
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(dest).use { out -> input.copyTo(out) }
+            } ?: return@withContext currentManifest
+            resolveCoverFile(book)?.let { old -> if (old.absolutePath != dest.absolutePath) old.delete() }
+            val next = currentManifest.copy(
+                books = currentManifest.books.map { if (it.id == book.id) it.copy(coverRelativePath = relCoverPath) else it }
+            )
+            saveManifest(next)
+            next
+        }
+
     fun deleteBook(book: BookRecord, deleteLocalFile: Boolean, currentManifest: LibraryDataManifest): LibraryDataManifest {
         if (deleteLocalFile) {
             resolveBookFile(book).delete()

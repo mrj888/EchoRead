@@ -59,6 +59,7 @@ object LibraryManifestInterop {
                 readingSeconds = obj["readingSeconds"]?.longOrNull ?: 0L,
                 lastSpokenChapterIndex = obj["lastSpokenChapterIndex"]?.intOrNull ?: 0,
                 lastSpokenSentenceIndex = obj["lastSpokenSentenceIndex"]?.intOrNull ?: 0,
+                isPinned = obj["isPinned"]?.booleanOrNull ?: false,
                 addedAt = parseTimestamp(obj["addedAt"]) ?: System.currentTimeMillis(),
                 lastOpenedAt = parseTimestamp(obj["lastOpenedAt"])
             )
@@ -164,6 +165,7 @@ object LibraryManifestInterop {
                         put("readingSeconds", b.readingSeconds)
                         put("lastSpokenChapterIndex", b.lastSpokenChapterIndex)
                         put("lastSpokenSentenceIndex", b.lastSpokenSentenceIndex)
+                        if (b.isPinned) put("isPinned", true)
                     }
                 }
             }

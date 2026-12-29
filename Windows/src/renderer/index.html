@@ -22,6 +22,7 @@
       <nav class="nav-list">
         <button class="nav-item active" data-nav="all">📚 全部书籍</button>
         <button class="nav-item" data-nav="recent">🕘 最近阅读</button>
+        <button class="nav-item" data-nav="ungrouped">📂 未分组</button>
         <button class="nav-item" data-nav="notes">📝 全部笔记</button>
       </nav>
 
@@ -47,16 +48,37 @@
         <h1 id="library-heading">全部书籍</h1>
         <div class="library-actions">
           <input id="library-search" type="search" placeholder="搜索书名、作者或笔记…" />
+          <select id="library-filter" title="筛选">
+            <option value="all">全部状态</option>
+            <option value="reading">在读</option>
+            <option value="unread">未读</option>
+            <option value="finished">已读</option>
+            <option value="epub">仅 EPUB</option>
+            <option value="pdf">仅 PDF</option>
+            <option value="other">其他格式</option>
+          </select>
           <select id="library-sort" title="排序">
             <option value="recent">按最近阅读</option>
             <option value="added">按导入时间</option>
             <option value="title">按书名</option>
             <option value="progress">按阅读进度</option>
+            <option value="duration">按阅读时长</option>
           </select>
+          <button id="btn-view-toggle" class="secondary-btn" title="切换网格/列表视图">☰</button>
+          <button id="btn-select-mode" class="secondary-btn" title="多选批量管理">☑ 选择</button>
           <button id="btn-lang-toggle" class="secondary-btn" title="切换语言 / Switch Language">🌐 EN</button>
           <button id="btn-import" class="primary-btn">＋ 导入本地书籍</button>
         </div>
       </header>
+
+      <div id="batch-bar" class="batch-bar hidden">
+        <span id="batch-count" class="batch-count">已选 0 本</span>
+        <button id="batch-select-all" class="secondary-btn">全选</button>
+        <button id="batch-move" class="secondary-btn">📁 移入分组</button>
+        <button id="batch-delete" class="secondary-btn danger-btn">🗑 批量移除</button>
+        <div class="spacer"></div>
+        <button id="batch-done" class="primary-btn">完成</button>
+      </div>
 
       <div id="drop-zone" class="library-content">
         <div id="book-grid" class="book-grid"></div>
