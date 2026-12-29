@@ -1352,7 +1352,7 @@ public struct LibraryView: View {
         let targets = books.filter { selectedBookIDs.contains($0.id) }
         guard !targets.isEmpty else { return }
         for b in targets {
-            BookStore.deleteBook(b, deleteLocalFile: deleteLocalFiles, context: modelContext)
+            BookStore.deleteBook(b, context: modelContext, deleteLocalFile: deleteLocalFiles)
         }
         BookStore.syncLibraryManifestNow(context: modelContext)
         showStatus(L10n.t("已删除 \(targets.count) 本书籍", "Deleted \(targets.count) books"))
