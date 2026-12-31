@@ -1457,8 +1457,10 @@ fun ReaderScreen(
         }
     }
 
-    // Notes Bottom Sheet (with Markdown Export & Quote Share Card trigger)
+    // Notes Bottom Sheet (with Multi-Select, Export Selected/All Markdown & Quote Share Card trigger)
     if (showNotesSheet) {
+        var isSelectingNotes by remember { mutableStateOf(false) }
+        var selectedNoteIds by remember { mutableStateOf(setOf<String>()) }
         ModalBottomSheet(onDismissRequest = { showNotesSheet = false }, containerColor = theme.bgColor) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
@@ -1476,20 +1478,80 @@ fun ReaderScreen(
                     )
                 }
                 if (bookHighlights.isNotEmpty()) {
-                    TextButton(onClick = {
-                        val md = exportNotesToMarkdown(book, bookHighlights)
-                        val dir = File(context.cacheDir, "exports").also { it.mkdirs() }
-                        val file = File(dir, "${book.title}_笔记.md")
-                        file.writeText(md, Charsets.UTF_8)
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/markdown"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val exportTargets = if (isSelectingNotes) {
+                        bookHighlights.filter { it.id in selectedNoteIds }
+                    } else {
+                        bookHighlights
+                    }
+                    TextButton(
+                        enabled = exportTargets.isNotEmpty(),
+                        onClick = {
+                            val md = exportNotesToMarkdown(book, exportTargets)
+                            val dir = File(context.cacheDir, "exports").also { it.mkdirs() }
+                            val file = File(dir, "${book.title}_笔记.md")
+                            file.writeText(md, Charsets.UTF_8)
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/markdown"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "导出 Markdown 笔记"))
                         }
-                        context.startActivity(Intent.createChooser(intent, "导出 Markdown 笔记"))
+                    ) {
+                        Text(
+                            if (isSelectingNotes) L10n.t("导出已选(${exportTargets.size})", "Export(${exportTargets.size})")
+                            else L10n.t("导出 MD", "Export MD"),
+                            fontSize = 12.sp,
+                            color = if (exportTargets.isNotEmpty()) theme.detailColor else theme.textColor.copy(alpha = 0.35f),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    TextButton(onClick = {
+                        isSelectingNotes = !isSelectingNotes
+                        if (!isSelectingNotes) selectedNoteIds = emptySet()
                     }) {
-                        Text(L10n.t("导出 MD", "Export MD"), fontSize = 12.sp, color = theme.detailColor, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (isSelectingNotes) L10n.t("完成", "Done") else L10n.t("多选", "Select"),
+                            fontSize = 12.sp,
+                            color = theme.textColor,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+            if (isSelectingNotes && bookHighlights.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(theme.sideColor.copy(alpha = 0.45f))
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { selectedNoteIds = bookHighlights.map { it.id }.toSet() }) {
+                        Text(L10n.t("全选", "All"), fontSize = 12.sp, color = theme.detailColor)
+                    }
+                    TextButton(onClick = {
+                        val allIds = bookHighlights.map { it.id }.toSet()
+                        selectedNoteIds = allIds - selectedNoteIds
+                    }) {
+                        Text(L10n.t("反选", "Invert"), fontSize = 12.sp, color = theme.detailColor)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        enabled = selectedNoteIds.isNotEmpty(),
+                        onClick = {
+                            bookHighlights.filter { it.id in selectedNoteIds }.forEach { onDeleteHighlight(it) }
+                            selectedNoteIds = emptySet()
+                            isSelectingNotes = false
+                        }
+                    ) {
+                        Text(
+                            L10n.t("删除(${selectedNoteIds.size})", "Delete(${selectedNoteIds.size})"),
+                            fontSize = 12.sp,
+                            color = if (selectedNoteIds.isNotEmpty()) Color(0xFFDC2626) else theme.textColor.copy(alpha = 0.35f),
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -1501,33 +1563,49 @@ fun ReaderScreen(
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                     items(bookHighlights, key = { it.id }) { hl ->
+                        val isSelected = hl.id in selectedNoteIds
                         Surface(
-                            color = theme.sideColor.copy(alpha = 0.5f),
+                            color = if (isSelectingNotes && isSelected) theme.detailColor.copy(alpha = 0.16f) else theme.sideColor.copy(alpha = 0.5f),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .clickable {
-                                    chapterIndex = hl.chapterIndex
-                                    showNotesSheet = false
+                                    if (isSelectingNotes) {
+                                        selectedNoteIds = if (isSelected) selectedNoteIds - hl.id else selectedNoteIds + hl.id
+                                    } else {
+                                        chapterIndex = hl.chapterIndex
+                                        showNotesSheet = false
+                                    }
                                 }
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isSelectingNotes) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = {
+                                                selectedNoteIds = if (isSelected) selectedNoteIds - hl.id else selectedNoteIds + hl.id
+                                            },
+                                            modifier = Modifier.size(24.dp).padding(end = 6.dp)
+                                        )
+                                    }
                                     Text(
                                         hl.chapterTitle.ifBlank { "第 ${hl.chapterIndex + 1} 章" },
                                         fontSize = 11.sp,
                                         color = theme.detailColor,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    IconButton(onClick = {
-                                        showNotesSheet = false
-                                        shareCardHighlight = hl
-                                    }, modifier = Modifier.size(26.dp)) {
-                                        Icon(Icons.Default.Share, contentDescription = "分享金句卡片", tint = theme.detailColor, modifier = Modifier.size(16.dp))
-                                    }
-                                    IconButton(onClick = { onDeleteHighlight(hl) }, modifier = Modifier.size(26.dp)) {
-                                        Icon(Icons.Default.Delete, contentDescription = "删除", tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                                    if (!isSelectingNotes) {
+                                        IconButton(onClick = {
+                                            showNotesSheet = false
+                                            shareCardHighlight = hl
+                                        }, modifier = Modifier.size(26.dp)) {
+                                            Icon(Icons.Default.Share, contentDescription = "分享金句卡片", tint = theme.detailColor, modifier = Modifier.size(16.dp))
+                                        }
+                                        IconButton(onClick = { onDeleteHighlight(hl) }, modifier = Modifier.size(26.dp)) {
+                                            Icon(Icons.Default.Delete, contentDescription = "删除", tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
                                 Text(hl.quote, fontSize = 14.sp, color = theme.textColor)

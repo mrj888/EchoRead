@@ -2274,33 +2274,113 @@ function showSearchPanel() {
   });
 }
 
-function showAnnotationsPanel() {
-  openModal('划线、批注与书签', (body) => {
+function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = null) {
+  let isSelecting = initialSelecting;
+  const selectedIds = new Set(initialSelectedIds || []);
+
+  const renderPanel = (body) => {
+    body.innerHTML = '';
     const hList = (db.highlights || []).filter(h => h.bookId === currentBook.id);
     const bList = (db.bookmarks || []).filter(b => b.bookId === currentBook.id);
 
+    // Prune deleted IDs
+    const validIds = new Set(hList.map(h => h.id));
+    for (const id of Array.from(selectedIds)) {
+      if (!validIds.has(id)) selectedIds.delete(id);
+    }
+
+    const actionRow = document.createElement('div');
+    actionRow.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
+
     const exportBtn = document.createElement('button');
     exportBtn.className = 'primary-btn';
-    exportBtn.textContent = '📄 导出全书笔记为 Markdown (.md)';
-    exportBtn.disabled = hList.length === 0 && bList.length === 0;
+    exportBtn.style.flex = '1';
+    exportBtn.textContent = isSelecting
+      ? `📄 导出已选(${selectedIds.size}) 条笔记 (.md)`
+      : '📄 导出全书笔记为 Markdown (.md)';
+    exportBtn.disabled = isSelecting ? selectedIds.size === 0 : (hList.length === 0 && bList.length === 0);
     exportBtn.onclick = async () => {
+      const targetHighlights = isSelecting ? hList.filter(h => selectedIds.has(h.id)) : hList;
+      const targetBookmarks = isSelecting ? [] : bList;
       const lines = [`# ${currentBook.title} — 阅声笔记`, ''];
-      if (hList.length) {
+      if (targetHighlights.length) {
         lines.push('## 划线与批注', '');
-        for (const h of hList) {
+        for (const h of targetHighlights) {
           lines.push(`### ${h.chapterTitle}`, `> ${h.quote}`);
           if (h.note) lines.push('', `**批注**：${h.note}`);
           lines.push('');
         }
       }
-      if (bList.length) {
+      if (targetBookmarks.length) {
         lines.push('## 书签', '');
-        for (const b of bList) lines.push(`- **${b.chapterTitle}**：${b.excerpt}`);
+        for (const b of targetBookmarks) lines.push(`- **${b.chapterTitle}**：${b.excerpt}`);
       }
       const res = await window.echoAPI.exportMarkdown({ title: currentBook.title, markdown: lines.join('\n') });
-      if (res.saved) showToast('已导出 Markdown 笔记文件');
+      if (res.saved) {
+        showToast(isSelecting ? `已导出选中的 ${targetHighlights.length} 条笔记` : '已导出 Markdown 笔记文件');
+      }
     };
-    body.appendChild(exportBtn);
+    actionRow.appendChild(exportBtn);
+
+    if (hList.length > 0) {
+      const selBtn = document.createElement('button');
+      selBtn.className = 'ghost-btn';
+      selBtn.textContent = isSelecting ? '完成' : '多选';
+      selBtn.onclick = () => {
+        isSelecting = !isSelecting;
+        if (!isSelecting) selectedIds.clear();
+        renderPanel(body);
+      };
+      actionRow.appendChild(selBtn);
+    }
+    body.appendChild(actionRow);
+
+    if (isSelecting && hList.length > 0) {
+      const batchRow = document.createElement('div');
+      batchRow.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:8px;background:rgba(57,132,237,0.08);';
+
+      const allBtn = document.createElement('button');
+      allBtn.className = 'ghost-btn small';
+      allBtn.textContent = '全选';
+      allBtn.onclick = () => {
+        hList.forEach(h => selectedIds.add(h.id));
+        renderPanel(body);
+      };
+
+      const invBtn = document.createElement('button');
+      invBtn.className = 'ghost-btn small';
+      invBtn.textContent = '反选';
+      invBtn.onclick = () => {
+        hList.forEach(h => {
+          if (selectedIds.has(h.id)) selectedIds.delete(h.id);
+          else selectedIds.add(h.id);
+        });
+        renderPanel(body);
+      };
+
+      const spacer = document.createElement('div');
+      spacer.style.flex = '1';
+
+      const delBatchBtn = document.createElement('button');
+      delBatchBtn.className = 'ghost-btn small';
+      delBatchBtn.style.color = '#dc2626';
+      delBatchBtn.textContent = `删除已选(${selectedIds.size})`;
+      delBatchBtn.disabled = selectedIds.size === 0;
+      delBatchBtn.onclick = () => {
+        if (!selectedIds.size) return;
+        const count = selectedIds.size;
+        db.highlights = (db.highlights || []).filter(x => !selectedIds.has(x.id));
+        selectedIds.clear();
+        isSelecting = false;
+        persistDB();
+        applyHighlightsToDOM();
+        showToast(`已删除 ${count} 条笔记`);
+        renderPanel(body);
+      };
+
+      batchRow.append(allBtn, invBtn, spacer, delBatchBtn);
+      body.appendChild(batchRow);
+    }
 
     const hTitle = document.createElement('div');
     hTitle.className = 'settings-label';
@@ -2314,35 +2394,53 @@ function showAnnotationsPanel() {
       body.appendChild(p);
     } else {
       for (const h of hList) {
+        const isChecked = selectedIds.has(h.id);
         const card = document.createElement('div');
         card.className = 'note-card';
+        if (isSelecting && isChecked) {
+          card.style.outline = '2px solid var(--echo-blue)';
+        }
         card.innerHTML = `
           <div class="note-card-head">
-            <span>${escapeHtml(h.chapterTitle)}</span>
-            <span style="display:inline-flex;gap:6px;">
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              ${isSelecting ? `<input type="checkbox" class="note-sel-chk" ${isChecked ? 'checked' : ''} style="cursor:pointer;" />` : ''}
+              <span>${escapeHtml(h.chapterTitle)}</span>
+            </span>
+            ${isSelecting ? '' : `<span style="display:inline-flex;gap:6px;">
               <button class="ghost-btn small btn-edit-note">编辑</button>
               <button class="ghost-btn small btn-del-note" style="color:#dc2626">删除</button>
-            </span>
+            </span>`}
           </div>
           <div class="note-quote">${escapeHtml(h.quote)}</div>
           ${h.note ? `<div class="note-comment">${escapeHtml(h.note)}</div>` : ''}
         `;
-        card.querySelector('.btn-edit-note').onclick = (e) => {
-          e.stopPropagation();
-          showNoteEditor(h.quote, h);
-        };
-        card.querySelector('.btn-del-note').onclick = (e) => {
-          e.stopPropagation();
-          db.highlights = db.highlights.filter(x => x.id !== h.id);
-          persistDB();
-          applyHighlightsToDOM();
-          showAnnotationsPanel();
-        };
-        card.onclick = () => {
-          currentChapterIndex = h.chapterIndex;
-          renderChapter(0);
-          closeModal();
-        };
+        if (isSelecting) {
+          const chk = card.querySelector('.note-sel-chk');
+          const toggle = () => {
+            if (selectedIds.has(h.id)) selectedIds.delete(h.id);
+            else selectedIds.add(h.id);
+            renderPanel(body);
+          };
+          if (chk) chk.onclick = (e) => { e.stopPropagation(); toggle(); };
+          card.onclick = toggle;
+        } else {
+          card.querySelector('.btn-edit-note').onclick = (e) => {
+            e.stopPropagation();
+            showNoteEditor(h.quote, h);
+          };
+          card.querySelector('.btn-del-note').onclick = (e) => {
+            e.stopPropagation();
+            db.highlights = db.highlights.filter(x => x.id !== h.id);
+            persistDB();
+            applyHighlightsToDOM();
+            renderPanel(body);
+          };
+          card.onclick = () => {
+            currentChapterIndex = h.chapterIndex;
+            renderChapter(0);
+            closeModal();
+          };
+        }
         body.appendChild(card);
       }
     }
@@ -2362,7 +2460,9 @@ function showAnnotationsPanel() {
       };
       body.appendChild(btn);
     }
-  });
+  };
+
+  openModal('划线、批注与书签', (body) => renderPanel(body));
 }
 
 function showNoteEditor(quote, existing = null) {
