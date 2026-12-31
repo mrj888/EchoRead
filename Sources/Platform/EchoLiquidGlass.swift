@@ -1,4 +1,34 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+/// Emil Kowalski / Apple HIG crisp motion tokens.
+public enum EchoMotion {
+    /// Crisp, zero-bounce spring for panels, drawers, and floating capsules.
+    public static let snappy: Animation = .spring(response: 0.28, dampingFraction: 0.86)
+    /// Fast ease-out for micro UI state transitions (160ms).
+    public static let micro: Animation = .easeOut(duration: 0.16)
+    /// Toast entrance & exit spring.
+    public static let toast: Animation = .spring(response: 0.30, dampingFraction: 0.84)
+}
+
+/// Tactile micro-haptics for iOS / iPadOS (no-op on macOS).
+public enum EchoHaptics {
+    public static func light() {
+        #if os(iOS)
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.impactOccurred()
+        #endif
+    }
+
+    public static func selection() {
+        #if os(iOS)
+        let generator = UISelectionFeedbackGenerator()
+        generator.selectionChanged()
+        #endif
+    }
+}
 
 /// Multi-layered Apple Liquid Glass surface & interactive button styles.
 /// Renders refractive frosted vibrancy, top-edge specular sheen, directional rim highlights,

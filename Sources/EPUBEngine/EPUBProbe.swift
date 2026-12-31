@@ -172,8 +172,39 @@ public enum EPUBProbe {
     /// Extracts readable plain text from an EPUB XHTML/HTML chapter for search indexing and TTS.
     public static func plainText(fromXHTMLAt url: URL) -> String {
         guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        return plainText(fromXHTMLString: raw)
+    }
+
+    /// Extracts clean body text for TTS & search, stripping EPUB footnotes, endnotes,
+    /// running headers/footers, `<aside>` notes, and inline `<sup>` / `noteref` markers.
+    public static func plainText(fromXHTMLString raw: String) -> String {
         var text = raw
-        text = text.replacingOccurrences(of: #"(?is)<(script|style|head)[^>]*>.*?</\1>"#, with: " ", options: .regularExpression)
+        // 1. Strip script, style, head, semantic header/footer, and footnote/endnote asides
+        text = text.replacingOccurrences(of: #"(?is)<(script|style|head|header|footer)[^>]*>.*?</\1>"#, with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?is)<aside[^>]*>.*?</aside>"#, with: " ", options: .regularExpression)
+        // 2. Strip paragraphs / list items explicitly marked as footnote / endnote / rearnote / header / footer
+        text = text.replacingOccurrences(
+            of: #"(?is)<(p|li)[^>]*(?:epub:type\s*=\s*["'][^"']*(?:footnote|endnote|rearnote|note|pagebreak)[^"']*["']|role\s*=\s*["'][^"']*(?:doc-footnote|doc-endnote|doc-pagebreak)[^"']*["']|class\s*=\s*["'][^"']*\b(?:foot|footnote|footnotes|endnote|endnotes|rearnote|page-header|page-footer|running-header|running-footer)\b[^"']*["'])[^>]*>.*?</\1>"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        // 3. Strip inline footnote reference superscripts & epub:type="noteref" anchors (e.g. <sup>1</sup>, <a epub:type="noteref">[2]</a>)
+        text = text.replacingOccurrences(
+            of: #"(?is)<a[^>]*epub:type\s*=\s*["'][^"']*noteref[^"']*["'][^>]*>.*?</a>"#,
+            with: "",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: #"(?is)<sup[^>]*>(?:\s|<[^>]+>|[\d\[\]\(\)〔〕（）①-⑳†‡※*＊.,-])*</sup>"#,
+            with: "",
+            options: .regularExpression
+        )
+        // 4. Strip <div/section/ol class="foot|footnotes|endnotes"> blocks that contain no nested same-tag wrappers
+        text = text.replacingOccurrences(
+            of: #"(?is)<(div|section|ol|ul)[^>]*(?:epub:type\s*=\s*["'][^"']*(?:footnotes|endnotes|rearnotes|footnote|endnote)[^"']*["']|role\s*=\s*["'][^"']*(?:doc-endnotes|doc-footnotes)[^"']*["']|class\s*=\s*["'][^"']*\b(?:foot|footnote|footnotes|endnote|endnotes|rearnotes|page-header|page-footer)\b[^"']*["'])[^>]*>(?:(?!</?\1\b).)*</\1>"#,
+            with: "\n",
+            options: .regularExpression
+        )
         text = text.replacingOccurrences(of: #"(?i)</(p|div|h[1-6]|li|blockquote|tr|section|article)>"#, with: "\n", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(?i)<br\s*/?>"#, with: "\n", options: .regularExpression)
         text = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)

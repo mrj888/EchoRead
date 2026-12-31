@@ -2319,12 +2319,19 @@ function showAnnotationsPanel() {
         card.innerHTML = `
           <div class="note-card-head">
             <span>${escapeHtml(h.chapterTitle)}</span>
-            <button class="ghost-btn small" style="color:#dc2626">删除</button>
+            <span style="display:inline-flex;gap:6px;">
+              <button class="ghost-btn small btn-edit-note">编辑</button>
+              <button class="ghost-btn small btn-del-note" style="color:#dc2626">删除</button>
+            </span>
           </div>
           <div class="note-quote">${escapeHtml(h.quote)}</div>
           ${h.note ? `<div class="note-comment">${escapeHtml(h.note)}</div>` : ''}
         `;
-        card.querySelector('button').onclick = (e) => {
+        card.querySelector('.btn-edit-note').onclick = (e) => {
+          e.stopPropagation();
+          showNoteEditor(h.quote, h);
+        };
+        card.querySelector('.btn-del-note').onclick = (e) => {
           e.stopPropagation();
           db.highlights = db.highlights.filter(x => x.id !== h.id);
           persistDB();

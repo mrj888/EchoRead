@@ -629,7 +629,8 @@ public struct LibraryView: View {
                                         .buttonStyle(EchoGlassPressButtonStyle())
 
                                         Button {
-                                            withAnimation(.easeInOut(duration: 0.16)) { isListView.toggle() }
+                                            EchoHaptics.selection()
+                                            withAnimation(EchoMotion.snappy) { isListView.toggle() }
                                         } label: {
                                             Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
                                                 .font(.system(size: 13, weight: .medium))
@@ -642,7 +643,8 @@ public struct LibraryView: View {
                                         .help(isListView ? L10n.t("切换网格视图", "Grid View") : L10n.t("切换列表视图", "List View"))
 
                                         Button {
-                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                            EchoHaptics.selection()
+                                            withAnimation(EchoMotion.snappy) {
                                                 isSelectionMode.toggle()
                                                 if !isSelectionMode { selectedBookIDs.removeAll() }
                                             }
@@ -779,14 +781,19 @@ public struct LibraryView: View {
                 }
 
                 if let banner = statusBanner {
-                    Text(banner)
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(.regularMaterial, in: Capsule())
-                        .shadow(radius: 6)
-                        .padding(.bottom, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    HStack(spacing: 7) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(settings.theme.accent)
+                        Text(banner)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(settings.theme.textColor)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 12)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .navigationTitle(navigationTitleText)
@@ -1256,9 +1263,9 @@ public struct LibraryView: View {
     }
 
     private func showStatus(_ message: String) {
-        withAnimation { statusBanner = message }
+        withAnimation(EchoMotion.toast) { statusBanner = message }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
-            withAnimation {
+            withAnimation(EchoMotion.micro) {
                 if statusBanner == message { statusBanner = nil }
             }
         }
@@ -1271,6 +1278,7 @@ public struct LibraryView: View {
         Button { activeBook = book } label: { Label(L10n.t("打开阅读", "Open"), systemImage: "book.pages") }
 
         Button {
+            EchoHaptics.light()
             book.isPinned.toggle()
             try? modelContext.save()
             BookStore.syncLibraryManifestNow(context: modelContext)
