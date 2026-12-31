@@ -456,7 +456,7 @@ public struct BookReaderView: View {
     }
 
     private func exportNotesMarkdownMac() {
-        let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+        let md = buildExportMarkdown()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "\(book.title)-阅声笔记.md"
@@ -464,8 +464,11 @@ public struct BookReaderView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try md.write(to: url, atomically: true, encoding: .utf8)
-                showInSheetToast(L10n.t("已导出 Markdown 笔记文件", "Exported Markdown notes"))
-                showToast(L10n.t("已导出 Markdown 笔记文件", "Exported Markdown notes"))
+                let msg = isSelectingHighlights
+                    ? L10n.t("已导出选中的 \(selectedHighlightIDs.count) 条笔记", "Exported \(selectedHighlightIDs.count) selected notes")
+                    : L10n.t("已导出 Markdown 笔记文件", "Exported Markdown notes")
+                showInSheetToast(msg)
+                showToast(msg)
             } catch {
                 showInSheetToast(L10n.t("导出失败：\(error.localizedDescription)", "Export failed"))
             }
@@ -487,6 +490,28 @@ public struct BookReaderView: View {
         }
     }
     #endif
+
+    private func buildExportMarkdown() -> String {
+        if isSelectingHighlights {
+            let selected = highlights.filter { selectedHighlightIDs.contains($0.id) }
+            return BookStore.exportMarkdown(for: book, highlights: selected, bookmarks: [])
+        }
+        return BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+    }
+
+    private var exportMenuTitle: String {
+        if isSelectingHighlights {
+            return L10n.t("导出已选(\(selectedHighlightIDs.count))", "Export(\(selectedHighlightIDs.count))")
+        }
+        return L10n.t("导出笔记", "Export")
+    }
+
+    private var isExportDisabled: Bool {
+        if isSelectingHighlights {
+            return selectedHighlightIDs.isEmpty
+        }
+        return highlights.isEmpty && bookmarks.isEmpty
+    }
 
     private func showInSheetToast(_ message: String) {
         inSheetToast = message
@@ -3120,20 +3145,23 @@ public struct BookReaderView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(settings.theme.textColor)
                     Spacer()
-                    Menu(L10n.t("导出笔记", "Export")) {
+                    Menu(exportMenuTitle) {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             exportNotesMarkdownMac()
                         }
                         Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
-                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            let md = buildExportMarkdown()
                             copyToClipboard(md)
-                            showInSheetToast(L10n.t("已复制 Markdown 到剪贴板", "Copied Markdown"))
+                            let msg = isSelectingHighlights
+                                ? L10n.t("已复制选中的 \(selectedHighlightIDs.count) 条笔记", "Copied \(selectedHighlightIDs.count) selected notes")
+                                : L10n.t("已复制 Markdown 到剪贴板", "Copied Markdown")
+                            showInSheetToast(msg)
                         }
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .font(.system(size: 13))
-                    .disabled(highlights.isEmpty && bookmarks.isEmpty)
+                    .disabled(isExportDisabled)
 
                     if !highlights.isEmpty {
                         Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
@@ -3594,9 +3622,9 @@ public struct BookReaderView: View {
             .navigationTitle(L10n.t("笔记", "Notes"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Menu(L10n.t("导出笔记", "Export")) {
+                    Menu(exportMenuTitle) {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
-                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            let md = buildExportMarkdown()
                             exportMarkdownDoc = MarkdownExportDocument(text: md)
                             dismissModal()
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
@@ -3604,12 +3632,15 @@ public struct BookReaderView: View {
                             }
                         }
                         Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
-                            let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
+                            let md = buildExportMarkdown()
                             copyToClipboard(md)
-                            showToast(L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard"))
+                            let msg = isSelectingHighlights
+                                ? L10n.t("已复制选中的 \(selectedHighlightIDs.count) 条笔记到剪贴板", "Copied \(selectedHighlightIDs.count) selected notes")
+                                : L10n.t("已将全书笔记 Markdown 复制到剪贴板", "Copied notes Markdown to clipboard")
+                            showToast(msg)
                         }
                     }
-                    .disabled(highlights.isEmpty && bookmarks.isEmpty)
+                    .disabled(isExportDisabled)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     HStack(spacing: 12) {
