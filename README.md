@@ -16,6 +16,9 @@
     <a href="https://x.com/lizooxxx">
       <img src="https://img.shields.io/badge/X-@lizooxxx-313735?logo=x&logoColor=white" alt="Author on X" />
     </a>
+    <a href="https://ifdian.net/a/Lizoo">
+      <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-946CE6" alt="爱发电赞助支持" />
+    </a>
   </p>
 
   <p>
@@ -23,7 +26,8 @@
     <a href="#界面预览">界面预览</a> ·
     <a href="#核心功能">核心功能</a> ·
     <a href="Docs/USER-GUIDE.md">使用说明</a> ·
-    <a href="CHANGELOG.md">更新日志</a>
+    <a href="CHANGELOG.md">更新日志</a> ·
+    <a href="https://ifdian.net/a/Lizoo">⚡ 爱发电支持作者</a>
   </p>
 </div>
 
@@ -200,3 +204,11 @@
 - 详细开发记录见 [Docs/STATUS.md](Docs/STATUS.md) 与 [ROADMAP.md](ROADMAP.md)。
 
 </details>
+
+---
+
+## 支持作者
+
+「阅声 EchoRead」坚持 100% 离线、免费开源与无广告维护。如果这款软件对你的日常阅读与听书有所帮助，欢迎通过爱发电请作者喝杯咖啡：
+
+- ⚡ 爱发电主页：https://ifdian.net/a/Lizoo
