@@ -238,7 +238,7 @@ public struct BookReaderView: View {
                             }
                             .padding(.horizontal, 15)
                             .padding(.vertical, 9)
-                            .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 12)
+                            .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: settings.theme.isDark, shadowRadius: 12)
                             .padding(.horizontal, 16)
                             .padding(.bottom, 12)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
