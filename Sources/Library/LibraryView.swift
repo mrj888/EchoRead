@@ -421,10 +421,13 @@ public struct LibraryView: View {
                 Section(L10n.t("书库", "Library")) {
                     sidebarRow(title: L10n.t("全部书籍", "All Books"), icon: "books.vertical", count: books.count, active: selectedFilter == .all) {
                         selectedFilter = .all
+                        statusFilter = .all
+                        searchText = ""
                         preferredCompactColumn = .detail
                     }
                     sidebarRow(title: L10n.t("最近阅读", "Recent"), icon: "clock", count: books.filter { $0.lastOpenedAt != nil }.count, active: selectedFilter == .recent) {
                         selectedFilter = .recent
+                        statusFilter = .all
                         preferredCompactColumn = .detail
                     }
                     sidebarRow(
@@ -434,6 +437,7 @@ public struct LibraryView: View {
                         active: selectedFilter == .ungrouped
                     ) {
                         selectedFilter = .ungrouped
+                        statusFilter = .all
                         preferredCompactColumn = .detail
                     }
                     .background(dropTargetCollection == "" ? settings.theme.accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -457,6 +461,7 @@ public struct LibraryView: View {
                             active: selectedFilter == .collection(col.name)
                         ) {
                             selectedFilter = .collection(col.name)
+                            statusFilter = .all
                             preferredCompactColumn = .detail
                         }
                         .background(dropTargetCollection == col.name ? settings.theme.accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -561,7 +566,7 @@ public struct LibraryView: View {
                     Group {
                         if selectedFilter == .allNotes {
                             globalNotesView
-                        } else if filteredBooks.isEmpty {
+                        } else if books.isEmpty {
                             emptyStateView
                         } else {
                             ScrollView {
@@ -725,7 +730,46 @@ public struct LibraryView: View {
                                         )
                                     }
 
-                                    if isListView {
+                                    if filteredBooks.isEmpty {
+                                        VStack(spacing: 14) {
+                                            Image(systemName: statusFilter != .all || !searchText.isEmpty ? "line.3.horizontal.decrease.circle" : "folder")
+                                                .font(.system(size: 40, weight: .light))
+                                                .foregroundStyle(settings.theme.textColor.opacity(0.35))
+                                            Text(
+                                                !searchText.isEmpty
+                                                    ? L10n.t("未找到包含「\(searchText)」的书籍", "No books match \"\(searchText)\"")
+                                                    : (statusFilter != .all
+                                                        ? L10n.t("当前「\(statusFilter.displayName)」筛选下暂无书籍", "No books in \"\(statusFilter.displayName)\"")
+                                                        : L10n.t("当前分组暂无书籍", "No books in this collection"))
+                                            )
+                                            .font(.headline)
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                                            HStack(spacing: 12) {
+                                                if statusFilter != .all || !searchText.isEmpty {
+                                                    Button {
+                                                        statusFilter = .all
+                                                        searchText = ""
+                                                    } label: {
+                                                        Label(L10n.t("清除筛选，查看全部", "Clear Filter"), systemImage: "arrow.counterclockwise")
+                                                    }
+                                                    .buttonStyle(.borderedProminent)
+                                                    .tint(settings.theme.accent)
+                                                }
+                                                if selectedFilter != .all {
+                                                    Button {
+                                                        selectedFilter = .all
+                                                        statusFilter = .all
+                                                        searchText = ""
+                                                    } label: {
+                                                        Label(L10n.t("回到全部书籍", "All Books"), systemImage: "books.vertical")
+                                                    }
+                                                    .buttonStyle(.bordered)
+                                                }
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 84)
+                                    } else if isListView {
                                         LazyVStack(spacing: 10) {
                                             ForEach(filteredBooks) { book in
                                                 BookListRowView(
