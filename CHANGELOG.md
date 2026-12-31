@@ -6,17 +6,23 @@
 
 ## v2.5.0 — 2026-12-31（当前最新版）
 
-**状态**：已发布（Apple Liquid Glass 玻璃质感界面 + 微交互动效与触感反馈 + 全新宝石蓝渐变图标 + 全五端彻底静音尾注/脚注/页眉/页脚 + 修复已删书籍复活与 iOS 字体修复）
+**状态**：已发布（Apple Liquid Glass 玻璃质感界面与放大触控体验 + 全新宝石蓝渐变图标 + 全五端内置开源宋体/楷体/文楷 + 五端笔记多选按勾选导出 + 彻底静音尾注/脚注/页眉/页脚 + 修复 Mac 弹窗卡死与已删书籍复活）
 
-### Apple Liquid Glass 视觉与微交互升级（macOS / iOS / iPadOS）
-- **Liquid Glass 折射玻璃胶囊**：重塑书架顶栏搜索/排序/筛选/多选批量条、阅读器悬浮顶栏/底栏、悬浮听书控制条与划线操作条，呈现通透毛玻璃折射边缘与纸张主题自适应高光；
-- **全新宝石蓝渐变应用图标（全五端统一）**：在经典翻开书页与声波轮廓基础上升级柔和宝石蓝斜向渐变与精细层次质感；
-- **Emil Kowalski / Apple HIG 微交互打磨**：统一升级为干脆利落的弹簧曲线（`spring(0.28, 0.86)` / `easeOut(0.16s)`）、液态玻璃带图标悬浮 Toast 提示，并在 iOS/iPadOS 书签、划线、置顶与听书切换时加入细腻轻触反馈（Haptics）。
+### Apple Liquid Glass 视觉与交互升级（macOS / iOS / iPadOS）
+- **Liquid Glass 折射玻璃胶囊与放大触控热区**：重塑书架顶栏搜索/排序/筛选/多选批量条、阅读器顶部悬浮栏、划线操作条与居中听书悬浮胶囊；同步放大按钮文字、涂色圆点与图标热区，阅读操作更清晰顺手；
+- **全新宝石蓝渐变应用图标（全五端统一）**：在经典翻开书页与声波轮廓基础上升级柔和宝石蓝斜向渐变与细腻层次质感；
+- **Emil Kowalski / Apple HIG 微交互打磨**：统一升级为干脆利落的弹簧曲线（`spring(0.28, 0.86)` / `easeOut(0.16s)`）、液态玻璃带图标悬浮 Toast 提示，并在 iOS/iPadOS 书签、划线、多选、置顶与听书切换时加入细腻轻触反馈（Haptics）。
+
+### 全五端离线字体与笔记管理全面统一（macOS / Windows / iOS / iPadOS / Android）
+- **五端内置全套开源中文字体（100% 离线）**：新增内置开源免费商用 **书卷宋体（`FandolSong`）** 与 **传统手书楷体（`FandolKai`）**，搭配原有的 **霞鹜文楷（`LXGW WenKai Lite`）** 与 **Inter**，彻底解决 iOS、国产 Android 手机及非中文 Windows 缺少宋体/楷体的问题；
+- **iOS WebKit 同源字体加载**：通过书库同源 `file://` 目录加载自定义字体绕开 WebKit CORS 限制，正文阅读、字体预览与金句分享卡片 5 款字体全部离线生效且清晰可辨；
+- **Android 金句分享卡片新增 4 款字体切换（文楷 / 宋体 / 楷体 / 黑体）**，并同步修复 Android 与 Windows 正文被 EPUB 内联字体覆盖、Windows 设置页字体预览引号截断的问题；
+- **五端笔记多选与按勾选导出**：macOS、iOS（含 iPhone 底部抽屉）、iPadOS、Android、Windows 全五端统一支持笔记「多选 / 全选 / 反选 / 批量删除」与 **「导出已选(N)」**（未多选时导出全书，开启多选后仅导出已勾选笔记）。
 
 ### 关键 Bug 彻底修复（macOS / Windows / iOS / iPadOS / Android）
-- **彻底静音尾注、脚注、译註、页眉与页脚（全五端）**：从 EPUB XHTML 结构层（直接剔除 `<header>`、`<footer>`、`<aside>`、`<div/section/p class="foot|footnote|endnote|rearnote|page-header|page-footer">`、`epub:type="footnote|endnote|noteref"` 及 `<sup>` 注标）与朗读段落过滤层双管齐下，彻底解决多句「译註：」与英文参考文献/URL 被朗读出来的问题；
-- **修复已删除书籍重新出现（复活）的问题**：将忽略哈希 `ignoredHashes` 持久化同步进 `library-data.json`，并在删除书籍时同步清理书库内部 `Books/<hash>.*` 副本，重扫或重新关联书库目录不再复活已删书籍；
-- **修复 iOS 金句卡片与正文宋体/楷体/仿宋不生效的问题**：完善离线回退字体与 CoreText 动态字体匹配，切换宋体/楷体后阅读正文与金句分享卡片立即生效。
+- **彻底修复 macOS 阅读器笔记弹窗按钮失灵 / 卡死**：将 macOS 全部阅读弹窗统一收拢为唯一原生 `.sheet(item:)`，笔记弹窗内的编辑、金句卡片、单条/批量删除改为同窗内联切换，Markdown 导出改用原生 `NSSavePanel`，彻底根治 `WKWebView` 抢焦点与多 `.sheet` 模态死锁；
+- **彻底静音尾注、脚注、译註、页眉与页脚（全五端）**：从 EPUB XHTML 结构层（直接剔除 `<header>`、`<footer>`、`<aside>`、`class="foot|footnote|endnote|rearnote|page-header|page-footer"`、`epub:type="footnote|endnote|noteref"` 及 `<sup>` 注标）与朗读段落过滤层双管齐下，彻底解决多句「译註：」与英文参考文献/URL 被朗读出来的问题；
+- **修复已删除书籍重新出现（复活）的问题**：将忽略哈希 `ignoredHashes` 持久化同步进 `library-data.json`，并在删除书籍时同步清理书库内部 `Books/<hash>.*` 副本，重扫或重新关联书库目录不再复活已删书籍。
 
 ---
 
