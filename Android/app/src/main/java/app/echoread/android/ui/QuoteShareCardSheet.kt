@@ -69,6 +69,15 @@ enum class QuoteCardAspect(val displayNameZh: String, val displayNameEn: String)
     val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
 }
 
+enum class QuoteCardFont(val displayNameZh: String, val displayNameEn: String) {
+    WENKAI("文楷", "Serif"),
+    SONGTI("宋体", "Song"),
+    KAITI("楷体", "Kai"),
+    HEITI("黑体", "Sans");
+
+    val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuoteShareCardSheet(
@@ -82,11 +91,12 @@ fun QuoteShareCardSheet(
     val context = LocalContext.current
     var palette by remember { mutableStateOf(QuoteCardPalette.PAPER) }
     var aspect by remember { mutableStateOf(QuoteCardAspect.SQUARE) }
+    var cardFont by remember { mutableStateOf(QuoteCardFont.WENKAI) }
     var showContextFade by remember { mutableStateOf(true) }
     var showQrCode by remember { mutableStateOf(true) }
     var statusText by remember { mutableStateOf<String?>(null) }
 
-    val previewBitmap = remember(highlight.id, palette, aspect, showContextFade, showQrCode) {
+    val previewBitmap = remember(highlight.id, palette, aspect, cardFont, showContextFade, showQrCode) {
         renderQuoteCardBitmap(
             context = context,
             quote = highlight.quote,
@@ -98,6 +108,7 @@ fun QuoteShareCardSheet(
             contextAfter = if (showContextFade) contextAfter else "",
             palette = palette,
             aspect = aspect,
+            cardFont = cardFont,
             includeQr = showQrCode
         )
     }
@@ -163,6 +174,43 @@ fun QuoteShareCardSheet(
                             color = if (selected) Color(0xFF934E2C) else Color(0xFF6A6054),
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Font selector (real bundled fonts preview)
+            val cardPreviewFonts = remember {
+                mapOf(
+                    QuoteCardFont.WENKAI to runCatching {
+                        androidx.compose.ui.text.font.FontFamily(Typeface.createFromAsset(context.assets, "fonts/LXGWWenKaiLite-Regular.ttf"))
+                    }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Serif),
+                    QuoteCardFont.SONGTI to runCatching {
+                        androidx.compose.ui.text.font.FontFamily(Typeface.createFromAsset(context.assets, "fonts/FandolSong-Regular.otf"))
+                    }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Serif),
+                    QuoteCardFont.KAITI to runCatching {
+                        androidx.compose.ui.text.font.FontFamily(Typeface.createFromAsset(context.assets, "fonts/FandolKai-Regular.otf"))
+                    }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Serif),
+                    QuoteCardFont.HEITI to androidx.compose.ui.text.font.FontFamily.SansSerif
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                QuoteCardFont.entries.forEach { cf ->
+                    val selected = cf == cardFont
+                    Surface(
+                        onClick = { cardFont = cf },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) Color(0xFF934E2C).copy(alpha = 0.16f) else Color(0x14000000),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = cf.displayName,
+                            fontFamily = if (L10n.isEnglish) null else cardPreviewFonts[cf],
+                            fontSize = 14.sp,
+                            color = if (selected) Color(0xFF934E2C) else Color(0xFF3E362E),
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(vertical = 8.dp).fillMaxWidth(),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
                 }
@@ -252,12 +300,21 @@ private fun saveQuoteCardPng(context: Context, bitmap: Bitmap, fileName: String)
     }
 }
 
-private fun loadWenKaiTypeface(context: Context): Typeface {
-    if (L10n.isEnglish) return Typeface.SERIF
-    return try {
-        Typeface.createFromAsset(context.assets, "fonts/LXGWWenKaiLite-Regular.ttf")
-    } catch (_: Exception) {
-        Typeface.SERIF
+private fun loadCardTypeface(context: Context, cardFont: QuoteCardFont): Typeface {
+    if (L10n.isEnglish) {
+        return if (cardFont == QuoteCardFont.HEITI) Typeface.SANS_SERIF else Typeface.SERIF
+    }
+    return when (cardFont) {
+        QuoteCardFont.WENKAI -> runCatching {
+            Typeface.createFromAsset(context.assets, "fonts/LXGWWenKaiLite-Regular.ttf")
+        }.getOrDefault(Typeface.SERIF)
+        QuoteCardFont.SONGTI -> runCatching {
+            Typeface.createFromAsset(context.assets, "fonts/FandolSong-Regular.otf")
+        }.getOrDefault(Typeface.SERIF)
+        QuoteCardFont.KAITI -> runCatching {
+            Typeface.createFromAsset(context.assets, "fonts/FandolKai-Regular.otf")
+        }.getOrDefault(Typeface.SERIF)
+        QuoteCardFont.HEITI -> Typeface.SANS_SERIF
     }
 }
 
@@ -272,12 +329,13 @@ private fun renderQuoteCardBitmap(
     contextAfter: String,
     palette: QuoteCardPalette,
     aspect: QuoteCardAspect,
+    cardFont: QuoteCardFont,
     includeQr: Boolean
 ): Bitmap {
     val width = 1080
     val pad = 92
     val innerW = width - pad * 2
-    val wenkai = loadWenKaiTypeface(context)
+    val wenkai = loadCardTypeface(context, cardFont)
 
     val mainPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.inkHex

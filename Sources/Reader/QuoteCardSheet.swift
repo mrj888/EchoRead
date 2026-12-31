@@ -72,6 +72,55 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
         }
     }
 
+    public var preferredPostScriptNames: [String] {
+        switch self {
+        case .wenkai:   return ["LXGWWenKaiLite-Regular", "LXGW WenKai Lite"]
+        case .songti:
+            #if os(iOS)
+            return ["FandolSong-Regular", "STSongti-SC-Light", "STSongti-SC-Regular", "Songti SC", "HiraMinProN-W3"]
+            #else
+            return ["STSongti-SC-Light", "STSongti-SC-Regular", "FandolSong-Regular", "Songti SC", "HiraMinProN-W3"]
+            #endif
+        case .kaiti:
+            #if os(iOS)
+            return ["FandolKai-Regular", "STKaitiSC-Regular", "Kaiti SC", "STKaiti"]
+            #else
+            return ["STKaitiSC-Regular", "FandolKai-Regular", "Kaiti SC", "STKaiti"]
+            #endif
+        case .fangsong: return ["STFangsong", "FangSong", "HiraMinProN-W3", "FandolSong-Regular"]
+        case .pingfang: return ["PingFangSC-Light", "PingFangSC-Regular"]
+        }
+    }
+
+    public var preferredTitlePostScriptNames: [String] {
+        switch self {
+        case .wenkai:   return ["LXGWWenKaiLite-Regular", "LXGW WenKai Lite"]
+        case .songti:
+            #if os(iOS)
+            return ["FandolSong-Regular", "STSongti-SC-Regular", "STSongti-SC-Bold", "Songti SC", "HiraMinProN-W6"]
+            #else
+            return ["STSongti-SC-Regular", "STSongti-SC-Bold", "FandolSong-Regular", "Songti SC", "HiraMinProN-W6", "HiraMinProN-W3"]
+            #endif
+        case .kaiti:
+            #if os(iOS)
+            return ["FandolKai-Regular", "STKaitiSC-Regular", "Kaiti SC", "STKaiti"]
+            #else
+            return ["STKaitiSC-Regular", "FandolKai-Regular", "Kaiti SC", "STKaiti"]
+            #endif
+        case .fangsong: return ["STFangsong", "FangSong", "HiraMinProN-W6", "HiraMinProN-W3"]
+        case .pingfang: return ["PingFangSC-Regular", "PingFangSC-Medium"]
+        }
+    }
+
+    public var downloadableIOSPostScriptName: String? {
+        switch self {
+        case .songti:   return "STSongti-SC-Light"
+        case .kaiti:    return "STKaitiSC-Regular"
+        case .fangsong: return "STFangsong"
+        default:        return nil
+        }
+    }
+
     public func font(size: CGFloat) -> Font {
         if L10n.isEnglish {
             switch self {
@@ -82,13 +131,11 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
             case .pingfang: return .system(size: size, weight: .light, design: .default)
             }
         }
-        switch self {
-        case .wenkai:   return .custom("LXGWWenKaiLite-Regular", size: size)
-        case .songti:   return .custom("STSongti-SC-Light", size: size)
-        case .kaiti:    return .custom("Kaiti SC", size: size)
-        case .fangsong: return .custom("STFangsong", size: size)
-        case .pingfang: return .custom("PingFangSC-Light", size: size)
+        ReaderFontManager.registerBundledFontsIfNeeded()
+        if let resolved = ReaderFontManager.resolveFirstAvailableFont(preferredPostScriptNames) {
+            return .custom(resolved, size: size)
         }
+        return self == .pingfang ? .system(size: size, weight: .light) : .system(size: size, weight: .regular, design: .serif)
     }
 
     public func titleFont(size: CGFloat) -> Font {
@@ -101,13 +148,11 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
             case .pingfang: return .system(size: size, weight: .medium, design: .default)
             }
         }
-        switch self {
-        case .wenkai:   return .custom("LXGWWenKaiLite-Regular", size: size)
-        case .songti:   return .custom("STSongti-SC-Regular", size: size)
-        case .kaiti:    return .custom("Kaiti SC", size: size)
-        case .fangsong: return .custom("STFangsong", size: size)
-        case .pingfang: return .custom("PingFangSC-Regular", size: size)
+        ReaderFontManager.registerBundledFontsIfNeeded()
+        if let resolved = ReaderFontManager.resolveFirstAvailableFont(preferredTitlePostScriptNames) {
+            return .custom(resolved, size: size)
         }
+        return self == .pingfang ? .system(size: size, weight: .medium) : .system(size: size, weight: .semibold, design: .serif)
     }
 }
 
@@ -558,6 +603,7 @@ public struct QuoteCardSheet: View {
     @AppStorage("echoRead.quoteCardShowSignature") private var showSignature: Bool = false
     @AppStorage("echoRead.quoteCardSignatureText") private var signatureText: String = ""
     @State private var feedbackMessage: String?
+    @State private var fontRefreshTick: Int = 0
 
     #if os(macOS)
     @State private var macShareAnchorView: NSView?
@@ -615,6 +661,23 @@ public struct QuoteCardSheet: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
             .background(initialTheme.popupColor)
+            .onChange(of: cardFont) { _, newFont in
+                if let ps = newFont.downloadableIOSPostScriptName {
+                    ReaderFontManager.requestSystemFontDownloadIfNeeded(ps) {
+                        fontRefreshTick += 1
+                    }
+                }
+            }
+            .onAppear {
+                ReaderFontManager.registerBundledFontsIfNeeded()
+                for f in QuoteCardFont.allCases {
+                    if let ps = f.downloadableIOSPostScriptName {
+                        ReaderFontManager.requestSystemFontDownloadIfNeeded(ps) {
+                            fontRefreshTick += 1
+                        }
+                    }
+                }
+            }
 
             Rectangle()
                 .fill(initialTheme.textColor.opacity(0.1))
@@ -624,6 +687,7 @@ public struct QuoteCardSheet: View {
             ScrollView {
                 VStack(spacing: 14) {
                     cardView
+                        .id(fontRefreshTick)
                         .padding(.top, 16)
                         .padding(.horizontal, 16)
                         .animation(.easeInOut(duration: 0.2), value: palette)

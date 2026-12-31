@@ -35,6 +35,7 @@ private final class EchoReadMacAppDelegate: NSObject, NSApplicationDelegate {
     private let container: ModelContainer?
     private let startupError: String?
     init() {
+        ReaderFontManager.registerBundledFontsIfNeeded()
         do {
             let config = ModelConfiguration(cloudKitDatabase: .none)
             container = try ModelContainer(

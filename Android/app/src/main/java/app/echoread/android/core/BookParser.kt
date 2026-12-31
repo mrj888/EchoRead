@@ -775,9 +775,13 @@ object BookParser {
     }
 
     private fun htmlToPlainText(html: String): String {
+        val opts = setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
         val withNewlines = html
-            .replace(Regex("""<script\b[^>]*>.*?</script>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
-            .replace(Regex("""<style\b[^>]*>.*?</style>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
+            .replace(Regex("""<(script|style|header|footer|nav|aside)\b[^>]*>.*?</\1>""", opts), " ")
+            .replace(Regex("""<(p|li)\b[^>]*(?:epub:type|role|class)=["'][^"']*(?:\bfoot\b|footnote|endnote|rearnote|pagebreak|pagenum|running-head|running-foot|page-header|page-footer)[^"']*["'][^>]*>.*?</\1>""", opts), "\n")
+            .replace(Regex("""<(div|section|ol|ul)\b[^>]*(?:epub:type|role|class)=["'][^"']*(?:\bfoot\b|footnote|endnote|rearnote|pagebreak|pagenum|running-head|running-foot|page-header|page-footer)[^"']*["'][^>]*>(?:(?!</?\1\b).)*</\1>""", opts), "\n")
+            .replace(Regex("""<a\b[^>]*(?:epub:type|role)=["'][^"']*(?:noteref|doc-noteref)[^"']*["'][^>]*>.*?</a>""", opts), "")
+            .replace(Regex("""<sup\b[^>]*>(?:\s|<[^>]+>|[\d\[\]()〔〕（）①-⑳†‡※*＊.,-])*</sup>""", opts), "")
             .replace(Regex("""</(p|div|h[1-6]|li|blockquote|tr)\s*>""", RegexOption.IGNORE_CASE), "\n\n")
             .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
         val decoded = try {

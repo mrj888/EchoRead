@@ -6,6 +6,20 @@
   font-display: swap;
 }
 @font-face {
+  font-family: 'FandolKai';
+  src: url('../../assets/fonts/FandolKai-Regular.otf') format('opentype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'FandolSong';
+  src: url('../../assets/fonts/FandolSong-Regular.otf') format('opentype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
   font-family: 'Inter';
   src: url('../../assets/fonts/Inter-Light.ttf') format('truetype');
   font-weight: 300;
@@ -268,6 +282,17 @@ html, body {
   column-fill: auto; box-sizing: border-box;
 }
 .reader-article p { text-align: justify; }
+.reader-article p,
+.reader-article div,
+.reader-article span,
+.reader-article li,
+.reader-article blockquote,
+.reader-article td,
+.reader-article th,
+.reader-article h1,
+.reader-article h2,
+.reader-article h3,
+.reader-article h4 { font-family: inherit !important; }
 .reader-article h1, .reader-article h2, .reader-article h3, .reader-article h4 { font-weight: 600; line-height: 1.4; margin: 1.1em 0 0.55em; }
 .reader-article blockquote {
   margin: 0.9em 0; padding: 0.45em 0.95em;

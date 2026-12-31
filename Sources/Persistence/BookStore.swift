@@ -179,6 +179,7 @@ private struct BackupPayload: Codable {
     var bookmarks: [BookmarkDTO]
     var collections: [CollectionDTO]
     var settings: SettingsDTO? = nil
+    var ignoredHashes: [String]? = nil
 }
 
 public enum BookImportError: LocalizedError {
@@ -263,10 +264,13 @@ public enum BookStore {
         if !scoped {
             _ = url.startAccessingSecurityScopedResource()
         }
+        let previousPath = UserDefaults.standard.string(forKey: customFolderPathKey)
         activeCustomFolderURL = url
         UserDefaults.standard.set(bookmark, forKey: customFolderBookmarkKey)
         UserDefaults.standard.set(url.path, forKey: customFolderPathKey)
-        UserDefaults.standard.removeObject(forKey: ignoredHashesKey)
+        if previousPath != url.path {
+            UserDefaults.standard.removeObject(forKey: ignoredHashesKey)
+        }
     }
 
     public static func clearCustomLibraryFolder() {
@@ -556,19 +560,40 @@ public enum BookStore {
         return doc
     }
 
+    private static func loadMergedIgnoredHashes() -> Set<String> {
+        var merged = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
+        let manifestURL = manifestFileURL()
+        if let data = try? Data(contentsOf: manifestURL) {
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .iso8601
+            if let payload = try? dec.decode(BackupPayload.self, from: data),
+               let persisted = payload.ignoredHashes {
+                merged.formUnion(persisted)
+            }
+        }
+        return merged
+    }
+
+    private static func isInternalHashCopy(_ relativePath: String) -> Bool {
+        if relativePath.hasPrefix(".converted/") { return true }
+        guard relativePath.hasPrefix("Books/") else { return false }
+        let stem = (relativePath as NSString).lastPathComponent.split(separator: ".").first.map(String.init) ?? ""
+        return stem.count == 64 && stem.allSatisfy { $0.isHexDigit }
+    }
+
     public static func deleteBook(_ record: BookRecord, context: ModelContext, deleteLocalFile: Bool? = nil) {
         let bookID = record.id
-        let shouldDeleteFile = deleteLocalFile ?? !hasCustomLibraryFolder
+        let shouldDeleteFile = (deleteLocalFile ?? !hasCustomLibraryFolder) || isInternalHashCopy(record.relativeFilePath)
         if shouldDeleteFile {
             if let file = fileURL(for: record.relativeFilePath) {
                 try? FileManager.default.removeItem(at: file)
             }
-        } else {
-            // 保留本地原书文件，仅从书架移除并记录忽略，避免自动扫书重新加回
-            var ignored = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
-            ignored.insert(record.contentHash)
-            UserDefaults.standard.set(Array(ignored), forKey: ignoredHashesKey)
         }
+        // Always record contentHash in ignoredHashes (persisted in both UserDefaults and library-data.json)
+        // so removed books never resurrect on auto-scan or across reinstalls/devices.
+        var ignored = loadMergedIgnoredHashes()
+        ignored.insert(record.contentHash)
+        UserDefaults.standard.set(Array(ignored), forKey: ignoredHashesKey)
         if let cover = record.coverRelativePath, let coverURL = fileURL(for: cover) {
             try? FileManager.default.removeItem(at: coverURL)
         }
@@ -611,7 +636,7 @@ public enum BookStore {
         let existingBooks = (try? context.fetch(FetchDescriptor<BookRecord>())) ?? []
         var knownPaths = Set(existingBooks.map(\.relativeFilePath))
         var knownHashes = Set(existingBooks.map(\.contentHash))
-        let ignoredHashes = Set(UserDefaults.standard.stringArray(forKey: ignoredHashesKey) ?? [])
+        let ignoredHashes = loadMergedIgnoredHashes()
         var existingCols = Set(((try? context.fetch(FetchDescriptor<CollectionRecord>())) ?? []).map(\.name))
 
         guard let enumerator = fm.enumerator(
@@ -845,7 +870,8 @@ public enum BookStore {
             collections: collections.map {
                 BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
             },
-            settings: BackupPayload.SettingsDTO.captureFromDefaults()
+            settings: BackupPayload.SettingsDTO.captureFromDefaults(),
+            ignoredHashes: Array(loadMergedIgnoredHashes()).sorted()
         )
 
         let encoder = JSONEncoder()
@@ -1083,7 +1109,8 @@ public enum BookStore {
             collections: collections.map {
                 BackupPayload.CollectionDTO(id: $0.id, name: $0.name, createdAt: $0.createdAt)
             },
-            settings: BackupPayload.SettingsDTO.captureFromDefaults()
+            settings: BackupPayload.SettingsDTO.captureFromDefaults(),
+            ignoredHashes: Array(loadMergedIgnoredHashes()).sorted()
         )
 
         let encoder = JSONEncoder()
