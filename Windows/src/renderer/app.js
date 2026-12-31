@@ -1395,7 +1395,8 @@ function toggleBookmark() {
 
 const DECORATIVE_DIVIDER_RE = /^\s*[=\-*_~—–·•#]{3,}\s*$/;
 const STANDALONE_PAGE_RE = /^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*\/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*\/\s*共?\s*\d{1,5}\s*页)?|page\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdm]{1,6})\s*$/i;
-const FOOTNOTE_LINE_RE = /^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[\u2460-\u2473]|[†‡※*＊]|(?:原?注|注释|译注|编者?注|按|出处|引自|参见|参考(?:文献|资料)|footnote|note|ibid\.?)\s*[:：.]?)\s*.*$/i;
+const FOOTNOTE_LINE_RE = /^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[\u2460-\u2473]|[†‡※*＊]|(?:\d{1,3}\s*[.、)）]\s*)?(?:原?[注註]|[注註][释釋]|译[注註]|譯[注註]|编者?[注註]|編者?[注註]|校[注註]|按[语語]?|出处|出處|引自|参见|參見|参考(?:文献|资料)|參考(?:文獻|資料)|footnote|note|source|ibid\.?)\s*[:：.]?)\s*.*$/i;
+const URL_REFERENCE_LINE_RE = /^\s*(?:(?:https?:\/\/|www\.)\S+\s*$|(?:(?:\d{1,3}\s*[.、)）]|\[\d{1,3}\])\s*.*(?:https?:\/\/|www\.[A-Za-z0-9-]+\.[A-Za-z]{2,})).*)$/i;
 const INLINE_CITATION_RE = /(?:\[\d{1,3}\]|〔\d{1,3}〕|[\u2460-\u2473†‡])/g;
 
 const SENTENCE_END_CHARS = new Set(['。', '！', '？', '!', '?', '；', ';', '：', ':', '.', '”', '’', '」', '』', '）', ')']);
@@ -1448,7 +1449,7 @@ function splitEnglishPeriods(segment) {
 
 function isNonBodySpeechLine(line) {
   const t = String(line || '').trim();
-  return !t || DECORATIVE_DIVIDER_RE.test(t) || STANDALONE_PAGE_RE.test(t) || FOOTNOTE_LINE_RE.test(t);
+  return !t || DECORATIVE_DIVIDER_RE.test(t) || STANDALONE_PAGE_RE.test(t) || FOOTNOTE_LINE_RE.test(t) || URL_REFERENCE_LINE_RE.test(t);
 }
 
 function stripInlineCitations(text) {

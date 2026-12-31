@@ -1,12 +1,62 @@
 import CoreText
 import Foundation
 import WebKit
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 public enum ReaderFontManager {
     public static let scheme = "echoread-font"
 
     private static var hasRegistered = false
     private static let lock = NSLock()
+    private static var requestedSystemFonts: Set<String> = []
+
+    /// Checks whether a font (PostScript or family name) is currently installed and loadable on this OS.
+    public static func isFontAvailable(_ name: String) -> Bool {
+        #if canImport(UIKit)
+        return UIFont(name: name, size: 16) != nil
+        #elseif canImport(AppKit)
+        return NSFont(name: name, size: 16) != nil
+        #else
+        return false
+        #endif
+    }
+
+    /// Returns the first installed font name from a prioritized candidate list.
+    public static func resolveFirstAvailableFont(_ candidates: [String]) -> String? {
+        for name in candidates where isFontAvailable(name) {
+            return name
+        }
+        return nil
+    }
+
+    /// On iOS, triggers CoreText on-demand download for Apple's official Chinese system fonts
+    /// (e.g. STSongti-SC-Light, STKaitiSC-Regular, STFangsong) and invokes `completion` on MainActor once ready.
+    public static func requestSystemFontDownloadIfNeeded(_ postScriptName: String, completion: @escaping @Sendable () -> Void) {
+        #if os(iOS)
+        if isFontAvailable(postScriptName) { return }
+        lock.lock()
+        let alreadyRequested = requestedSystemFonts.contains(postScriptName)
+        if !alreadyRequested { requestedSystemFonts.insert(postScriptName) }
+        lock.unlock()
+        if alreadyRequested { return }
+
+        let attrs: [CFString: Any] = [kCTFontNameAttribute: postScriptName]
+        let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+        let descs = [desc] as CFArray
+        CTFontDescriptorMatchFontDescriptorsWithProgressHandler(descs, nil) { state, _ in
+            if state == .didFinishMatching {
+                DispatchQueue.main.async {
+                    completion()
+                }
+            }
+            return true
+        }
+        #endif
+    }
 
     public static let bundledFontFiles: [String] = [
         "LXGWWenKaiLite-Regular.ttf",

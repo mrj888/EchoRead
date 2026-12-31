@@ -153,9 +153,9 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
         }
         switch self {
         case .wenkai:   return "'LXGW WenKai Lite', 'Kaiti SC', 'STKaiti', 'Songti SC', serif"
-        case .songti:   return "'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif"
+        case .songti:   return "'Songti SC', 'STSong', 'Hiragino Mincho ProN', 'HiraMinProN-W3', 'Noto Serif SC', Georgia, serif"
         case .pingfang: return "'Inter', 'PingFang SC', 'Hiragino Sans GB', -apple-system, BlinkMacSystemFont, sans-serif"
-        case .kaiti:    return "'Kaiti SC', 'STKaiti', 'LXGW WenKai Lite', 'Songti SC', serif"
+        case .kaiti:    return "'Kaiti SC', 'STKaiti', 'LXGW WenKai Lite', 'Hiragino Mincho ProN', serif"
         }
     }
 
@@ -172,11 +172,14 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
         case .wenkai:
             return "LXGWWenKaiLite-Regular"
         case .songti:
-            return weight == .light ? "STSongti-SC-Light" : "STSongti-SC-Regular"
+            let cands = weight == .light
+                ? ["STSongti-SC-Light", "STSongti-SC-Regular", "Songti SC", "HiraMinProN-W3"]
+                : ["STSongti-SC-Regular", "STSongti-SC-Bold", "Songti SC", "HiraMinProN-W6", "HiraMinProN-W3"]
+            return ReaderFontManager.resolveFirstAvailableFont(cands) ?? "HiraMinProN-W3"
         case .pingfang:
             return weight == .light ? "PingFangSC-Light" : "PingFangSC-Regular"
         case .kaiti:
-            return "Kaiti SC"
+            return ReaderFontManager.resolveFirstAvailableFont(["STKaitiSC-Regular", "Kaiti SC", "STKaiti", "LXGWWenKaiLite-Regular"]) ?? "LXGWWenKaiLite-Regular"
         }
     }
 

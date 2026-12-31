@@ -620,7 +620,10 @@ class ReaderSpeechController(private val context: Context) {
             """^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*/\s*共?\s*\d{1,5}\s*页)?|[Pp]age\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdmIVXLCDM]{1,6})\s*$"""
         )
         private val footnoteLineRegex = Regex(
-            """^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[①-⑳]|[†‡※*＊]|(?:原?注|注释|译注|编者?注|按|出处|引自|参见|参考(?:文献|资料)|[Ff]ootnote|[Nn]ote|[Ii]bid\.?)\s*[:：.]?)\s*.*$"""
+            """^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[①-⑳]|[†‡※*＊]|(?:\d{1,3}\s*[.、)）]\s*)?(?:原?[注註]|[注註][释釋]|译[注註]|譯[注註]|编者?[注註]|編者?[注註]|校[注註]|按[语語]?|出处|出處|引自|参见|參見|参考(?:文献|资料)|參考(?:文獻|資料)|[Ff]ootnote|[Nn]ote|[Ss]ource|[Ii]bid\.?)\s*[:：.]?)\s*.*$"""
+        )
+        private val urlReferenceLineRegex = Regex(
+            """^\s*(?:(?:https?://|www\.)\S+\s*$|(?:(?:\d{1,3}\s*[.、)）]|\[\d{1,3}\])\s*.*(?:https?://|www\.[A-Za-z0-9\-]+\.[A-Za-z]{2,})).*)$"""
         )
         private val inlineCitationRegex = Regex("""(?:\[\d{1,3}\]|〔\d{1,3}〕|[①-⑳†‡])""")
 
@@ -632,6 +635,7 @@ class ReaderSpeechController(private val context: Context) {
             if (decorativeDividerRegex.matches(t)) return true
             if (standalonePageNumRegex.matches(t)) return true
             if (footnoteLineRegex.matches(t)) return true
+            if (urlReferenceLineRegex.matches(t)) return true
             return false
         }
 

@@ -14,9 +14,15 @@ public final class SpeechProbe: NSObject, ObservableObject, AVSpeechSynthesizerD
         let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return true }
         let pagePatterns = [
+            // Pure decorative dividers
             #"^\s*[=\-*_~—–·•#]{3,}\s*$"#,
+            // Standalone page numbers / Roman numerals
             #"^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*/\s*共?\s*\d{1,5}\s*页)?|[Pp]age\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdmIVXLCDM]{1,6})\s*$"#,
-            #"^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[①-⑳]|[†‡※*＊]|(?:原?注|注释|译注|编者?注|按|出处|引自|参见|参考(?:文献|资料)|[Ff]ootnote|[Nn]ote|[Ii]bid\.?)\s*[:：.]?)\s*.*$"#
+            // Bracketed/circled/symbol footnotes or Traditional/Simplified Chinese & English note prefixes (with optional "1. " / "3、" numbering)
+            #"^\s*(?:\[\d{1,3}\]|〔\d{1,3}〕|（\d{1,3}）|\(\d{1,3}\)|[①-⑳]|[†‡※*＊]|(?:\d{1,3}\s*[.、)）]\s*)?(?:原?[注註]|[注註][释釋]|译[注註]|譯[注註]|编者?[注註]|編者?[注註]|校[注註]|按[语語]?|出处|出處|引自|参见|參見|参考(?:文献|资料)|參考(?:文獻|資料)|[Ff]ootnote|[Nn]ote|[Ss]ource|[Ii]bid\.?)\s*[:：.])"#,
+            // Standalone URLs or numbered citation / bibliography entries containing URLs (http://, https://, www.)
+            #"^\s*(?:https?://|www\.)\S+\s*$"#,
+            #"^\s*(?:\d{1,3}\s*[.、)）]\s*|\[\d{1,3}\]\s*).*(?:https?://|www\.[A-Za-z0-9\-]+\.[A-Za-z]{2,})"#
         ]
         for pattern in pagePatterns {
             if t.range(of: pattern, options: .regularExpression) != nil {
@@ -53,15 +59,21 @@ public final class SpeechProbe: NSObject, ObservableObject, AVSpeechSynthesizerD
 
     public static func segment(_ text: String) -> [SpeechSegment] {
         var raw: [(text: String, range: Range<String.Index>)] = []
-        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .bySentences) { sentence, range, _, _ in
-            guard let sentence, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            if Self.isNonBodySpeechLine(sentence) { return }
-            if Self.needsCitationOrNoiseCleanup(sentence) {
-                let cleaned = Self.stripInlineCitations(sentence)
-                guard !cleaned.isEmpty, !Self.isNonBodySpeechLine(cleaned) else { return }
-                raw.append((cleaned, range))
-            } else {
-                raw.append((sentence, range))
+        // First filter whole paragraphs so multi-sentence footnotes (e.g. "3. 译註：...。第二句...。第三句...。")
+        // are skipped completely instead of leaking their 2nd and 3rd sentences.
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byParagraphs) { paragraph, paraRange, _, _ in
+            guard let paragraph, !paragraph.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            if Self.isNonBodySpeechLine(paragraph) { return }
+            text.enumerateSubstrings(in: paraRange, options: .bySentences) { sentence, range, _, _ in
+                guard let sentence, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                if Self.isNonBodySpeechLine(sentence) { return }
+                if Self.needsCitationOrNoiseCleanup(sentence) {
+                    let cleaned = Self.stripInlineCitations(sentence)
+                    guard !cleaned.isEmpty, !Self.isNonBodySpeechLine(cleaned) else { return }
+                    raw.append((cleaned, range))
+                } else {
+                    raw.append((sentence, range))
+                }
             }
         }
         // 修复系统按句切分把括号内感叹号/问号（如「超过18百京（也就是18后面有18个零！）粒稻米。」）
