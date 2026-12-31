@@ -48,7 +48,7 @@ public enum ReaderFontManager {
         let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
         let descs = [desc] as CFArray
         CTFontDescriptorMatchFontDescriptorsWithProgressHandler(descs, nil) { state, _ in
-            if state == .didFinishMatching {
+            if state == .didFinish {
                 DispatchQueue.main.async {
                     completion()
                 }
