@@ -256,46 +256,8 @@ public struct BookReaderView: View {
                     }
                 }
             }
-            #if os(macOS)
-            .allowsHitTesting(activePanel == nil)
-            #endif
             #if os(iOS)
             .statusBarHidden(!showChrome)
-            #endif
-
-            #if os(macOS)
-            if let panel = activePanel {
-                Color.black.opacity(0.18)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        withAnimation(EchoMotion.micro) {
-                            activePanel = nil
-                        }
-                    }
-                    .zIndex(99)
-
-                Group {
-                    switch panel {
-                    case .toc: tocSheet
-                    case .search: searchSheet
-                    case .annotations: annotationsSheet
-                    case .bookmarks: bookmarksSheet
-                    case .settings: settingsSheet
-                    case .voiceSettings: voiceSettingsSheet
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .foregroundStyle(settings.theme.textColor)
-                .tint(settings.theme.detailColor)
-                .frame(width: 460, height: 540)
-                .background(settings.theme.popupColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(settings.theme.textColor.opacity(0.12), lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.22), radius: 22, y: 10)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(100)
-            }
             #endif
         }
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
@@ -374,7 +336,6 @@ public struct BookReaderView: View {
             case .failure(let err): showToast(L10n.t("导出失败：\(err.localizedDescription)", "Export failed: \(err.localizedDescription)"))
             }
         }
-        #if os(iOS)
         .sheet(item: $activePanel) { panel in
             Group {
                 switch panel {
@@ -389,12 +350,18 @@ public struct BookReaderView: View {
             .scrollContentBackground(.hidden)
             .foregroundStyle(settings.theme.textColor)
             .tint(settings.theme.detailColor)
+            .preferredColorScheme(settings.theme == .dark ? .dark : .light)
+            #if os(macOS)
+            .frame(width: panel == .voiceSettings ? 520 : 480, height: panel == .voiceSettings ? 580 : 560)
+            .background(settings.theme.popupColor)
+            .presentationBackground(settings.theme.popupColor)
+            #else
             .presentationBackground(settings.theme.sideColor)
             .presentationDetents(panel == .voiceSettings ? [.fraction(0.82), .large] : [.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationDragIndicator(.visible)
+            #endif
         }
-        #endif
         .sheet(isPresented: $showNoteEditor) {
             noteEditorSheet
                 .preferredColorScheme(settings.theme == .dark ? .dark : .light)
@@ -422,10 +389,10 @@ public struct BookReaderView: View {
             .presentationBackground(settings.theme.popupColor)
         }
         .onChange(of: showNoteEditor) { _, isPresented in
-            #if os(iOS)
             if !isPresented && reopenAnnotationsAfterEdit {
                 reopenAnnotationsAfterEdit = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                    #if os(iOS)
                     if isCompactLayout && !isSpeechBarVisible {
                         withAnimation(EchoMotion.snappy) {
                             compactDrawerTab = .notes
@@ -433,9 +400,11 @@ public struct BookReaderView: View {
                     } else {
                         activePanel = .annotations
                     }
+                    #else
+                    activePanel = .annotations
+                    #endif
                 }
             }
-            #endif
         }
         .confirmationDialog(
             L10n.t("确定删除这条笔记吗？", "Delete this note?"),
@@ -2252,7 +2221,6 @@ public struct BookReaderView: View {
                                             let decoded = HighlightColor.decode(item.color)
                                             draftHighlightColor = decoded.color
                                             draftHighlightStyle = decoded.style
-                                            reopenAnnotationsAfterEdit = true
                                             showNoteEditor = true
                                         }
                                         .buttonStyle(.plain)
@@ -3049,10 +3017,10 @@ public struct BookReaderView: View {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             exportMarkdownDoc = MarkdownExportDocument(text: md)
-                            #if os(iOS)
                             activePanel = nil
-                            #endif
-                            showMarkdownExporter = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                                showMarkdownExporter = true
+                            }
                         }
                         Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
@@ -3200,7 +3168,7 @@ public struct BookReaderView: View {
                                         if !isSelectingHighlights {
                                             Button(L10n.t("卡片", "Card")) {
                                                 let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
-                                                quoteCardPayload = QuoteCardPayload(
+                                                let payload = QuoteCardPayload(
                                                     quote: item.quote,
                                                     contextBefore: ctx.before,
                                                     contextAfter: ctx.after,
@@ -3209,6 +3177,10 @@ public struct BookReaderView: View {
                                                     author: book.author,
                                                     chapterTitle: item.chapterTitle
                                                 )
+                                                activePanel = nil
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                                                    quoteCardPayload = payload
+                                                }
                                             }
                                             .buttonStyle(.borderless)
                                             .font(.caption)
@@ -3219,7 +3191,11 @@ public struct BookReaderView: View {
                                                 let decoded = HighlightColor.decode(item.color)
                                                 draftHighlightColor = decoded.color
                                                 draftHighlightStyle = decoded.style
-                                                showNoteEditor = true
+                                                reopenAnnotationsAfterEdit = true
+                                                activePanel = nil
+                                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                                                    showNoteEditor = true
+                                                }
                                             }
                                             .buttonStyle(.borderless)
                                             .font(.caption)
@@ -3518,10 +3494,10 @@ public struct BookReaderView: View {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
                             exportMarkdownDoc = MarkdownExportDocument(text: md)
-                            #if os(iOS)
                             activePanel = nil
-                            #endif
-                            showMarkdownExporter = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                                showMarkdownExporter = true
+                            }
                         }
                         Button(L10n.t("复制 Markdown 到剪贴板", "Copy Markdown")) {
                             let md = BookStore.exportMarkdown(for: book, highlights: highlights, bookmarks: bookmarks)
