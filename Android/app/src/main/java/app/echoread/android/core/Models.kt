@@ -51,7 +51,7 @@ enum class ReaderFontFamily(
     WENKAI("wenkai", "霞鹜文楷", "Georgia", "温润书卷", "Literary Serif", "'LXGW WenKai Lite', serif", "Georgia, 'Noto Serif', 'Droid Serif', serif"),
     SONGTI("songti", "书卷宋体", "Palatino", "精装印刷", "Classic Print", "'Noto Serif CJK SC', 'Songti SC', Georgia, serif", "'Palatino Linotype', 'Book Antiqua', 'Noto Serif', Georgia, serif"),
     INTER("pingfang", "Inter 现代", "Inter", "清爽混排", "Clean Sans", "'Inter', 'Noto Sans CJK SC', sans-serif", "'Inter', 'Roboto', sans-serif"),
-    KAITI("kaiti", "清秀楷体", "Baskerville", "传统手书", "Editorial", "'LXGW WenKai Lite', 'Kaiti SC', serif", "'Baskerville', 'Times New Roman', 'Noto Serif', serif");
+    KAITI("kaiti", "清秀楷体", "Baskerville", "传统手书", "Editorial", "'FandolKai', 'Kaiti SC', 'LXGW WenKai Lite', serif", "'Baskerville', 'Times New Roman', 'Noto Serif', serif");
 
     val displayName: String get() = L10n.t(displayNameZh, displayNameEn)
     val subtitle: String get() = L10n.t(subtitleZh, subtitleEn)

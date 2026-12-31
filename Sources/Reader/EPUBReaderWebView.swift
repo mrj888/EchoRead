@@ -84,6 +84,7 @@ public struct ReaderStyleSnapshot: Equatable, Sendable {
 @MainActor
 public final class EPUBWebBridge: ObservableObject {
     fileprivate weak var webView: WKWebView?
+    fileprivate var webFontsDir: URL?
     fileprivate var currentStyle: ReaderStyleSnapshot?
     fileprivate var currentHighlights: [HighlightRenderItem] = []
     fileprivate var currentSpokenSentence: String = ""
@@ -153,7 +154,7 @@ public final class EPUBWebBridge: ObservableObject {
             "bubbleFg": style.bubbleFgHex,
             "font": style.fontFamilyCSS,
             "weight": style.fontWeightCSS,
-            "fontFaceCSS": ReaderFontManager.webFontFaceCSS,
+            "fontFaceCSS": ReaderFontManager.webFontFaceCSS(fontsDir: webFontsDir),
             "size": style.fontSize,
             "lh": style.lineHeight,
             "pad": style.horizontalPadding,
@@ -578,6 +579,9 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     }
 
     private func loadSecurely(url: URL, root: URL, in view: WKWebView) {
+        let prepared = ReaderFontManager.prepareWebFonts(forBookRoot: root)
+        bridge.webFontsDir = prepared.fontsDir
+        let accessRoot = prepared.accessRoot
         let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}}]"#
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "EchoReadLocalOnly", encodedContentRuleList: rules) { [weak self, weak view] rule, _ in
             Task { @MainActor in
@@ -586,7 +590,7 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
                     view.configuration.userContentController.removeAllContentRuleLists()
                     view.configuration.userContentController.add(rule)
                 }
-                view.loadFileURL(url, allowingReadAccessTo: root)
+                view.loadFileURL(url, allowingReadAccessTo: accessRoot)
             }
         }
     }
@@ -868,11 +872,16 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
         '}';
     }
 
-    if (cfg.fontFaceCSS && !document.getElementById('echo-font-faces')) {
-      var fontEl = document.createElement('style');
-      fontEl.id = 'echo-font-faces';
-      fontEl.textContent = cfg.fontFaceCSS;
-      (document.head || document.documentElement).appendChild(fontEl);
+    if (cfg.fontFaceCSS) {
+      var fontEl = document.getElementById('echo-font-faces');
+      if (!fontEl) {
+        fontEl = document.createElement('style');
+        fontEl.id = 'echo-font-faces';
+        (document.head || document.documentElement).appendChild(fontEl);
+      }
+      if (fontEl.textContent !== cfg.fontFaceCSS) {
+        fontEl.textContent = cfg.fontFaceCSS;
+      }
     }
     styleEl.textContent =
       'html, body {' +

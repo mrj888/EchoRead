@@ -152,10 +152,15 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
             }
         }
         switch self {
-        case .wenkai:   return "'LXGW WenKai Lite', 'Kaiti SC', 'STKaiti', 'Songti SC', serif"
+        case .wenkai:   return "'LXGW WenKai Lite', 'FandolKai', 'Kaiti SC', 'STKaiti', 'Songti SC', serif"
         case .songti:   return "'Songti SC', 'STSong', 'Hiragino Mincho ProN', 'HiraMinProN-W3', 'Noto Serif SC', Georgia, serif"
         case .pingfang: return "'Inter', 'PingFang SC', 'Hiragino Sans GB', -apple-system, BlinkMacSystemFont, sans-serif"
-        case .kaiti:    return "'Kaiti SC', 'STKaiti', 'LXGW WenKai Lite', 'Hiragino Mincho ProN', serif"
+        case .kaiti:
+            #if os(iOS)
+            return "'FandolKai', 'Kaiti SC', 'STKaiti', 'LXGW WenKai Lite', 'Hiragino Mincho ProN', serif"
+            #else
+            return "'Kaiti SC', 'STKaiti', 'FandolKai', 'LXGW WenKai Lite', 'Hiragino Mincho ProN', serif"
+            #endif
         }
     }
 
@@ -168,9 +173,10 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
             case .kaiti:    return "Baskerville"
             }
         }
+        ReaderFontManager.registerBundledFontsIfNeeded()
         switch self {
         case .wenkai:
-            return "LXGWWenKaiLite-Regular"
+            return ReaderFontManager.resolveFirstAvailableFont(["LXGWWenKaiLite-Regular", "LXGW WenKai Lite"]) ?? "LXGWWenKaiLite-Regular"
         case .songti:
             let cands = weight == .light
                 ? ["STSongti-SC-Light", "STSongti-SC-Regular", "Songti SC", "HiraMinProN-W3"]
@@ -179,7 +185,11 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
         case .pingfang:
             return weight == .light ? "PingFangSC-Light" : "PingFangSC-Regular"
         case .kaiti:
-            return ReaderFontManager.resolveFirstAvailableFont(["STKaitiSC-Regular", "Kaiti SC", "STKaiti", "LXGWWenKaiLite-Regular"]) ?? "LXGWWenKaiLite-Regular"
+            #if os(iOS)
+            return ReaderFontManager.resolveFirstAvailableFont(["FandolKai-Regular", "STKaitiSC-Regular", "Kaiti SC", "STKaiti"]) ?? "FandolKai-Regular"
+            #else
+            return ReaderFontManager.resolveFirstAvailableFont(["STKaitiSC-Regular", "FandolKai-Regular", "Kaiti SC", "STKaiti"]) ?? "FandolKai-Regular"
+            #endif
         }
     }
 

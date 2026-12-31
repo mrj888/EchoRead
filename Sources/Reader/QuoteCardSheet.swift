@@ -74,9 +74,14 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
 
     public var preferredPostScriptNames: [String] {
         switch self {
-        case .wenkai:   return ["LXGWWenKaiLite-Regular"]
+        case .wenkai:   return ["LXGWWenKaiLite-Regular", "LXGW WenKai Lite"]
         case .songti:   return ["STSongti-SC-Light", "STSongti-SC-Regular", "Songti SC", "HiraMinProN-W3"]
-        case .kaiti:    return ["STKaitiSC-Regular", "Kaiti SC", "STKaiti", "LXGWWenKaiLite-Regular"]
+        case .kaiti:
+            #if os(iOS)
+            return ["FandolKai-Regular", "STKaitiSC-Regular", "Kaiti SC", "STKaiti"]
+            #else
+            return ["STKaitiSC-Regular", "FandolKai-Regular", "Kaiti SC", "STKaiti"]
+            #endif
         case .fangsong: return ["STFangsong", "FangSong", "HiraMinProN-W3", "LXGWWenKaiLite-Regular"]
         case .pingfang: return ["PingFangSC-Light", "PingFangSC-Regular"]
         }
@@ -84,9 +89,14 @@ public enum QuoteCardFont: String, CaseIterable, Identifiable {
 
     public var preferredTitlePostScriptNames: [String] {
         switch self {
-        case .wenkai:   return ["LXGWWenKaiLite-Regular"]
+        case .wenkai:   return ["LXGWWenKaiLite-Regular", "LXGW WenKai Lite"]
         case .songti:   return ["STSongti-SC-Regular", "STSongti-SC-Bold", "Songti SC", "HiraMinProN-W6", "HiraMinProN-W3"]
-        case .kaiti:    return ["STKaitiSC-Regular", "Kaiti SC", "STKaiti", "LXGWWenKaiLite-Regular"]
+        case .kaiti:
+            #if os(iOS)
+            return ["FandolKai-Regular", "STKaitiSC-Regular", "Kaiti SC", "STKaiti"]
+            #else
+            return ["STKaitiSC-Regular", "FandolKai-Regular", "Kaiti SC", "STKaiti"]
+            #endif
         case .fangsong: return ["STFangsong", "FangSong", "HiraMinProN-W6", "HiraMinProN-W3"]
         case .pingfang: return ["PingFangSC-Regular", "PingFangSC-Medium"]
         }

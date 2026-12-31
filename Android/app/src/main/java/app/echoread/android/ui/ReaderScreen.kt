@@ -3023,6 +3023,10 @@ private fun buildReaderHtml(
     src: url('file:///android_asset/fonts/LXGWWenKaiLite-Regular.ttf') format('truetype');
   }
   @font-face {
+    font-family: 'FandolKai';
+    src: url('file:///android_asset/fonts/FandolKai-Regular.otf') format('opentype');
+  }
+  @font-face {
     font-family: 'Inter';
     font-weight: 300;
     src: url('file:///android_asset/fonts/Inter-Light.ttf') format('truetype');
