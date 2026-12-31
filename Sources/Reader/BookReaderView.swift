@@ -616,12 +616,15 @@ public struct BookReaderView: View {
                 } label: {
                     if isCompactLayout {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .frame(width: 30, height: 30)
+                            .font(.system(size: 19, weight: .semibold))
+                            .frame(width: 34, height: 34)
                             .contentShape(Rectangle())
                     } else {
                         Label(L10n.t("书架", "Library"), systemImage: "chevron.left")
-                            .font(.subheadline.weight(.medium))
+                            .font(.system(size: 15, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
                     }
                 }
                 .buttonStyle(.plain)
@@ -680,11 +683,12 @@ public struct BookReaderView: View {
                         if isSpeechBarVisible {
                             Button { togglePanel(.settings) } label: {
                                 Text("Aa")
-                                    .font(.custom("Georgia", size: 17))
+                                    .font(.custom("Georgia", size: 19))
                                     .foregroundStyle(settings.theme.textColor)
-                                    .frame(width: 30, height: 28)
+                                    .frame(width: 36, height: 34)
+                                    .background(settings.theme.textColor.opacity(0.06), in: Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EchoGlassPressButtonStyle())
                         } else {
                             toolbarIconButton(
                                 speech.state == .playing ? "speaker.wave.2.fill" : "headphones",
@@ -696,7 +700,7 @@ public struct BookReaderView: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         toolbarIconButton(
                             isCurrentLocationBookmarked ? "bookmark.fill" : "bookmark",
                             tint: isCurrentLocationBookmarked ? settings.theme.detailColor : settings.theme.textColor,
@@ -711,12 +715,13 @@ public struct BookReaderView: View {
                         }
                         Button { togglePanel(.settings) } label: {
                             Text("Aa")
-                                .font(.custom("Georgia", size: 19))
+                                .font(.custom("Georgia", size: 21))
                                 .foregroundStyle(settings.theme.textColor)
-                                .frame(width: 32, height: 28)
-                                .contentShape(Rectangle())
+                                .frame(width: 38, height: 36)
+                                .background(settings.theme.textColor.opacity(0.06), in: Circle())
+                                .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EchoGlassPressButtonStyle())
                         .help(L10n.t("排版与配色", "Appearance"))
                     }
                 }
@@ -726,17 +731,19 @@ public struct BookReaderView: View {
                 Button {
                     withAnimation(EchoMotion.snappy) { showLeftRail.toggle() }
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Text(currentChapterTitle)
-                            .font(.system(size: 13, weight: .regular))
-                            .tracking(0.8)
+                            .font(.system(size: 14.5, weight: .medium))
+                            .tracking(0.5)
                             .lineLimit(1)
-                            .foregroundStyle(settings.theme.textColor.opacity(0.85))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.9))
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.6))
                     }
-                    .frame(maxWidth: 320)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: 420)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -744,7 +751,7 @@ public struct BookReaderView: View {
             }
         }
         .padding(.horizontal, isCompactLayout ? 12 : 18)
-        .frame(height: isCompactLayout ? 44 : 46)
+        .frame(height: isCompactLayout ? 48 : 52)
         .echoLiquidGlassCapsule(
             tint: settings.theme.sideColor,
             isDark: settings.theme == .dark,
@@ -758,10 +765,10 @@ public struct BookReaderView: View {
     private func toolbarIconButton(_ systemName: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 17.5, weight: .medium))
                 .foregroundStyle(tint ?? settings.theme.textColor)
-                .frame(width: 30, height: 30)
-                .background(settings.theme.textColor.opacity(0.05), in: Circle())
+                .frame(width: 36, height: 36)
+                .background(settings.theme.textColor.opacity(0.06), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(EchoGlassPressButtonStyle())
@@ -1038,7 +1045,7 @@ public struct BookReaderView: View {
                     if newVal.isEmpty { showCompactHighlightColors = false }
                 }
             } else {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     ForEach(HighlightColor.allCases) { color in
                         Button {
                             addHighlight(quote: selectedText, note: "", color: color, style: .marker)
@@ -1047,14 +1054,16 @@ public struct BookReaderView: View {
                         } label: {
                             Circle()
                                 .fill(color.swiftUIColor)
-                                .frame(width: 20, height: 20)
-                                .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                                .frame(width: 24, height: 24)
+                                .overlay(Circle().stroke(.white.opacity(0.75), lineWidth: 1.5))
+                                .padding(2)
+                                .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EchoGlassPressButtonStyle())
                         .help(L10n.t("\(color.displayName)涂色", "\(color.displayName) Highlight"))
                     }
 
-                    Divider().frame(height: 18)
+                    Divider().frame(height: 20)
 
                     Button {
                         addHighlight(quote: selectedText, note: "", color: .blue, style: .underline)
@@ -1062,9 +1071,12 @@ public struct BookReaderView: View {
                         webBridge.clearSelection()
                     } label: {
                         Label(L10n.t("直线", "Line"), systemImage: "underline")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("在文字底部画直线", "Underline"))
 
                     Button {
@@ -1073,20 +1085,26 @@ public struct BookReaderView: View {
                         webBridge.clearSelection()
                     } label: {
                         Label(L10n.t("波浪", "Wavy"), systemImage: "water.waves")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("在文字底部画波浪线", "Wavy Underline"))
 
-                    Divider().frame(height: 18)
+                    Divider().frame(height: 20)
 
                     Button {
                         openNoteEditor(forQuote: selectedText)
                     } label: {
                         Label(L10n.t("批注/评论", "Note"), systemImage: "square.and.pencil")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
 
                     Button {
                         let snippet = selectedText
@@ -1097,25 +1115,34 @@ public struct BookReaderView: View {
                         speech.start(text: currentReadableText(), startingAtSnippet: snippet)
                     } label: {
                         Label(L10n.t("从这里朗读", "Speak Here"), systemImage: "play.fill")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
 
                     Button {
                         openDictionaryLookup(for: selectedText)
                     } label: {
                         Label(L10n.t("查词", "Look Up"), systemImage: "book.closed")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
 
                     Button {
                         openQuoteCard(forQuote: selectedText)
                     } label: {
                         Label(L10n.t("金句卡片", "Quote Card"), systemImage: "photo.artframe")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
 
                     Button {
                         copyToClipboard(selectedText)
@@ -1124,12 +1151,15 @@ public struct BookReaderView: View {
                         showToast(L10n.t("已复制选中文字", "Copied selection"))
                     } label: {
                         Label(L10n.t("复制", "Copy"), systemImage: "doc.on.doc")
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
                 .foregroundStyle(settings.theme.textColor)
                 .echoLiquidGlassCapsule(
                     tint: settings.theme.popupColor,
@@ -1378,27 +1408,30 @@ public struct BookReaderView: View {
                     speechSleepMenu
                 }
             } else {
-                HStack(spacing: 22) {
-                    Spacer(minLength: 0)
-
+                HStack(spacing: 18) {
                     Button {
                         jumpToSpokenLocation()
                     } label: {
-                        Text(L10n.t("回到朗读处", "Locate"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
+                        Label(L10n.t("回到朗读处", "Locate"), systemImage: "location.fill")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.9))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(settings.theme.textColor.opacity(0.06), in: Capsule())
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("定位到当前朗读所在页", "Jump to Spoken Location"))
 
                     Button { speech.previousSentence() } label: {
-                        Image(systemName: "backward.end")
-                            .font(.system(size: 15, weight: .light))
-                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.88))
+                            .frame(width: 36, height: 36)
+                            .background(settings.theme.textColor.opacity(0.05), in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("上一句", "Previous Sentence"))
 
                     Button {
@@ -1407,25 +1440,27 @@ public struct BookReaderView: View {
                         ZStack {
                             Circle()
                                 .fill(settings.theme.detailColor)
-                                .frame(width: 42, height: 42)
+                                .frame(width: 46, height: 46)
+                                .shadow(color: settings.theme.detailColor.opacity(0.3), radius: 6, y: 2)
                             Image(systemName: (speech.state == .playing || speech.state == .preparing) ? "pause.fill" : "play.fill")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(settings.theme.backgroundColor)
-                                .offset(x: (speech.state == .playing || speech.state == .preparing) ? 0 : 1)
+                                .offset(x: (speech.state == .playing || speech.state == .preparing) ? 0 : 1.5)
                         }
                         .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(speech.state == .playing ? L10n.t("暂停", "Pause") : L10n.t("播放", "Play"))
 
                     Button { speech.nextSentence() } label: {
-                        Image(systemName: "forward.end")
-                            .font(.system(size: 15, weight: .light))
-                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.88))
+                            .frame(width: 36, height: 36)
+                            .background(settings.theme.textColor.opacity(0.05), in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("下一句", "Next Sentence"))
 
                     Menu {
@@ -1441,10 +1476,12 @@ public struct BookReaderView: View {
                         }
                     } label: {
                         Text("\(String(format: "%.2gx", speech.speedMultiplier))")
-                            .font(.system(size: 13).monospacedDigit())
-                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
-                            .frame(minWidth: 32, minHeight: 28)
-                            .contentShape(Rectangle())
+                            .font(.system(size: 14.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(settings.theme.textColor.opacity(0.9))
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 34)
+                            .background(settings.theme.textColor.opacity(0.06), in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -1454,19 +1491,21 @@ public struct BookReaderView: View {
                     Button {
                         showSpeechSettings.toggle()
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 15, weight: .light))
+                                .font(.system(size: 17, weight: .medium))
                             if let rem = speech.sleepRemainingSeconds {
                                 Text("\(rem / 60):\(String(format: "%02d", rem % 60))")
-                                    .font(.caption2.monospacedDigit())
+                                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                             }
                         }
-                        .foregroundStyle(showSpeechSettings || speech.sleepRemainingSeconds != nil || speech.sleepOption == .endOfChapter ? settings.theme.detailColor : settings.theme.textColor.opacity(0.82))
-                        .frame(minWidth: 28, minHeight: 28)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(showSpeechSettings || speech.sleepRemainingSeconds != nil || speech.sleepOption == .endOfChapter ? settings.theme.detailColor : settings.theme.textColor.opacity(0.88))
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 36, minHeight: 36)
+                        .background(settings.theme.textColor.opacity(0.05), in: Capsule())
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("听书设置（音色 / 定时停止）", "Audiobook Settings (Voice / Sleep Timer)"))
                     .popover(isPresented: $showSpeechSettings, arrowEdge: .top) {
                         speechSettingsPopover
@@ -1474,22 +1513,21 @@ public struct BookReaderView: View {
 
                     Button { speech.stop() } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .light))
-                            .foregroundStyle(settings.theme.textColor.opacity(0.72))
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.78))
+                            .frame(width: 34, height: 34)
+                            .background(settings.theme.textColor.opacity(0.05), in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoGlassPressButtonStyle())
                     .help(L10n.t("关闭听书", "Stop Listening"))
-
-                    Spacer(minLength: 0)
                 }
             }
         }
-        .padding(.horizontal, isCompactLayout ? 14 : 22)
-        .padding(.vertical, isCompactLayout ? 9 : 11)
+        .padding(.horizontal, isCompactLayout ? 14 : 20)
+        .padding(.vertical, isCompactLayout ? 10 : 10)
         .echoLiquidGlass(
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+            in: RoundedRectangle(cornerRadius: isCompactLayout ? 22 : 999, style: .continuous),
             tint: settings.theme.sideColor,
             isDark: settings.theme == .dark,
             shadowRadius: 14

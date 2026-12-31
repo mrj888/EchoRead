@@ -61,6 +61,7 @@ public enum ReaderFontManager {
     public static let bundledFontFiles: [String] = [
         "LXGWWenKaiLite-Regular.ttf",
         "FandolKai-Regular.otf",
+        "FandolSong-Regular.otf",
         "Inter-Light.ttf",
         "Inter-Regular.ttf"
     ]
@@ -167,6 +168,13 @@ public enum ReaderFontManager {
         @font-face {
           font-family: 'FandolKai';
           src: \(srcList(filename: "FandolKai-Regular.otf", format: "opentype"));
+          font-weight: 100 900;
+          font-style: normal;
+          font-display: swap;
+        }
+        @font-face {
+          font-family: 'FandolSong';
+          src: \(srcList(filename: "FandolSong-Regular.otf", format: "opentype"));
           font-weight: 100 900;
           font-style: normal;
           font-display: swap;

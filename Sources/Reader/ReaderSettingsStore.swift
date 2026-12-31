@@ -153,7 +153,12 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
         }
         switch self {
         case .wenkai:   return "'LXGW WenKai Lite', 'FandolKai', 'Kaiti SC', 'STKaiti', 'Songti SC', serif"
-        case .songti:   return "'Songti SC', 'STSong', 'Hiragino Mincho ProN', 'HiraMinProN-W3', 'Noto Serif SC', Georgia, serif"
+        case .songti:
+            #if os(iOS)
+            return "'FandolSong', 'Songti SC', 'STSong', 'Hiragino Mincho ProN', 'HiraMinProN-W3', serif"
+            #else
+            return "'Songti SC', 'FandolSong', 'STSong', 'Hiragino Mincho ProN', 'HiraMinProN-W3', Georgia, serif"
+            #endif
         case .pingfang: return "'Inter', 'PingFang SC', 'Hiragino Sans GB', -apple-system, BlinkMacSystemFont, sans-serif"
         case .kaiti:
             #if os(iOS)
@@ -178,10 +183,14 @@ public enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
         case .wenkai:
             return ReaderFontManager.resolveFirstAvailableFont(["LXGWWenKaiLite-Regular", "LXGW WenKai Lite"]) ?? "LXGWWenKaiLite-Regular"
         case .songti:
+            #if os(iOS)
+            let cands = ["FandolSong-Regular", "STSongti-SC-Regular", "STSongti-SC-Light", "HiraMinProN-W3"]
+            #else
             let cands = weight == .light
-                ? ["STSongti-SC-Light", "STSongti-SC-Regular", "Songti SC", "HiraMinProN-W3"]
-                : ["STSongti-SC-Regular", "STSongti-SC-Bold", "Songti SC", "HiraMinProN-W6", "HiraMinProN-W3"]
-            return ReaderFontManager.resolveFirstAvailableFont(cands) ?? "HiraMinProN-W3"
+                ? ["STSongti-SC-Light", "STSongti-SC-Regular", "FandolSong-Regular", "Songti SC", "HiraMinProN-W3"]
+                : ["STSongti-SC-Regular", "STSongti-SC-Bold", "FandolSong-Regular", "Songti SC", "HiraMinProN-W6", "HiraMinProN-W3"]
+            #endif
+            return ReaderFontManager.resolveFirstAvailableFont(cands) ?? "FandolSong-Regular"
         case .pingfang:
             return weight == .light ? "PingFangSC-Light" : "PingFangSC-Regular"
         case .kaiti:

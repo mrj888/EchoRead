@@ -1086,8 +1086,22 @@ fun ReaderScreen(
                                         }
                                     }
 
-                                    // 2. 字体选择
+                                    // 2. 字体选择（每个按钮用对应真实字体预览）
                                     Text(L10n.t("字体", "Font"), fontSize = 11.sp, color = theme.textColor.copy(alpha = 0.6f))
+                                    val previewTypefaces = remember {
+                                        mapOf(
+                                            ReaderFontFamily.WENKAI to runCatching {
+                                                androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(context.assets, "fonts/LXGWWenKaiLite-Regular.ttf"))
+                                            }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Serif),
+                                            ReaderFontFamily.SONGTI to runCatching {
+                                                androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(context.assets, "fonts/FandolSong-Regular.otf"))
+                                            }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Serif),
+                                            ReaderFontFamily.INTER to androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                            ReaderFontFamily.KAITI to runCatching {
+                                                androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(context.assets, "fonts/FandolKai-Regular.otf"))
+                                            }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Serif)
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         ReaderFontFamily.entries.forEach { ff ->
                                             val active = ff.key == settings.fontFamily
@@ -1104,11 +1118,12 @@ fun ReaderScreen(
                                                         ReaderFontFamily.INTER -> "Inter"
                                                         ReaderFontFamily.KAITI -> L10n.t("楷体", "Baskerville")
                                                     },
-                                                    fontSize = 12.sp,
+                                                    fontFamily = if (L10n.isEnglish) null else previewTypefaces[ff],
+                                                    fontSize = 14.sp,
                                                     color = if (active) theme.detailColor else theme.textColor,
                                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
                                                     maxLines = 1
                                                 )
                                             }
@@ -3027,6 +3042,10 @@ private fun buildReaderHtml(
     src: url('file:///android_asset/fonts/FandolKai-Regular.otf') format('opentype');
   }
   @font-face {
+    font-family: 'FandolSong';
+    src: url('file:///android_asset/fonts/FandolSong-Regular.otf') format('opentype');
+  }
+  @font-face {
     font-family: 'Inter';
     font-weight: 300;
     src: url('file:///android_asset/fonts/Inter-Light.ttf') format('truetype');
@@ -3049,6 +3068,9 @@ private fun buildReaderHtml(
     $englishTypographyCss
   }
   $paginatedCss
+  p, div, span, li, blockquote, td, th, h1, h2, h3, h4 {
+    font-family: inherit !important;
+  }
   p {
     text-indent: $indentCss;
     text-align: $textAlignCss;

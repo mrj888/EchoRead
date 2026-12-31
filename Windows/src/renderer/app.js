@@ -9,10 +9,10 @@ const THEMES = {
 };
 
 const FONTS = {
-  wenkai: { name: '霞鹜文楷', nameEn: 'Georgia',  sub: '温润书卷', subEn: 'Literary Serif', sample: '阅声', sampleEn: 'Aa',     css: '"LXGW WenKai Lite", "KaiTi", "STKaiti", serif',              cssEn: 'Georgia, "Cambria", "Times New Roman", serif' },
-  songti: { name: '书卷宋体', nameEn: 'Palatino', sub: '精装印刷', subEn: 'Classic Print',  sample: '阅声', sampleEn: 'Aa',     css: '"SimSun", "NSimSun", "Songti SC", Georgia, serif',           cssEn: '"Palatino Linotype", "Book Antiqua", Georgia, serif' },
-  inter:  { name: 'Inter 现代', nameEn: 'Inter',  sub: '清爽混排', subEn: 'Clean Sans',     sample: 'Aa 阅声', sampleEn: 'Aa 123', css: '"Inter", "Microsoft YaHei UI", "PingFang SC", sans-serif', cssEn: '"Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif' },
-  kaiti:  { name: '清秀楷体', nameEn: 'Cambria',  sub: '传统手书', subEn: 'Editorial',      sample: '阅声', sampleEn: 'Aa',     css: '"KaiTi", "STKaiti", "LXGW WenKai Lite", serif',              cssEn: '"Cambria", "Garamond", Georgia, serif' }
+  wenkai: { name: '霞鹜文楷', nameEn: 'Georgia',  sub: '温润书卷', subEn: 'Literary Serif', sample: '阅声', sampleEn: 'Aa',     css: "'LXGW WenKai Lite', 'FandolKai', 'KaiTi', 'STKaiti', serif",              cssEn: "Georgia, 'Cambria', 'Times New Roman', serif" },
+  songti: { name: '书卷宋体', nameEn: 'Palatino', sub: '精装印刷', subEn: 'Classic Print',  sample: '阅声', sampleEn: 'Aa',     css: "'FandolSong', 'SimSun', 'NSimSun', 'Songti SC', Georgia, serif",          cssEn: "'Palatino Linotype', 'Book Antiqua', Georgia, serif" },
+  inter:  { name: 'Inter 现代', nameEn: 'Inter',  sub: '清爽混排', subEn: 'Clean Sans',     sample: 'Aa 阅声', sampleEn: 'Aa 123', css: "'Inter', 'Microsoft YaHei UI', 'PingFang SC', sans-serif",              cssEn: "'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" },
+  kaiti:  { name: '清秀楷体', nameEn: 'Cambria',  sub: '传统手书', subEn: 'Editorial',      sample: '阅声', sampleEn: 'Aa',     css: "'FandolKai', 'KaiTi', 'STKaiti', 'LXGW WenKai Lite', serif",              cssEn: "'Cambria', 'Garamond', Georgia, serif" }
 };
 
 const FONT_SIZE_PRESETS = [
@@ -2541,7 +2541,19 @@ function showSettingsPanel() {
       btn.className = `chip-btn${activeFontKey === key ? ' active' : ''}`;
       const fCss = isEnglishUI() ? (f.cssEn || f.css) : f.css;
       const fSample = isEnglishUI() ? (f.sampleEn || 'Aa') : f.sample;
-      btn.innerHTML = `<div style="font-family:${fCss};font-weight:${s.fontWeight === 'light' ? 300 : 400};font-size:17px;margin-bottom:2px;">${fSample}</div><div>${t(f.name, f.nameEn)}</div><div style="font-size:11px;opacity:0.65;">${t(f.sub, f.subEn)}</div>`;
+      const sampleEl = document.createElement('div');
+      sampleEl.style.fontFamily = fCss;
+      sampleEl.style.fontWeight = s.fontWeight === 'light' ? '300' : '400';
+      sampleEl.style.fontSize = '18px';
+      sampleEl.style.marginBottom = '2px';
+      sampleEl.textContent = fSample;
+      const nameEl = document.createElement('div');
+      nameEl.textContent = t(f.name, f.nameEn);
+      const subEl = document.createElement('div');
+      subEl.style.fontSize = '11px';
+      subEl.style.opacity = '0.65';
+      subEl.textContent = t(f.sub, f.subEn);
+      btn.append(sampleEl, nameEl, subEl);
       btn.onclick = () => {
         s.fontFamily = key;
         applyReaderSettings();
