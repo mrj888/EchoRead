@@ -199,10 +199,6 @@ public struct BookReaderView: View {
                 VStack(spacing: 0) {
                     if showChrome {
                         topToolbar
-                        Rectangle()
-                            .fill(settings.theme.textColor.opacity(0.13))
-                            .frame(height: 1)
-                            .padding(.horizontal, isCompactLayout ? 0 : 28)
                     }
 
                     ZStack(alignment: .bottom) {
@@ -245,22 +241,12 @@ public struct BookReaderView: View {
                     }
 
                     if isSpeechBarVisible && showChrome && !isComicBook {
-                        Rectangle()
-                            .fill(settings.theme.textColor.opacity(0.13))
-                            .frame(height: 1)
                         speechPlayerBar
                     } else if showChrome && isCompactLayout {
-                        Rectangle()
-                            .fill(settings.theme.textColor.opacity(0.13))
-                            .frame(height: 1)
                         bottomBar
                     }
 
                     if showChrome && (!isCompactLayout || isSpeechBarVisible) {
-                        Rectangle()
-                            .fill(settings.theme.textColor.opacity(0.13))
-                            .frame(height: 1)
-                            .padding(.horizontal, isCompactLayout ? 0 : 28)
                         readingFooterBar
                     }
                 }
@@ -747,20 +733,28 @@ public struct BookReaderView: View {
                 .help(L10n.t("切换目录侧栏", "Toggle TOC Sidebar"))
             }
         }
-        .padding(.horizontal, isCompactLayout ? 12 : 28)
-        .frame(height: isCompactLayout ? 48 : 54)
-        .background(settings.theme.backgroundColor)
+        .padding(.horizontal, isCompactLayout ? 12 : 18)
+        .frame(height: isCompactLayout ? 44 : 46)
+        .echoLiquidGlassCapsule(
+            tint: settings.theme.sideColor,
+            isDark: settings.theme == .dark,
+            shadowRadius: 10
+        )
+        .padding(.horizontal, isCompactLayout ? 10 : 22)
+        .padding(.top, isCompactLayout ? 6 : 8)
+        .padding(.bottom, 4)
     }
 
     private func toolbarIconButton(_ systemName: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(tint ?? settings.theme.textColor)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+                .frame(width: 30, height: 30)
+                .background(settings.theme.textColor.opacity(0.05), in: Circle())
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EchoGlassPressButtonStyle())
         .help(help)
     }
 
@@ -1127,9 +1121,11 @@ public struct BookReaderView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .foregroundStyle(settings.theme.textColor)
-                .background(settings.theme.popupColor, in: Capsule())
-                .overlay(Capsule().stroke(settings.theme.textColor.opacity(0.12), lineWidth: 1))
-                .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+                .echoLiquidGlassCapsule(
+                    tint: settings.theme.popupColor,
+                    isDark: settings.theme == .dark,
+                    shadowRadius: 14
+                )
             }
         }
     }
@@ -1480,9 +1476,16 @@ public struct BookReaderView: View {
                 }
             }
         }
-        .padding(.horizontal, isCompactLayout ? 14 : 28)
+        .padding(.horizontal, isCompactLayout ? 14 : 22)
         .padding(.vertical, isCompactLayout ? 9 : 11)
-        .background(settings.theme.sideColor)
+        .echoLiquidGlass(
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+            tint: settings.theme.sideColor,
+            isDark: settings.theme == .dark,
+            shadowRadius: 14
+        )
+        .padding(.horizontal, isCompactLayout ? 10 : 22)
+        .padding(.bottom, isCompactLayout ? 6 : 10)
     }
 
     private var speechSettingsPopover: some View {
@@ -1641,21 +1644,27 @@ public struct BookReaderView: View {
                             } label: {
                                 ZStack {
                                     Circle()
-                                        .fill(Color(red: 0.20, green: 0.20, blue: 0.22).opacity(0.90))
-                                        .frame(width: 44, height: 44)
-                                        .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                                        .fill(Color.clear)
+                                        .frame(width: 46, height: 46)
+                                        .echoLiquidGlass(
+                                            in: Circle(),
+                                            tint: settings.theme.accent,
+                                            isDark: settings.theme == .dark,
+                                            prominent: true,
+                                            shadowRadius: 12
+                                        )
                                     if speech.state == .playing {
                                         Image(systemName: "waveform")
                                             .font(.system(size: 17, weight: .semibold))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(settings.theme.textColor)
                                     } else {
                                         Text(L10n.t("听", "TTS"))
                                             .font(.system(size: 16, weight: .semibold))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(settings.theme.textColor)
                                     }
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EchoGlassPressButtonStyle())
                             .padding(.trailing, 18)
                             .padding(.bottom, 12)
                         }
@@ -1722,18 +1731,14 @@ public struct BookReaderView: View {
                         .padding(.top, 6)
                         .padding(.bottom, 8)
                     }
-                    .background(
-                        RoundedRectangle(cornerRadius: compactDrawerTab == nil ? 0 : 20, style: .continuous)
-                            .fill(settings.theme.sideColor.opacity(0.97))
-                            .shadow(color: .black.opacity(compactDrawerTab == nil ? 0.06 : 0.14), radius: 14, y: -4)
+                    .echoLiquidGlass(
+                        in: RoundedRectangle(cornerRadius: compactDrawerTab == nil ? 24 : 22, style: .continuous),
+                        tint: settings.theme.sideColor,
+                        isDark: settings.theme == .dark,
+                        shadowRadius: 14
                     )
-                    .overlay(alignment: .top) {
-                        if compactDrawerTab == nil {
-                            Rectangle()
-                                .fill(settings.theme.textColor.opacity(0.08))
-                                .frame(height: 0.5)
-                        }
-                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 6)
                 }
                 .onChange(of: showChrome) { _, visible in
                     if !visible {
@@ -1811,9 +1816,15 @@ public struct BookReaderView: View {
                     }
                 }
                 .font(.caption.weight(.medium))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(settings.theme.backgroundColor)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .echoLiquidGlassCapsule(
+                    tint: settings.theme.sideColor,
+                    isDark: settings.theme == .dark,
+                    shadowRadius: 12
+                )
+                .padding(.horizontal, 22)
+                .padding(.bottom, 10)
             }
         }
     }

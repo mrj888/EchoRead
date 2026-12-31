@@ -566,7 +566,8 @@ public struct LibraryView: View {
                         } else {
                             ScrollView {
                                 VStack(spacing: 14) {
-                                    // 搜索栏 + 排序 + 筛选 + 网格/列表切换 + 多选模式
+                                    // Liquid Glass 搜索栏 + 排序 + 筛选 + 网格/列表切换 + 多选模式
+                                    let isDarkTheme = (settings.theme == .dark)
                                     HStack(spacing: 8) {
                                         HStack(spacing: 8) {
                                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -580,9 +581,9 @@ public struct LibraryView: View {
                                                 .buttonStyle(.plain)
                                             }
                                         }
-                                        .padding(.horizontal, 12)
+                                        .padding(.horizontal, 14)
                                         .padding(.vertical, 8)
-                                        .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 8)
 
                                         Menu {
                                             Picker(L10n.t("排序", "Sort"), selection: $sortOrder) {
@@ -597,11 +598,11 @@ public struct LibraryView: View {
                                             }
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(.primary)
-                                            .padding(.horizontal, 10)
+                                            .padding(.horizontal, 12)
                                             .padding(.vertical, 8)
-                                            .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 8)
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(EchoGlassPressButtonStyle())
 
                                         Menu {
                                             Picker(L10n.t("筛选", "Filter"), selection: $statusFilter) {
@@ -616,11 +617,16 @@ public struct LibraryView: View {
                                             }
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(statusFilter == .all ? .primary : settings.theme.accent)
-                                            .padding(.horizontal, 10)
+                                            .padding(.horizontal, 12)
                                             .padding(.vertical, 8)
-                                            .background((statusFilter == .all ? Color.secondary.opacity(0.14) : settings.theme.accent.opacity(0.16)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .echoLiquidGlassCapsule(
+                                                tint: statusFilter == .all ? settings.theme.sideColor : settings.theme.accent,
+                                                isDark: isDarkTheme,
+                                                prominent: statusFilter != .all,
+                                                shadowRadius: 8
+                                            )
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(EchoGlassPressButtonStyle())
 
                                         Button {
                                             withAnimation(.easeInOut(duration: 0.16)) { isListView.toggle() }
@@ -628,11 +634,11 @@ public struct LibraryView: View {
                                             Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundStyle(.primary)
-                                                .padding(.horizontal, 10)
+                                                .padding(.horizontal, 11)
                                                 .padding(.vertical, 8)
-                                                .background(.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                                .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 8)
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(EchoGlassPressButtonStyle())
                                         .help(isListView ? L10n.t("切换网格视图", "Grid View") : L10n.t("切换列表视图", "List View"))
 
                                         Button {
@@ -643,15 +649,20 @@ public struct LibraryView: View {
                                         } label: {
                                             Text(isSelectionMode ? L10n.t("完成", "Done") : L10n.t("选择", "Select"))
                                                 .font(.caption.weight(.semibold))
-                                                .foregroundStyle(isSelectionMode ? settings.theme.backgroundColor : .primary)
-                                                .padding(.horizontal, 11)
+                                                .foregroundStyle(isSelectionMode ? settings.theme.accent : .primary)
+                                                .padding(.horizontal, 12)
                                                 .padding(.vertical, 8)
-                                                .background(isSelectionMode ? settings.theme.accent : Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                                .echoLiquidGlassCapsule(
+                                                    tint: isSelectionMode ? settings.theme.accent : settings.theme.sideColor,
+                                                    isDark: isDarkTheme,
+                                                    prominent: isSelectionMode,
+                                                    shadowRadius: 8
+                                                )
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(EchoGlassPressButtonStyle())
                                     }
 
-                                    // 多选批量操作栏
+                                    // 多选批量操作栏（Liquid Glass 悬浮条）
                                     if isSelectionMode {
                                         HStack(spacing: 12) {
                                             Text(L10n.t("已选 \(selectedBookIDs.count) 本", "\(selectedBookIDs.count) selected"))
@@ -682,11 +693,11 @@ public struct LibraryView: View {
                                             } label: {
                                                 Label(L10n.t("批量移入分组", "Move Selected"), systemImage: "folder")
                                                     .font(.caption.weight(.medium))
-                                                    .padding(.horizontal, 10)
+                                                    .padding(.horizontal, 11)
                                                     .padding(.vertical, 6)
-                                                    .background(.secondary.opacity(0.15), in: Capsule())
+                                                    .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 4)
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(EchoGlassPressButtonStyle())
                                             .disabled(selectedBookIDs.isEmpty)
 
                                             Button(role: .destructive) {
@@ -695,16 +706,21 @@ public struct LibraryView: View {
                                                 Label(L10n.t("批量删除", "Delete"), systemImage: "trash")
                                                     .font(.caption.weight(.medium))
                                                     .foregroundStyle(.red)
-                                                    .padding(.horizontal, 10)
+                                                    .padding(.horizontal, 11)
                                                     .padding(.vertical, 6)
-                                                    .background(Color.red.opacity(0.12), in: Capsule())
+                                                    .echoLiquidGlassCapsule(tint: .red, isDark: isDarkTheme, prominent: true, shadowRadius: 4)
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(EchoGlassPressButtonStyle())
                                             .disabled(selectedBookIDs.isEmpty)
                                         }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .background(settings.theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 9)
+                                        .echoLiquidGlass(
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                                            tint: settings.theme.accent,
+                                            isDark: isDarkTheme,
+                                            shadowRadius: 10
+                                        )
                                     }
 
                                     if isListView {
