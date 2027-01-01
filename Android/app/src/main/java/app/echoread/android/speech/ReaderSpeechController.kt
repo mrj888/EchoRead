@@ -9,6 +9,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import app.echoread.android.core.ChinesePolyphoneEngine
+import app.echoread.android.core.L10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -82,7 +83,7 @@ class ReaderSpeechController(private val context: Context) {
     private val _availableVoices = MutableStateFlow<List<VoiceOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceOption>> = _availableVoices.asStateFlow()
 
-    var nowPlayingBookTitle: String = "阅声"
+    var nowPlayingBookTitle: String = L10n.t("阅声", "EchoRead")
     var nowPlayingChapterTitle: String = ""
     var onSentenceChanged: ((Int) -> Unit)? = null
     var onChapterFinished: (() -> Unit)? = null
@@ -112,7 +113,7 @@ class ReaderSpeechController(private val context: Context) {
         updateCustomTTSConfig(config)
         val file = CustomTTSClient.synthesizeToFile(
             context = context,
-            text = "你好，这里是阅声自定义语音试听测试，祝你阅读愉快。",
+            text = L10n.t("你好，这里是阅声自定义语音试听测试，祝你阅读愉快。", "Hello, this is an EchoRead custom voice test. Enjoy reading."),
             speed = speedMultiplier,
             config = config,
             cacheName = "preview_custom_${System.currentTimeMillis()}.mp3"
@@ -143,7 +144,7 @@ class ReaderSpeechController(private val context: Context) {
     suspend fun previewMiliVoice(voiceId: String) {
         val file = MiliTtsEngine.synthesizeSingleClauseToWavFile(
             context = context,
-            clause = "你好，欢迎使用阅声内置离线语音，飞行模式也能自然朗读。",
+            clause = L10n.t("你好，欢迎使用阅声内置离线语音，飞行模式也能自然朗读。", "Hello, welcome to EchoRead built-in offline voice. Enjoy reading anytime."),
             voiceId = voiceId,
             cacheName = "preview_mili_${System.currentTimeMillis()}.wav"
         )
@@ -195,14 +196,14 @@ class ReaderSpeechController(private val context: Context) {
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
                             mainHandler.post {
-                                _uiState.value = _uiState.value.copy(errorMessage = "系统离线语音引擎暂时不可用")
+                                _uiState.value = _uiState.value.copy(errorMessage = L10n.t("系统离线语音引擎暂时不可用", "System offline TTS engine is temporarily unavailable"))
                             }
                         }
                     })
                     pendingStart?.invoke()
                     pendingStart = null
                 } else if (!isExternalVoice(selectedVoiceName)) {
-                    _uiState.value = _uiState.value.copy(errorMessage = "未检测到系统离线语音引擎，可改用阅声离线自然语音包")
+                    _uiState.value = _uiState.value.copy(errorMessage = L10n.t("未检测到系统离线语音引擎，可改用阅声内置离线人声", "System TTS unavailable — switch to EchoRead Built-in Offline Voices"))
                 }
             }
         }
@@ -222,7 +223,7 @@ class ReaderSpeechController(private val context: Context) {
                 _uiState.value = _uiState.value.copy(
                     state = SpeechPlayState.IDLE,
                     currentSentence = "",
-                    errorMessage = "当前章节没有可朗读的文字"
+                    errorMessage = L10n.t("当前章节没有可朗读的文字", "No readable text in this chapter")
                 )
             } else {
                 clearPrefetchCache()
@@ -311,7 +312,7 @@ class ReaderSpeechController(private val context: Context) {
                 ?.filter { it.locale.language == "zh" || it.locale.language == "en" }
                 ?.sortedWith(compareBy({ if (it.locale.language == "zh") 0 else 1 }, { it.name }))
                 ?.mapIndexed { idx, v ->
-                    val lang = if (v.locale.language == "zh") "中文" else "英文"
+                    val lang = if (v.locale.language == "zh") L10n.t("中文", "Chinese") else L10n.t("英文", "English")
                     val region = v.locale.country.ifBlank { "" }
                     val friendly = "$lang${if (region.isNotEmpty()) "·$region" else ""} ${idx + 1} (${v.name.takeLast(10)})"
                     VoiceOption(v.name, friendly, v.locale)
@@ -505,7 +506,7 @@ class ReaderSpeechController(private val context: Context) {
                 if (generation.get() != token) return@launch
                 _uiState.value = _uiState.value.copy(
                     state = SpeechPlayState.PAUSED,
-                    errorMessage = e.message ?: "语音合成失败"
+                    errorMessage = e.message ?: L10n.t("语音合成失败", "Speech synthesis failed")
                 )
                 SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, false)
             }
@@ -603,7 +604,7 @@ class ReaderSpeechController(private val context: Context) {
                         if (generation.get() == token) {
                             _uiState.value = _uiState.value.copy(
                                 state = SpeechPlayState.PAUSED,
-                                errorMessage = "音频播放失败"
+                                errorMessage = L10n.t("音频播放失败", "Audio playback failed")
                             )
                         }
                     }
@@ -616,7 +617,7 @@ class ReaderSpeechController(private val context: Context) {
             file.delete()
             _uiState.value = _uiState.value.copy(
                 state = SpeechPlayState.PAUSED,
-                errorMessage = "音频解码失败：${e.message}"
+                errorMessage = L10n.t("音频解码失败：${e.message}", "Audio decode failed: ${e.message}")
             )
         }
     }

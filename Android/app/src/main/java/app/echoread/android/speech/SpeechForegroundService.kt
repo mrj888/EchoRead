@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import app.echoread.android.MainActivity
+import app.echoread.android.core.L10n
 
 /**
  * Foreground service keeping offline TTS alive with lockscreen & notification controls.
@@ -37,8 +38,8 @@ class SpeechForegroundService : Service() {
                 return START_STICKY
             }
             else -> {
-                val book = intent?.getStringExtra(EXTRA_BOOK) ?: "阅声"
-                val chapter = intent?.getStringExtra(EXTRA_CHAPTER) ?: "正在离线朗读"
+                val book = intent?.getStringExtra(EXTRA_BOOK) ?: L10n.t("阅声", "EchoRead")
+                val chapter = intent?.getStringExtra(EXTRA_CHAPTER) ?: L10n.t("正在离线朗读", "Playing offline audiobook")
                 val playing = intent?.getBooleanExtra(EXTRA_PLAYING, true) ?: true
                 lastBookTitle = book
                 lastChapterTitle = chapter
@@ -64,10 +65,10 @@ class SpeechForegroundService : Service() {
         if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "阅声离线听书",
+                L10n.t("阅声离线听书", "EchoRead Offline Audiobook"),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "后台与锁屏离线朗读控制"
+                description = L10n.t("后台与锁屏离线朗读控制", "Background & lock screen speech playback controls")
                 setShowBadge(false)
             }
             mgr.createNotificationChannel(channel)
@@ -105,10 +106,10 @@ class SpeechForegroundService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(
                 if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                if (isPlaying) "暂停" else "继续",
+                if (isPlaying) L10n.t("暂停", "Pause") else L10n.t("继续", "Resume"),
                 toggleIntent
             )
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止", stopIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, L10n.t("停止", "Stop"), stopIntent)
             .build()
     }
 
@@ -123,7 +124,7 @@ class SpeechForegroundService : Service() {
 
         @Volatile
         var activeController: ReaderSpeechController? = null
-        private var lastBookTitle = "阅声"
+        private var lastBookTitle = "EchoRead"
         private var lastChapterTitle = ""
 
         fun sync(context: Context, bookTitle: String, chapterTitle: String, isPlaying: Boolean) {

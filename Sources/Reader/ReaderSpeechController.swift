@@ -77,7 +77,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     public var onChapterFinished: (() -> Void)?
     public var onSentenceChanged: ((Int) -> Void)?
     public var onWordProgress: ((Double) -> Void)?
-    public var nowPlayingBookTitle: String = "阅声"
+    public var nowPlayingBookTitle: String = L10n.t("阅声", "EchoRead")
     public var nowPlayingChapterTitle: String = ""
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -285,9 +285,11 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     private static var cachedCuratedVoices: [CuratedVoice]?
+    private static var cachedCuratedVoicesEnglish: Bool?
 
     public static func curatedVoices() -> [CuratedVoice] {
-        if let cached = cachedCuratedVoices, !cached.isEmpty {
+        let isEn = L10n.isEnglish
+        if let cached = cachedCuratedVoices, !cached.isEmpty, cachedCuratedVoicesEnglish == isEn {
             return cached
         }
         let all = AVSpeechSynthesisVoice.speechVoices()
@@ -385,6 +387,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         if !sorted.isEmpty {
             cachedCuratedVoices = sorted
+            cachedCuratedVoicesEnglish = isEn
         }
         return sorted
     }
@@ -413,39 +416,40 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     private static func friendlyVoiceLabel(voice: AVSpeechSynthesisVoice, isNeural: Bool, isPremium: Bool, isEnhanced: Bool) -> String {
         let lowerID = voice.identifier.lowercased()
         let region: String
-        if voice.language.hasPrefix("zh-CN") { region = "普通话" }
-        else if voice.language.hasPrefix("zh-TW") { region = "台湾国语" }
-        else if voice.language.hasPrefix("zh-HK") { region = "粤语" }
-        else { region = "英文" }
+        if voice.language.hasPrefix("zh-CN") { region = L10n.t("普通话", "Mandarin") }
+        else if voice.language.hasPrefix("zh-TW") { region = L10n.t("台湾国语", "Taiwanese") }
+        else if voice.language.hasPrefix("zh-HK") { region = L10n.t("粤语", "Cantonese") }
+        else { region = L10n.t("英文", "English") }
 
         let tag: String
-        if isNeural || isPremium { tag = "自然" }
-        else if isEnhanced { tag = "增强" }
-        else { tag = "标准" }
+        if isNeural || isPremium { tag = L10n.t("自然", "Premium") }
+        else if isEnhanced { tag = L10n.t("增强", "Enhanced") }
+        else { tag = L10n.t("标准", "Standard") }
 
-        if lowerID.contains("han") && voice.language.hasPrefix("zh") { return "\(region) · 翰（\(tag)男声）" }
-        if lowerID.contains("lilian") { return "\(region) · 丽莲（\(tag)女声）" }
-        if lowerID.contains("yue") { return "\(region) · 悦（\(tag)女声）" }
-        if lowerID.contains("linfei") { return "\(region) · 林菲（Siri 自然女声）" }
-        if lowerID.contains("yu-shu") || lowerID.contains("yushu") { return "\(region) · 雨舒（Siri \(tag)女声）" }
-        if lowerID.contains("li-mu") || lowerID.contains("limu") { return "\(region) · 李牧（Siri \(tag)男声）" }
-        if lowerID.contains("shufen") { return "\(region) · 淑芬（自然女声）" }
-        if lowerID.contains("meijia") { return "\(region) · 美佳（\(tag)女声）" }
-        if lowerID.contains("tingting") { return "\(region) · 婷婷（\(tag)女声）" }
-        if lowerID.contains("lili") { return "\(region) · 莉莉（\(tag)女声）" }
-        if lowerID.contains("sinji") { return "\(region) · 善怡（\(tag)女声）" }
-        if lowerID.contains("nora") { return "\(region) · 诺拉（自然女声 · 仅读英文书）" }
-        if lowerID.contains("samantha") { return "\(region) · 萨曼莎（\(tag)女声 · 仅读英文书）" }
-        if lowerID.contains("daniel") { return "\(region) · 丹尼尔（\(tag)男声 · 仅读英文书）" }
-        if lowerID.contains("zoe") { return "\(region) · 佐伊（\(tag)女声 · 仅读英文书）" }
-        if lowerID.contains("evan") { return "\(region) · 埃文（\(tag)男声 · 仅读英文书）" }
+        let enOnly = L10n.t("仅读英文书", "English books only")
+        if lowerID.contains("han") && voice.language.hasPrefix("zh") { return L10n.t("\(region) · 翰（\(tag)男声）", "\(region) · Han (\(tag) Male)") }
+        if lowerID.contains("lilian") { return L10n.t("\(region) · 丽莲（\(tag)女声）", "\(region) · Lilian (\(tag) Female)") }
+        if lowerID.contains("yue") { return L10n.t("\(region) · 悦（\(tag)女声）", "\(region) · Yue (\(tag) Female)") }
+        if lowerID.contains("linfei") { return L10n.t("\(region) · 林菲（Siri 自然女声）", "\(region) · Linfei (Siri Natural Female)") }
+        if lowerID.contains("yu-shu") || lowerID.contains("yushu") { return L10n.t("\(region) · 雨舒（Siri \(tag)女声）", "\(region) · Yushu (Siri \(tag) Female)") }
+        if lowerID.contains("li-mu") || lowerID.contains("limu") { return L10n.t("\(region) · 李牧（Siri \(tag)男声）", "\(region) · Limu (Siri \(tag) Male)") }
+        if lowerID.contains("shufen") { return L10n.t("\(region) · 淑芬（自然女声）", "\(region) · Shufen (Natural Female)") }
+        if lowerID.contains("meijia") { return L10n.t("\(region) · 美佳（\(tag)女声）", "\(region) · Meijia (\(tag) Female)") }
+        if lowerID.contains("tingting") { return L10n.t("\(region) · 婷婷（\(tag)女声）", "\(region) · Tingting (\(tag) Female)") }
+        if lowerID.contains("lili") { return L10n.t("\(region) · 莉莉（\(tag)女声）", "\(region) · Lili (\(tag) Female)") }
+        if lowerID.contains("sinji") { return L10n.t("\(region) · 善怡（\(tag)女声）", "\(region) · Sinji (\(tag) Female)") }
+        if lowerID.contains("nora") { return L10n.t("\(region) · 诺拉（自然女声 · \(enOnly)）", "\(region) · Nora (Natural Female · \(enOnly))") }
+        if lowerID.contains("samantha") { return L10n.t("\(region) · 萨曼莎（\(tag)女声 · \(enOnly)）", "\(region) · Samantha (\(tag) Female · \(enOnly))") }
+        if lowerID.contains("daniel") { return L10n.t("\(region) · 丹尼尔（\(tag)男声 · \(enOnly)）", "\(region) · Daniel (\(tag) Male · \(enOnly))") }
+        if lowerID.contains("zoe") { return L10n.t("\(region) · 佐伊（\(tag)女声 · \(enOnly)）", "\(region) · Zoe (\(tag) Female · \(enOnly))") }
+        if lowerID.contains("evan") { return L10n.t("\(region) · 埃文（\(tag)男声 · \(enOnly)）", "\(region) · Evan (\(tag) Male · \(enOnly))") }
         let cleanName = voice.name
             .replacingOccurrences(of: " (Premium)", with: "")
             .replacingOccurrences(of: " (Enhanced)", with: "")
         if voice.language.hasPrefix("en") {
-            return "\(region) · \(cleanName)（\(tag) · 仅读英文书）"
+            return L10n.t("\(region) · \(cleanName)（\(tag) · \(enOnly)）", "\(region) · \(cleanName) (\(tag) · \(enOnly))")
         }
-        return "\(region) · \(cleanName)（\(tag)）"
+        return L10n.t("\(region) · \(cleanName)（\(tag)）", "\(region) · \(cleanName) (\(tag))")
     }
 
     public static func availableVoices() -> [AVSpeechSynthesisVoice] {
@@ -458,7 +462,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         let segs = SpeechProbe.segment(text)
         guard !segs.isEmpty else {
             state = .failed
-            errorMessage = "当前章节没有可朗读的文字。"
+            errorMessage = L10n.t("当前章节没有可朗读的文字。", "No readable text in this chapter.")
             return
         }
         segments = segs

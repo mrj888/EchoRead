@@ -59,6 +59,22 @@ class VoiceUpgradeTest {
     }
 
     @Test
+    fun englishLocalizationCoversBuiltInVoicesAndErrorLabels() {
+        val prev = app.echoread.android.core.L10n.currentLanguage
+        try {
+            app.echoread.android.core.L10n.currentLanguage = app.echoread.android.core.AppLanguage.EN
+            val hanRegex = Regex("[\\u4E00-\\u9FFF]")
+            for (v in MiliTtsEngine.builtInVoices) {
+                assertFalse("Chinese leaked in shortName: ${v.shortName}", hanRegex.containsMatchIn(v.shortName))
+                assertFalse("Chinese leaked in displayName: ${v.displayName}", hanRegex.containsMatchIn(v.displayName))
+                assertFalse("Chinese leaked in subtitle: ${v.subtitle}", hanRegex.containsMatchIn(v.subtitle))
+            }
+        } finally {
+            app.echoread.android.core.L10n.currentLanguage = prev
+        }
+    }
+
+    @Test
     fun pcm16WavWriterProducesValidRiffHeaderAndPayload() {
         val samples = floatArrayOf(0f, 0.5f, -0.5f, 1.0f, -1.0f)
         val tmp = File.createTempFile("echoread-wav-test", ".wav")

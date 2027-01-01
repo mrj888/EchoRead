@@ -51,6 +51,34 @@ final class VoiceUpgradeTests: XCTestCase {
         XCTAssertEqual(MiliOfflineTTS.voiceIndex(for: MiliOfflineTTS.luchuanVoiceID), 2)
     }
 
+    func testMiliEnglishLocalizationHasNoChineseLeakage() {
+        let prev = ReaderSettingsStore.shared.appLanguage
+        defer { ReaderSettingsStore.shared.appLanguage = prev }
+        ReaderSettingsStore.shared.appLanguage = .en
+        XCTAssertTrue(L10n.isEnglish)
+        let hanPattern = try! NSRegularExpression(pattern: "[\\u4E00-\\u9FFF]")
+        func assertPureEnglish(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            XCTAssertNil(hanPattern.firstMatch(in: text, range: range), "Unexpected Chinese in English UI string: \(text)", file: file, line: line)
+        }
+        for voice in MiliOfflineTTS.builtInVoices {
+            assertPureEnglish(voice.shortName)
+            assertPureEnglish(voice.displayName)
+            assertPureEnglish(voice.subtitle)
+        }
+        for opt in SleepTimerOption.allCases {
+            assertPureEnglish(opt.label)
+        }
+        for err in [
+            MiliOfflineTTS.EngineError.runtimeNotLinked,
+            .modelsNotFound,
+            .initFailed("test"),
+            .synthesisFailed("test")
+        ] {
+            assertPureEnglish(err.localizedDescription)
+        }
+    }
+
     func testMiliBundledModelsAndLiveSynthesis() async throws {
         XCTAssertNotNil(MiliOfflineTTS.bundledModelsDirectory(), "Bundled MiliTTS GGUF models should exist in EchoReadKit resources")
         guard MiliOfflineTTS.isAvailable else {

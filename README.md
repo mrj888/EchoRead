@@ -22,6 +22,10 @@
   </p>
 
   <p>
+    <b>简体中文</b> · <a href="README_EN.md"><b>English</b></a>
+  </p>
+
+  <p>
     <a href="https://github.com/mrj888/EchoRead/releases/latest"><b>立即下载最新版</b></a> ·
     <a href="#界面预览">界面预览</a> ·
     <a href="#核心功能">核心功能</a> ·
@@ -81,7 +85,7 @@
 | **Windows 10 / 11 (x64)** 标准安装版 | `EchoRead-Windows-x64-Setup.exe` | 支持自定义路径与桌面快捷方式；内置 **应用内自动更新** |
 | **Windows 10 / 11 (x64)** 绿色便携版 | `EchoRead-Windows-x64-Portable.exe` | 免安装双击即用，适合 U 盘或便携场景 |
 | **iOS / iPadOS 17+** | `EchoRead-iOS-arm64.ipa` | 原生适配 iPhone 与 iPad；免费自签覆盖安装保留全部数据 |
-| **Android 8+ (arm64)** | `EchoRead-Android-universal.apk` | 原生 Jetpack Compose；内置 `sherpa-onnx` 离线自然语音引擎与 16 格式解析 |
+| **Android 8+ (arm64)** | `EchoRead-Android-universal.apk` | 原生 Jetpack Compose；直接内置 8 MB `mili-tts` 中英双语离线人声（3 音色）与 16 格式解析 |
 
 > **支持 16 种本地格式，拖入即读**：`EPUB` · `PDF` · `MOBI` / `PRC` / `AZW` / `AZW3` · `FB2` · `CBZ` · `TXT` · `Markdown (.md)` · `HTML` · `WebArchive` · `RTF` · `DOC` / `DOCX` · `ODT`
 
@@ -104,13 +108,13 @@
 - **画册级金句分享卡片 & 离线系统查词**：选中任意金句可一键生成画册级分享卡片（6 套通透配色、3 种画幅比例、上下渐变原文语境、自定义署名与扫码直达，3× Retina 复制/保存/隔空投送）；选中生词一键调用系统 100% 离线词典。
 - **全书检索**：内置 SQLite FTS5 + 中文分词引擎，支持中英文关键词全书秒搜并直达原文。
 
-### 3. 离线自然人声听书（免费断网可用 + 后台续播 + 自定义 TTS）
-- **各平台音色最佳实践（强烈建议先看）**：
+### 3. 开箱即用的内置离线自然人声听书（零下载 + 飞行模式可用 + 自定义 TTS）
+- **各平台音色方案**：
   | 使用设备 | 推荐音色方案 | 说明 |
   |---|---|---|
-  | **iPhone / iPad / Mac** | **优先推荐苹果免费高品质人声「悦 (Premium)」**（以及丽莲 / 翰） | 在系统 **设置 → 辅助功能 → 朗读内容 → 声音 → 中文（中国大陆）** 免费下载「悦（高品质）」。苹果神经网络引擎（ANE）硬件加速，**音质最自然、零卡顿、最省电**。 |
-  | **Android / Windows** | **推荐阅声内置 `sherpa-onnx` 离线自然人声包（1 男 1 女）** | 彻底告别安卓/Windows 机械系统音！在阅声「听书音色」里一键下载约 101 MB 的 Apache-2.0 Kokoro 精选双音色（温润女声 + 沉稳男声，国内魔搭高速直连），装好后飞行模式永久离线可用。 |
-  | **极客 / 局域网大模型** | **自定义 TTS 接口（OpenAI `/v1/audio/speech`）** | 四端均支持直连本机或局域网运行的 **Kokoro-FastAPI / VoiceStudio / CosyVoice / Fish Speech / GPT-SoVITS** 或云端 API，支持试听测试与精确断点续听。 |
+  | **五端开箱即用（Mac / iOS / iPadOS / Android / Windows）** | **内置 `mili-tts` 超轻离线神经语音（2 女 1 男：苏晴 / 林溪 / 陆川）** | 直接随安装包内置约 8.1 MB 的 Apache-2.0 中英双语 24 kHz 神经模型（含智能多音字识别），**零下载、零配置、不连局域网，飞行模式开箱即听**。 |
+  | **iPhone / iPad / Mac 进阶** | **苹果免费高品质系统人声「悦 / 丽莲 / 翰 (Premium)」** | 也可随时切换苹果系统声音，在系统 **设置 → 辅助功能 → 朗读内容 → 声音 → 中文** 免费下载高品质人声。 |
+  | **极客 / 局域网大模型** | **自定义 TTS 接口（OpenAI `/v1/audio/speech`）** | 五端均支持直连本机或局域网运行的 **VoiceStudio / CosyVoice / Fish Speech / GPT-SoVITS / Kokoro-FastAPI** 或云端 API，支持试听测试与精确断点续听。 |
 - **整章语言智能匹配**：开启「自动优选」时按整章语言匹配人声，中文书中穿插英文词句不会突兀切声；整本英文书自动切换英文人声。
 - **切后台 & 锁屏持续朗读**：支持锁屏/控制中心/Mac 媒体键/AirPods/安卓通知栏控播；朗读时可自由翻页浏览并一键「回到朗读处」。
 - **歌词式聚光灯模式 + 60 词多音字纠音**：开启聚光灯模式后自动柔暗非当前朗读段落，目光聚焦当前句；五端共享 60 条高频中文多音字纠音词库（`zh-polyphones.json`）。

@@ -230,7 +230,7 @@ class WindowsOfflineVoiceManager {
       state: available ? 'ready' : 'unavailable',
       available,
       voices: BUILT_IN_VOICES,
-      detail: available ? '已内置 8 MB 中英双语离线引擎' : '未找到内置离线语音引擎或模型文件'
+      detail: available ? 'Built-in 8 MB bilingual ZH/EN offline TTS ready' : 'Built-in offline TTS engine or model files not found'
     };
   }
 

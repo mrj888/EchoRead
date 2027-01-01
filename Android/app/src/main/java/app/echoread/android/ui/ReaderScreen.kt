@@ -230,7 +230,7 @@ fun ReaderScreen(
     DisposableEffect(parsedBook, chapterIndex, pdfPageIndex, book.format) {
         speech.nowPlayingBookTitle = book.title
         speech.nowPlayingChapterTitle = if (book.format == "pdf") {
-            "第 ${pdfPageIndex + 1} 页"
+            L10n.t("第 ${pdfPageIndex + 1} 页", "Page ${pdfPageIndex + 1}")
         } else {
             parsedBook?.chapters?.getOrNull(chapterIndex)?.title ?: book.title
         }
@@ -252,7 +252,7 @@ fun ReaderScreen(
                     readerScope.launch {
                         val nextText = PdfTextExtractor.extractPageText(context, bookFile, nextPage)
                         if (nextText.isNotBlank()) {
-                            speech.nowPlayingChapterTitle = "第 ${nextPage + 1} 页"
+                            speech.nowPlayingChapterTitle = L10n.t("第 ${nextPage + 1} 页", "Page ${nextPage + 1}")
                             speech.start(nextText)
                         } else {
                             speech.stop()
@@ -600,7 +600,7 @@ fun ReaderScreen(
                                     webViewRef?.evaluateJavascript("window.getSelection() && window.getSelection().removeAllRanges();", null)
                                     if (book.format == "pdf") {
                                         speech.nowPlayingBookTitle = book.title
-                                        speech.nowPlayingChapterTitle = "第 ${pdfPageIndex + 1} 页"
+                                        speech.nowPlayingChapterTitle = L10n.t("第 ${pdfPageIndex + 1} 页", "Page ${pdfPageIndex + 1}")
                                         spokenLocationIndex = pdfPageIndex
                                         speech.start(
                                             text = pdfSelectionPageText.ifBlank { snippet },
@@ -655,7 +655,7 @@ fun ReaderScreen(
                                             book.lastSpokenSentenceIndex
                                         } else null
                                         speech.nowPlayingBookTitle = book.title
-                                        speech.nowPlayingChapterTitle = "第 ${pdfPageIndex + 1} 页"
+                                        speech.nowPlayingChapterTitle = L10n.t("第 ${pdfPageIndex + 1} 页", "Page ${pdfPageIndex + 1}")
                                         spokenLocationIndex = pdfPageIndex
                                         speech.start(text, startingAtIndex = resume)
                                     }
@@ -1397,13 +1397,13 @@ fun ReaderScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(bm.chapterTitle.ifBlank { "第 ${bm.chapterIndex + 1} 章" }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = theme.textColor)
+                                    Text(bm.chapterTitle.ifBlank { L10n.t("第 ${bm.chapterIndex + 1} 章", "Chapter ${bm.chapterIndex + 1}") }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = theme.textColor)
                                     if (bm.excerpt.isNotBlank()) {
                                         Text(bm.excerpt, fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 IconButton(onClick = { onDeleteBookmark(bm) }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Default.Delete, contentDescription = "删除书签", tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = L10n.t("删除书签", "Delete bookmark"), tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -1490,7 +1490,7 @@ fun ReaderScreen(
                         onClick = {
                             val md = exportNotesToMarkdown(book, exportTargets)
                             val dir = File(context.cacheDir, "exports").also { it.mkdirs() }
-                            val file = File(dir, "${book.title}_笔记.md")
+                            val file = File(dir, "${book.title}${L10n.t("_笔记.md", "_Notes.md")}")
                             file.writeText(md, Charsets.UTF_8)
                             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -1498,7 +1498,7 @@ fun ReaderScreen(
                                 putExtra(Intent.EXTRA_STREAM, uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            context.startActivity(Intent.createChooser(intent, "导出 Markdown 笔记"))
+                            context.startActivity(Intent.createChooser(intent, L10n.t("导出 Markdown 笔记", "Export Markdown Notes")))
                         }
                     ) {
                         Text(
@@ -1593,7 +1593,7 @@ fun ReaderScreen(
                                         )
                                     }
                                     Text(
-                                        hl.chapterTitle.ifBlank { "第 ${hl.chapterIndex + 1} 章" },
+                                        hl.chapterTitle.ifBlank { L10n.t("第 ${hl.chapterIndex + 1} 章", "Chapter ${hl.chapterIndex + 1}") },
                                         fontSize = 11.sp,
                                         color = theme.detailColor,
                                         modifier = Modifier.weight(1f)
@@ -1603,17 +1603,17 @@ fun ReaderScreen(
                                             showNotesSheet = false
                                             shareCardHighlight = hl
                                         }, modifier = Modifier.size(26.dp)) {
-                                            Icon(Icons.Default.Share, contentDescription = "分享金句卡片", tint = theme.detailColor, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Share, contentDescription = L10n.t("分享金句卡片", "Share quote card"), tint = theme.detailColor, modifier = Modifier.size(16.dp))
                                         }
                                         IconButton(onClick = { onDeleteHighlight(hl) }, modifier = Modifier.size(26.dp)) {
-                                            Icon(Icons.Default.Delete, contentDescription = "删除", tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = L10n.t("删除", "Delete"), tint = theme.textColor.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
                                 Text(hl.quote, fontSize = 14.sp, color = theme.textColor)
                                 if (hl.note.isNotBlank()) {
                                     Spacer(Modifier.height(6.dp))
-                                    Text("想法：${hl.note}", fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
+                                    Text(L10n.t("想法：${hl.note}", "Note: ${hl.note}"), fontSize = 12.sp, color = theme.textColor.copy(alpha = 0.72f))
                                 }
                             }
                         }
@@ -1774,7 +1774,7 @@ fun ReaderScreen(
                             Surface(
                                 onClick = {
                                     speech.nowPlayingBookTitle = book.title
-                                    speech.nowPlayingChapterTitle = "第 ${pdfPageIndex + 1} 页"
+                                    speech.nowPlayingChapterTitle = L10n.t("第 ${pdfPageIndex + 1} 页", "Page ${pdfPageIndex + 1}")
                                     spokenLocationIndex = pdfPageIndex
                                     speech.start(pdfSheetText, startingAtIndex = idx)
                                     showPdfTextSheet = false
@@ -2036,7 +2036,7 @@ private fun PdfPageViewer(
             val renderer = PdfRenderer(pfd)
             Triple(pfd, renderer, null as String?)
         } catch (e: Exception) {
-            Triple(null as ParcelFileDescriptor?, null as PdfRenderer?, e.message ?: "PDF 打开失败（可能已加密或文件损坏）")
+            Triple(null as ParcelFileDescriptor?, null as PdfRenderer?, e.message ?: L10n.t("PDF 打开失败（可能已加密或文件损坏）", "Failed to open PDF (may be encrypted or corrupted)"))
         }
     }
     DisposableEffect(file.absolutePath) {
@@ -2081,7 +2081,7 @@ private fun PdfPageViewer(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = pdfState.third ?: "无法渲染该 PDF 文件",
+                text = pdfState.third ?: L10n.t("无法渲染该 PDF 文件", "Unable to render this PDF file"),
                 color = Color.Gray,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(24.dp)
@@ -2994,18 +2994,18 @@ internal fun resolveEpubLinkChapterIndex(rawHref: String, currentResourcePath: S
 }
 
 private fun exportNotesToMarkdown(book: BookRecord, highlights: List<HighlightRecord>): String = buildString {
-    appendLine("# 《${book.title}》阅读笔记")
+    appendLine(L10n.t("# 《${book.title}》阅读笔记", "# ${book.title} — Reading Notes"))
     appendLine()
-    appendLine("- 作者：${book.author}")
-    appendLine("- 笔记数：${highlights.size}")
+    appendLine(L10n.t("- 作者：${book.author}", "- Author: ${book.author}"))
+    appendLine(L10n.t("- 笔记数：${highlights.size}", "- Notes: ${highlights.size}"))
     appendLine()
     for (hl in highlights) {
-        appendLine("## ${hl.chapterTitle.ifBlank { "第 ${hl.chapterIndex + 1} 章" }}")
+        appendLine("## ${hl.chapterTitle.ifBlank { L10n.t("第 ${hl.chapterIndex + 1} 章", "Chapter ${hl.chapterIndex + 1}") }}")
         appendLine()
         appendLine("> ${hl.quote}")
         if (hl.note.isNotBlank()) {
             appendLine()
-            appendLine("想法：${hl.note}")
+            appendLine(L10n.t("想法：${hl.note}", "Note: ${hl.note}"))
         }
         appendLine()
     }
@@ -3220,11 +3220,11 @@ $bodyHtml
 
   function triggerChapterBoundary(forward, force) {
     if (forward && !hasNextChapter) {
-      showBoundaryHint('已是本书最后一章');
+      showBoundaryHint('${escapeJsString(L10n.t("已是本书最后一章", "Last chapter of the book"))}');
       return;
     }
     if (!forward && !hasPrevChapter) {
-      showBoundaryHint('已是本书第一章');
+      showBoundaryHint('${escapeJsString(L10n.t("已是本书第一章", "First chapter of the book"))}');
       return;
     }
     var dir = forward ? 1 : -1;
@@ -3242,9 +3242,13 @@ $bodyHtml
     clearTimeout(boundaryArmTimer);
     boundaryArmTimer = setTimeout(function() { boundaryArmedDir = 0; }, 2500);
     if (isPaginatedMode) {
-      showBoundaryHint(forward ? '已到本章末尾 · 再翻一次或用力左滑进入下一章' : '已到本章开头 · 再翻一次或用力右滑返回上一章');
+      showBoundaryHint(forward
+        ? '${escapeJsString(L10n.t("已到本章末尾 · 再翻一次或用力左滑进入下一章", "End of chapter · Swipe left again for next chapter"))}'
+        : '${escapeJsString(L10n.t("已到本章开头 · 再翻一次或用力右滑返回上一章", "Start of chapter · Swipe right again for previous chapter"))}');
     } else {
-      showBoundaryHint(forward ? '已到本章末尾 · 再上拉或用力上滑进入下一章' : '已到本章开头 · 再下拉或用力下滑返回上一章');
+      showBoundaryHint(forward
+        ? '${escapeJsString(L10n.t("已到本章末尾 · 再上拉或用力上滑进入下一章", "End of chapter · Pull up again for next chapter"))}'
+        : '${escapeJsString(L10n.t("已到本章开头 · 再下拉或用力下滑返回上一章", "Start of chapter · Pull down again for previous chapter"))}');
     }
   }
 

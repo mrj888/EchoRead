@@ -160,12 +160,12 @@ public struct ComicReaderView: View {
 
     private var comicHUD: some View {
         HStack(spacing: 10) {
-            hudButton("chevron.left", help: "上一页 (←)") { stepPage(forward: mangaRTL) }
+            hudButton("chevron.left", help: L10n.t("上一页 (←)", "Previous Page (←)")) { stepPage(forward: mangaRTL) }
             Text(pageIndicatorText)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.92))
                 .frame(minWidth: 64)
-            hudButton("chevron.right", help: "下一页 (→ / Space)") { stepPage(forward: !mangaRTL) }
+            hudButton("chevron.right", help: L10n.t("下一页 (→ / Space)", "Next Page (→ / Space)")) { stepPage(forward: !mangaRTL) }
 
             Divider().frame(height: 16).overlay(Color.white.opacity(0.22))
 
@@ -173,7 +173,7 @@ public struct ComicReaderView: View {
             Button {
                 twoUp.toggle()
             } label: {
-                Label(twoUp ? "双页" : "单页", systemImage: twoUp ? "book.pages" : "doc")
+                Label(twoUp ? L10n.t("双页", "Two-Page") : L10n.t("单页", "Single"), systemImage: twoUp ? "book.pages" : "doc")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
@@ -181,13 +181,13 @@ public struct ComicReaderView: View {
                     .background(Color.white.opacity(twoUp ? 0.22 : 0.10), in: Capsule())
             }
             .buttonStyle(.plain)
-            .help("切换单页 / 双页对开 (2)")
+            .help(L10n.t("切换单页 / 双页对开 (2)", "Toggle Single / Two-Page Spread (2)"))
 
             // 日漫右翻 / 左翻切换
             Button {
                 mangaRTL.toggle()
             } label: {
-                Text(mangaRTL ? "右→左" : "左→右")
+                Text(mangaRTL ? L10n.t("右→左", "R→L") : L10n.t("左→右", "L→R"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 7)
@@ -195,12 +195,12 @@ public struct ComicReaderView: View {
                     .background(Color.white.opacity(mangaRTL ? 0.22 : 0.10), in: Capsule())
             }
             .buttonStyle(.plain)
-            .help("切换翻页方向（左→右 / 日漫右→左）")
+            .help(L10n.t("切换翻页方向（左→右 / 日漫右→左）", "Toggle Reading Direction (L→R / Manga R→L)"))
 
             Divider().frame(height: 16).overlay(Color.white.opacity(0.22))
 
             // 缩放控制
-            hudButton("minus.magnifyingglass", help: "缩小 (-)") { adjustZoom(by: -0.25) }
+            hudButton("minus.magnifyingglass", help: L10n.t("缩小 (-)", "Zoom Out (-)")) { adjustZoom(by: -0.25) }
             Button {
                 resetZoom()
             } label: {
@@ -210,8 +210,8 @@ public struct ComicReaderView: View {
                     .frame(minWidth: 38)
             }
             .buttonStyle(.plain)
-            .help("重置缩放 100% (0)")
-            hudButton("plus.magnifyingglass", help: "放大 (+)") { adjustZoom(by: 0.25) }
+            .help(L10n.t("重置缩放 100% (0)", "Reset Zoom 100% (0)"))
+            hudButton("plus.magnifyingglass", help: L10n.t("放大 (+)", "Zoom In (+)")) { adjustZoom(by: 0.25) }
 
             #if os(macOS)
             Divider().frame(height: 16).overlay(Color.white.opacity(0.22))
@@ -219,7 +219,7 @@ public struct ComicReaderView: View {
             Button {
                 wheelZoomMode.toggle()
             } label: {
-                Text(wheelZoomMode ? "滚轮:缩放" : "滚轮:翻页")
+                Text(wheelZoomMode ? L10n.t("滚轮:缩放", "Wheel: Zoom") : L10n.t("滚轮:翻页", "Wheel: Page"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 7)
@@ -227,11 +227,11 @@ public struct ComicReaderView: View {
                     .background(Color.white.opacity(0.12), in: Capsule())
             }
             .buttonStyle(.plain)
-            .help("切换鼠标滚轮行为：直接缩放 / 翻页")
+            .help(L10n.t("切换鼠标滚轮行为：直接缩放 / 翻页", "Toggle Mouse Wheel: Zoom / Page Turn"))
 
             hudButton(
                 isImmersiveFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                help: isImmersiveFullscreen ? "退出沉浸全屏 (F / Esc)" : "纯黑沉浸全屏 (F)"
+                help: isImmersiveFullscreen ? L10n.t("退出沉浸全屏 (F / Esc)", "Exit Fullscreen (F / Esc)") : L10n.t("纯黑沉浸全屏 (F)", "Immersive Fullscreen (F)")
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     isImmersiveFullscreen.toggle()
@@ -240,7 +240,7 @@ public struct ComicReaderView: View {
             #endif
 
             if imageURLs.indices.contains(safeIndex) {
-                hudButton("square.and.arrow.down", help: "保存当前页图片") {
+                hudButton("square.and.arrow.down", help: L10n.t("保存当前页图片", "Save Current Page Image")) {
                     onSaveImage(imageURLs[safeIndex])
                 }
             }

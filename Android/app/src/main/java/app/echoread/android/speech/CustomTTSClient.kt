@@ -1,6 +1,7 @@
 package app.echoread.android.speech
 
 import android.content.Context
+import app.echoread.android.core.L10n
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -77,7 +78,7 @@ object CustomTTSClient {
         cacheName: String
     ): File = withContext(Dispatchers.IO) {
         val urlStr = config.normalizedSpeechUrl()
-            ?: throw IllegalArgumentException("请先填写有效的自定义 TTS 接口地址")
+            ?: throw IllegalArgumentException(L10n.t("请先填写有效的自定义 TTS 接口地址", "Please enter a valid Custom TTS endpoint URL"))
 
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -109,7 +110,12 @@ object CustomTTSClient {
                 val errBody = runCatching {
                     conn.errorStream?.bufferedReader()?.readText()?.take(100)
                 }.getOrNull().orEmpty()
-                throw IllegalStateException("自定义 TTS 请求失败（HTTP $code${if (errBody.isNotEmpty()) "：$errBody" else ""}）")
+                throw IllegalStateException(
+                    L10n.t(
+                        "自定义 TTS 请求失败（HTTP $code${if (errBody.isNotEmpty()) "：$errBody" else ""}）",
+                        "Custom TTS request failed (HTTP $code${if (errBody.isNotEmpty()) ": $errBody" else ""})"
+                    )
+                )
             }
             val outDir = File(context.cacheDir, "tts_audio").apply { mkdirs() }
             val outFile = File(outDir, cacheName)
@@ -118,7 +124,7 @@ object CustomTTSClient {
             }
             if (outFile.length() < 64L) {
                 outFile.delete()
-                throw IllegalStateException("接口未返回有效音频数据")
+                throw IllegalStateException(L10n.t("接口未返回有效音频数据", "Endpoint did not return valid audio data"))
             }
             outFile
         } finally {

@@ -715,9 +715,13 @@ public final class EPUBReaderCoordinator: NSObject, WKNavigationDelegate, WKScri
     clearTimeout(boundaryArmTimer);
     boundaryArmTimer = setTimeout(function() { boundaryArmedDir = 0; }, 2500);
     if (currentCfg.paginated) {
-      showBoundaryHint(forward ? '已到本章末尾 · 再翻一次或用力左滑进入下一章' : '已到本章开头 · 再翻一次或用力右滑返回上一章');
+      showBoundaryHint(forward
+        ? '\(L10n.t("已到本章末尾 · 再翻一次或用力左滑进入下一章", "End of chapter · Turn again or swipe left for next chapter"))'
+        : '\(L10n.t("已到本章开头 · 再翻一次或用力右滑返回上一章", "Start of chapter · Turn again or swipe right for previous chapter"))');
     } else {
-      showBoundaryHint(forward ? '已到本章末尾 · 再上拉或用力上滑进入下一章' : '已到本章开头 · 再下拉或用力下滑返回上一章');
+      showBoundaryHint(forward
+        ? '\(L10n.t("已到本章末尾 · 再上拉或用力上滑进入下一章", "End of chapter · Scroll further for next chapter"))'
+        : '\(L10n.t("已到本章开头 · 再下拉或用力下滑返回上一章", "Start of chapter · Scroll up for previous chapter"))');
     }
   }
 

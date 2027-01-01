@@ -61,10 +61,12 @@ function applyLanguageToDOM() {
     if (el) el.title = t(zh, enText);
   };
 
+  document.title = t('阅声', 'EchoRead');
   setText('.brand-title', '阅声', 'EchoRead');
   setText('.brand-sub', '纯本地阅读与听书', 'Local Offline Reader & TTS');
   setText('.nav-item[data-nav="all"]', '📚 全部书籍', '📚 All Books');
   setText('.nav-item[data-nav="recent"]', '🕘 最近阅读', '🕘 Recent');
+  setText('.nav-item[data-nav="ungrouped"]', '📂 未分组', '📂 Ungrouped');
   setText('.nav-item[data-nav="notes"]', '📝 全部笔记', '📝 All Notes');
   setText('.sidebar-section-header span', '自定义分组', 'Collections');
   setTitle('btn-new-collection', '新建分组', 'New Collection');
@@ -77,6 +79,18 @@ function applyLanguageToDOM() {
 
   const searchEl = document.getElementById('library-search');
   if (searchEl) searchEl.placeholder = t('搜索书名、作者或笔记…', 'Search title, author, or notes…');
+  const filterEl = document.getElementById('library-filter');
+  if (filterEl) {
+    filterEl.title = t('筛选', 'Filter');
+    const fo = filterEl.options;
+    if (fo[0]) fo[0].textContent = t('全部状态', 'All Status');
+    if (fo[1]) fo[1].textContent = t('在读', 'Reading');
+    if (fo[2]) fo[2].textContent = t('未读', 'Unread');
+    if (fo[3]) fo[3].textContent = t('已读', 'Finished');
+    if (fo[4]) fo[4].textContent = t('仅 EPUB', 'EPUB Only');
+    if (fo[5]) fo[5].textContent = t('仅 PDF', 'PDF Only');
+    if (fo[6]) fo[6].textContent = t('其他格式', 'Other Formats');
+  }
   const sortEl = document.getElementById('library-sort');
   if (sortEl) {
     sortEl.title = t('排序', 'Sort');
@@ -85,7 +99,15 @@ function applyLanguageToDOM() {
     if (opts[1]) opts[1].textContent = t('按导入时间', 'Recently Added');
     if (opts[2]) opts[2].textContent = t('按书名', 'Title');
     if (opts[3]) opts[3].textContent = t('按阅读进度', 'Progress');
+    if (opts[4]) opts[4].textContent = t('按阅读时长', 'Reading Time');
   }
+  setTitle('btn-view-toggle', '切换网格/列表视图', 'Toggle Grid / List View');
+  setTitle('btn-select-mode', '多选批量管理', 'Batch Select');
+  setText('#btn-select-mode', '☑ 选择', '☑ Select');
+  setText('#batch-select-all', '全选', 'Select All');
+  setText('#batch-move', '📁 移入分组', '📁 Move to Collection');
+  setText('#batch-delete', '🗑 批量移除', '🗑 Remove Selected');
+  setText('#batch-done', '完成', 'Done');
   setText('#btn-lang-toggle', '🌐 EN', '🌐 中文');
   setText('#btn-import', '＋ 导入本地书籍', '＋ Import Books');
   setText('#empty-state h2', '书架空空，阅读待续', 'Your Library is Empty');
@@ -106,8 +128,17 @@ function applyLanguageToDOM() {
   setText('#sel-read', '▶ 从这里朗读', '▶ Read Here');
   setText('#sel-copy', '📋 复制', '📋 Copy');
 
+  setTitle('speech-sentence-btn', '点击回到正在朗读的位置', 'Jump to currently spoken sentence');
+  setTitle('speech-close', '关闭听书', 'Stop Speech');
+  setTitle('speech-prev', '上一句', 'Previous Sentence');
+  setTitle('speech-play-pause', '播放/暂停 (空格键)', 'Play / Pause (Space)');
+  setTitle('speech-next', '下一句', 'Next Sentence');
   setText('#speech-locate', '📍 回到朗读处', '📍 Back to Speech');
   setText('#speech-settings', 'Aa 排版', 'Aa Layout');
+  setTitle('speech-settings', '排版与主题', 'Layout & Theme');
+  setTitle('speech-speed', '语速', 'Speed');
+  setTitle('speech-voice', '朗读音色', 'Voice');
+  setTitle('speech-sleep', '定时停止', 'Sleep Timer');
   const sleepEl = document.getElementById('speech-sleep');
   if (sleepEl) {
     const o = sleepEl.options;
@@ -118,8 +149,15 @@ function applyLanguageToDOM() {
     if (o[4]) o[4].textContent = t('播完本章', 'End of Chapter');
   }
   setText('#btn-prev-chapter', '上一章', 'Prev Ch');
+  setTitle('btn-prev-page', '上一页', 'Prev Page');
+  setTitle('btn-next-page', '下一页', 'Next Page');
   setText('#btn-next-chapter', '下一章', 'Next Ch');
   setText('#modal-close', '关闭', 'Close');
+  const bookTitleWrap = document.getElementById('reader-book-title')?.parentElement;
+  if (bookTitleWrap) bookTitleWrap.title = t('点击查看全书章节目录', 'Click to view Table of Contents');
+  if (typeof populateVoiceSelect === 'function' && document.getElementById('speech-voice')) {
+    populateVoiceSelect();
+  }
 }
 const FONT_SIZE_STEPS = [15, 16, 17, 19, 21, 22, 24, 26, 30];
 
@@ -674,7 +712,7 @@ function renderLibrary() {
             ${book.collectionName && book.collectionName !== '默认分组' ? `<span class="book-row-pill">📁 ${escapeHtml(book.collectionName)}</span>` : ''}
           </div>
           <div class="book-row-sub">
-            <span>${escapeHtml(book.author || '未知')}</span>
+            <span>${escapeHtml(book.author || t('未知', 'Unknown'))}</span>
             ${mins > 0 ? `<span>${t(`读 ${mins} 分`, `${mins}m read`)}</span>` : ''}
           </div>
         </div>
@@ -697,7 +735,7 @@ function renderLibrary() {
           : `<button class="book-card-more" title="${t('更多操作', 'More')}">⋯</button>`}
         <div class="book-cover">${book.coverDataUrl ? `<img src="${book.coverDataUrl}" alt="" />` : escapeHtml(book.title)}</div>
         <div class="book-title" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</div>
-        <div class="book-meta"><span>${escapeHtml(book.author || '未知')}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
+        <div class="book-meta"><span>${escapeHtml(book.author || t('未知', 'Unknown'))}</span><span>${pct}%${mins > 0 ? ` · ${mins}m` : ''}</span></div>
         <div class="book-progress-track"><div class="book-progress-fill" style="width:${pct}%"></div></div>
       `;
       const moreBtn = item.querySelector('.book-card-more');
@@ -730,7 +768,7 @@ function renderGlobalNotes(query) {
     );
   }
   if (list.length === 0) {
-    el.innerHTML = `<div class="empty-state"><h2>暂无划线与笔记</h2><p>在阅读正文时选中文字即可划线或写批注。</p></div>`;
+    el.innerHTML = `<div class="empty-state"><h2>${t('暂无划线与笔记', 'No Highlights or Notes Yet')}</h2><p>${t('在阅读正文时选中文字即可划线或写批注。', 'Select text while reading to highlight or add a note.')}</p></div>`;
     return;
   }
   for (const item of list) {
@@ -739,11 +777,11 @@ function renderGlobalNotes(query) {
     card.className = 'note-card';
     card.innerHTML = `
       <div class="note-card-head">
-        <span>《${escapeHtml(book ? book.title : '未知书籍')}》 · ${escapeHtml(item.chapterTitle || '')}</span>
+        <span>${t(`《${escapeHtml(book ? book.title : '未知书籍')}》`, escapeHtml(book ? book.title : 'Unknown Book'))} · ${escapeHtml(item.chapterTitle || '')}</span>
         <span>${new Date(item.createdAt || Date.now()).toLocaleDateString()}</span>
       </div>
       <div class="note-quote">${escapeHtml(item.quote)}</div>
-      ${item.note ? `<div class="note-comment">想法：${escapeHtml(item.note)}</div>` : ''}
+      ${item.note ? `<div class="note-comment">${t('想法：', 'Note: ')}${escapeHtml(item.note)}</div>` : ''}
     `;
     card.onclick = () => {
       if (book) openBook(book, item.chapterIndex);
@@ -809,7 +847,7 @@ async function openBook(book, jumpChapter = null) {
     }, 15000);
     persistDB();
   } catch (err) {
-    showToast(`打开失败：${err.message}`);
+    showToast(t(`打开失败：${err.message}`, `Failed to open: ${err.message}`));
   }
 }
 
@@ -971,7 +1009,7 @@ function setComicFullscreen(enable) {
     if (el) el.style.display = comicState.fullscreen ? 'none' : '';
   });
   const fsBtn = document.getElementById('comic-hud-fs');
-  if (fsBtn) fsBtn.textContent = comicState.fullscreen ? '退出全屏 (F)' : '全屏 (F)';
+  if (fsBtn) fsBtn.textContent = comicState.fullscreen ? t('退出全屏 (F)', 'Exit Fullscreen (F)') : t('全屏 (F)', 'Fullscreen (F)');
 }
 
 function renderComicCanvas() {
@@ -1010,15 +1048,15 @@ function renderComicCanvas() {
         <span style="min-width:64px;text-align:center;font-variant-numeric:tabular-nums;">${label}</span>
         <button id="comic-hud-next" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 6px;">▶</button>
         <span style="opacity:.25">|</span>
-        <button id="comic-hud-twoup" style="background:${comicState.twoUp ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.twoUp ? '双页' : '单页'}</button>
-        <button id="comic-hud-rtl" style="background:${comicState.mangaRTL ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.mangaRTL ? '右→左' : '左→右'}</button>
+        <button id="comic-hud-twoup" style="background:${comicState.twoUp ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.twoUp ? t('双页', 'Two-Page') : t('单页', 'Single')}</button>
+        <button id="comic-hud-rtl" style="background:${comicState.mangaRTL ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.mangaRTL ? t('右→左', 'R→L') : t('左→右', 'L→R')}</button>
         <span style="opacity:.25">|</span>
         <button id="comic-hud-zout" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 5px;">－</button>
         <button id="comic-hud-zoom" style="background:none;border:none;color:#fff;cursor:pointer;min-width:40px;">${Math.round(comicState.zoom * 100)}%</button>
         <button id="comic-hud-zin" style="background:none;border:none;color:#fff;cursor:pointer;padding:2px 5px;">＋</button>
         <span style="opacity:.25">|</span>
-        <button id="comic-hud-wheel" style="background:rgba(255,255,255,0.10);border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.wheelZoom ? '滚轮:缩放' : '滚轮:翻页'}</button>
-        <button id="comic-hud-fs" style="background:rgba(255,255,255,0.14);border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.fullscreen ? '退出全屏 (F)' : '全屏 (F)'}</button>
+        <button id="comic-hud-wheel" style="background:rgba(255,255,255,0.10);border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.wheelZoom ? t('滚轮:缩放', 'Wheel: Zoom') : t('滚轮:翻页', 'Wheel: Page')}</button>
+        <button id="comic-hud-fs" style="background:rgba(255,255,255,0.14);border:none;color:#fff;cursor:pointer;padding:3px 8px;border-radius:999px;">${comicState.fullscreen ? t('退出全屏 (F)', 'Exit Fullscreen (F)') : t('全屏 (F)', 'Fullscreen (F)')}</button>
       </div>
     </div>`;
 
@@ -1221,11 +1259,11 @@ function recalcPages() {
 function triggerChapterBoundary(forward, force = false) {
   const dir = forward ? 1 : -1;
   if (forward && currentChapterIndex >= currentChapters.length - 1) {
-    showToast('已经是全书最后一章');
+    showToast(t('已经是全书最后一章', 'Last chapter of the book'));
     return;
   }
   if (!forward && currentChapterIndex <= 0) {
-    showToast('已经是第一章');
+    showToast(t('已经是第一章', 'First chapter of the book'));
     return;
   }
   if (force || boundaryArmedDir === dir) {
@@ -1238,7 +1276,9 @@ function triggerChapterBoundary(forward, force = false) {
   boundaryArmedDir = dir;
   clearTimeout(boundaryArmTimer);
   boundaryArmTimer = setTimeout(() => { boundaryArmedDir = 0; }, 2500);
-  showToast(forward ? '已到本章末尾 · 再翻一次或用力滑动进入下一章' : '已到本章开头 · 再翻一次或用力滑动返回上一章');
+  showToast(forward
+    ? t('已到本章末尾 · 再翻一次或用力滑动进入下一章', 'End of chapter · Turn again for next chapter')
+    : t('已到本章开头 · 再翻一次或用力滑动返回上一章', 'Start of chapter · Turn again for previous chapter'));
 }
 
 function goToPage(index, smooth = true, forceBoundary = false) {
@@ -1361,7 +1401,7 @@ function addHighlight(quote, note = '', color = 'yellow') {
   });
   persistDB();
   applyHighlightsToDOM();
-  showToast(note ? '已保存划线与批注' : '已添加划线');
+  showToast(note ? t('已保存划线与批注', 'Saved highlight & note') : t('已添加划线', 'Highlight added'));
 }
 
 function updateBookmarkButton() {
@@ -1375,7 +1415,7 @@ function toggleBookmark() {
   const idx = db.bookmarks.findIndex(b => b.bookId === currentBook.id && b.chapterIndex === currentChapterIndex);
   if (idx !== -1) {
     db.bookmarks.splice(idx, 1);
-    showToast('已取消书签');
+    showToast(t('已取消书签', 'Bookmark removed'));
   } else {
     db.bookmarks.unshift({
       id: crypto.randomUUID(),
@@ -1385,7 +1425,7 @@ function toggleBookmark() {
       excerpt: (currentChapters[currentChapterIndex]?.text || '').slice(0, 60),
       createdAt: Date.now()
     });
-    showToast('已添加书签');
+    showToast(t('已添加书签', 'Bookmark added'));
   }
   persistDB();
   updateBookmarkButton();
@@ -1698,9 +1738,9 @@ function curatedWindowsVoices() {
     const isNeural = /natural|neural|xiaoxiao|yunxi|xiaoyi|yunjian/i.test(v.name);
     let label = v.name.replace(/^Microsoft\s+/i, '');
     if (isZh) {
-      label = `中文 · ${label}${isNeural ? '（自然）' : ''}`;
+      label = t(`中文 · ${label}${isNeural ? '（自然）' : ''}`, `Chinese · ${label}${isNeural ? ' (Natural)' : ''}`);
     } else {
-      label = `英文 · ${label}（仅读英文书）`;
+      label = t(`英文 · ${label}（仅读英文书）`, `English · ${label} (English books only)`);
     }
     const rank = isZh ? (isNeural ? 0 : 1) : (isNeural ? 2 : 3);
     return { voice: v, uri: v.voiceURI, label, isZh, rank };
@@ -1736,7 +1776,7 @@ function getCustomTTSConfig() {
 }
 
 async function fetchCustomTTSBlob(text, cfg) {
-  if (!cfg.url) throw new Error('请先填写自定义 TTS 接口地址');
+  if (!cfg.url) throw new Error(t('请先填写自定义 TTS 接口地址', 'Please enter a Custom TTS endpoint URL'));
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers['Authorization'] = `Bearer ${cfg.apiKey}`;
   const resp = await fetch(cfg.url, {
@@ -1755,7 +1795,7 @@ async function fetchCustomTTSBlob(text, cfg) {
     throw new Error(`HTTP ${resp.status}${errText ? '：' + errText.slice(0, 80) : ''}`);
   }
   const blob = await resp.blob();
-  if (!blob || blob.size < 64) throw new Error('接口未返回有效音频数据');
+  if (!blob || blob.size < 64) throw new Error(t('接口未返回有效音频数据', 'Endpoint did not return valid audio data'));
   return blob;
 }
 
@@ -2055,12 +2095,12 @@ function speakCurrentWithCustomTTS(spokenText, idx, token) {
     };
     audio.onerror = () => {
       if (speech.generation !== token) return;
-      showToast('自定义 TTS 音频播放失败');
+      showToast(t('自定义 TTS 音频播放失败', 'Custom TTS playback failed'));
       pauseSpeech();
     };
     audio.play().catch((err) => {
       if (speech.generation !== token) return;
-      showToast('自定义 TTS 播放失败：' + (err?.message || err));
+      showToast(t('自定义 TTS 播放失败：', 'Custom TTS playback error: ') + (err?.message || err));
       pauseSpeech();
     });
 
@@ -2090,7 +2130,7 @@ function speakCurrentWithCustomTTS(spokenText, idx, token) {
     .then(playBlob)
     .catch((err) => {
       if (speech.generation !== token) return;
-      showToast('自定义 TTS 请求失败：' + (err?.message || err));
+      showToast(t('自定义 TTS 请求失败：', 'Custom TTS request failed: ') + (err?.message || err));
       pauseSpeech();
     });
 }
@@ -2144,7 +2184,7 @@ function toggleSpeechWithResume() {
   const savedIdx = currentBook.lastSpokenSentenceIndex || 0;
   if (savedChap === currentChapterIndex && savedIdx > 0) {
     startSpeech(currentChapterIndex, null, savedIdx);
-    showToast(`已从上次朗读的第 ${savedIdx + 1} 句继续`);
+    showToast(t(`已从上次朗读的第 ${savedIdx + 1} 句继续`, `Resumed from sentence ${savedIdx + 1}`));
   } else {
     startSpeech(currentChapterIndex, null, 0);
   }
@@ -2153,7 +2193,7 @@ function toggleSpeechWithResume() {
 function handleSpeechChapterEnd() {
   if (speech.sleepOption === -1) {
     stopSpeech(true);
-    showToast('本章朗读结束，已自动停止');
+    showToast(t('本章朗读结束，已自动停止', 'Finished chapter — speech stopped'));
     return;
   }
   if (speech.spokenChapterIndex + 1 < currentChapters.length) {
@@ -2167,7 +2207,7 @@ function handleSpeechChapterEnd() {
     speech.autoFollow = wasFollowing;
   } else {
     stopSpeech(true);
-    showToast('全书朗读完成');
+    showToast(t('全书朗读完成', 'Finished reading book aloud'));
   }
 }
 
@@ -2177,13 +2217,13 @@ function configureSleepTimer() {
   if (speech.sleepOption > 0) {
     speech.sleepTimerId = setTimeout(() => {
       stopSpeech(true);
-      showToast('定时停止已到，已暂停朗读');
+      showToast(t('定时停止已到，已暂停朗读', 'Sleep timer ended — speech paused'));
     }, speech.sleepOption * 60 * 1000);
   }
 }
 
 function updateSpeechUI(sentence) {
-  $('speech-sentence-btn').textContent = sentence || '准备朗读…';
+  $('speech-sentence-btn').textContent = sentence || t('准备朗读…', 'Preparing speech…');
   $('speech-play-pause').textContent = speech.state === 'playing' ? '⏸' : '▶';
   $('speech-counter').textContent = `${speech.index + 1}/${Math.max(speech.segments.length, 1)}`;
   $('btn-speech').classList.toggle('active', speech.state !== 'idle');
@@ -2241,7 +2281,7 @@ function closeModal() {
 }
 
 function showTOCPanel() {
-  openModal('目录', (body) => {
+  openModal(t('目录', 'Table of Contents'), (body) => {
     currentChapters.forEach((c, idx) => {
       const btn = document.createElement('button');
       btn.className = `toc-item${idx === currentChapterIndex ? ' active' : ''}`;
@@ -2257,10 +2297,10 @@ function showTOCPanel() {
 }
 
 function showSearchPanel() {
-  openModal('全书搜索', (body) => {
+  openModal(t('全书搜索', 'Search in Book'), (body) => {
     const row = document.createElement('div');
     row.className = 'slider-row';
-    row.innerHTML = `<input id="modal-search-input" type="search" placeholder="输入中英文关键词回车搜索…" style="flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;" /><button id="modal-search-go" class="primary-btn">搜索</button>`;
+    row.innerHTML = `<input id="modal-search-input" type="search" placeholder="${t('输入中英文关键词回车搜索…', 'Enter keywords and press Enter…')}" style="flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;" /><button id="modal-search-go" class="primary-btn">${t('搜索', 'Search')}</button>`;
     const results = document.createElement('div');
     results.style.display = 'flex';
     results.style.flexDirection = 'column';
@@ -2290,7 +2330,7 @@ function showSearchPanel() {
           results.appendChild(item);
         }
       });
-      if (count === 0) results.innerHTML = `<div style="color:#6b7280;text-align:center;padding:24px;">未找到匹配内容</div>`;
+      if (count === 0) results.innerHTML = `<div style="color:#6b7280;text-align:center;padding:24px;">${t('未找到匹配内容', 'No matching results')}</div>`;
     };
     row.querySelector('#modal-search-go').onclick = run;
     row.querySelector('#modal-search-input').onkeydown = (e) => { if (e.key === 'Enter') run(); };
@@ -2320,28 +2360,30 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
     exportBtn.className = 'primary-btn';
     exportBtn.style.flex = '1';
     exportBtn.textContent = isSelecting
-      ? `📄 导出已选(${selectedIds.size}) 条笔记 (.md)`
-      : '📄 导出全书笔记为 Markdown (.md)';
+      ? t(`📄 导出已选(${selectedIds.size}) 条笔记 (.md)`, `📄 Export Selected (${selectedIds.size}) (.md)`)
+      : t('📄 导出全书笔记为 Markdown (.md)', '📄 Export Book Notes as Markdown (.md)');
     exportBtn.disabled = isSelecting ? selectedIds.size === 0 : (hList.length === 0 && bList.length === 0);
     exportBtn.onclick = async () => {
       const targetHighlights = isSelecting ? hList.filter(h => selectedIds.has(h.id)) : hList;
       const targetBookmarks = isSelecting ? [] : bList;
-      const lines = [`# ${currentBook.title} — 阅声笔记`, ''];
+      const lines = [t(`# ${currentBook.title} — 阅声笔记`, `# ${currentBook.title} — EchoRead Notes`), ''];
       if (targetHighlights.length) {
-        lines.push('## 划线与批注', '');
+        lines.push(t('## 划线与批注', '## Highlights & Notes'), '');
         for (const h of targetHighlights) {
           lines.push(`### ${h.chapterTitle}`, `> ${h.quote}`);
-          if (h.note) lines.push('', `**批注**：${h.note}`);
+          if (h.note) lines.push('', `${t('**批注**：', '**Note**: ')}${h.note}`);
           lines.push('');
         }
       }
       if (targetBookmarks.length) {
-        lines.push('## 书签', '');
-        for (const b of targetBookmarks) lines.push(`- **${b.chapterTitle}**：${b.excerpt}`);
+        lines.push(t('## 书签', '## Bookmarks'), '');
+        for (const b of targetBookmarks) lines.push(`- **${b.chapterTitle}**: ${b.excerpt}`);
       }
       const res = await window.echoAPI.exportMarkdown({ title: currentBook.title, markdown: lines.join('\n') });
       if (res.saved) {
-        showToast(isSelecting ? `已导出选中的 ${targetHighlights.length} 条笔记` : '已导出 Markdown 笔记文件');
+        showToast(isSelecting
+          ? t(`已导出选中的 ${targetHighlights.length} 条笔记`, `Exported ${targetHighlights.length} selected note(s)`)
+          : t('已导出 Markdown 笔记文件', 'Exported Markdown notes'));
       }
     };
     actionRow.appendChild(exportBtn);
@@ -2349,7 +2391,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
     if (hList.length > 0) {
       const selBtn = document.createElement('button');
       selBtn.className = 'ghost-btn';
-      selBtn.textContent = isSelecting ? '完成' : '多选';
+      selBtn.textContent = isSelecting ? t('完成', 'Done') : t('多选', 'Select');
       selBtn.onclick = () => {
         isSelecting = !isSelecting;
         if (!isSelecting) selectedIds.clear();
@@ -2365,7 +2407,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
 
       const allBtn = document.createElement('button');
       allBtn.className = 'ghost-btn small';
-      allBtn.textContent = '全选';
+      allBtn.textContent = t('全选', 'Select All');
       allBtn.onclick = () => {
         hList.forEach(h => selectedIds.add(h.id));
         renderPanel(body);
@@ -2373,7 +2415,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
 
       const invBtn = document.createElement('button');
       invBtn.className = 'ghost-btn small';
-      invBtn.textContent = '反选';
+      invBtn.textContent = t('反选', 'Invert');
       invBtn.onclick = () => {
         hList.forEach(h => {
           if (selectedIds.has(h.id)) selectedIds.delete(h.id);
@@ -2388,7 +2430,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
       const delBatchBtn = document.createElement('button');
       delBatchBtn.className = 'ghost-btn small';
       delBatchBtn.style.color = '#dc2626';
-      delBatchBtn.textContent = `删除已选(${selectedIds.size})`;
+      delBatchBtn.textContent = t(`删除已选(${selectedIds.size})`, `Delete (${selectedIds.size})`);
       delBatchBtn.disabled = selectedIds.size === 0;
       delBatchBtn.onclick = () => {
         if (!selectedIds.size) return;
@@ -2398,7 +2440,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
         isSelecting = false;
         persistDB();
         applyHighlightsToDOM();
-        showToast(`已删除 ${count} 条笔记`);
+        showToast(t(`已删除 ${count} 条笔记`, `Deleted ${count} note(s)`));
         renderPanel(body);
       };
 
@@ -2408,13 +2450,13 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
 
     const hTitle = document.createElement('div');
     hTitle.className = 'settings-label';
-    hTitle.textContent = `划线与批注（${hList.length}）`;
+    hTitle.textContent = t(`划线与批注（${hList.length}）`, `Highlights & Notes (${hList.length})`);
     body.appendChild(hTitle);
 
     if (!hList.length) {
       const p = document.createElement('div');
       p.style.cssText = 'font-size:13px;color:#6b7280;';
-      p.textContent = '在正文中选中文字即可划线或写批注。';
+      p.textContent = t('在正文中选中文字即可划线或写批注。', 'Select text in the book to highlight or add a note.');
       body.appendChild(p);
     } else {
       for (const h of hList) {
@@ -2431,8 +2473,8 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
               <span>${escapeHtml(h.chapterTitle)}</span>
             </span>
             ${isSelecting ? '' : `<span style="display:inline-flex;gap:6px;">
-              <button class="ghost-btn small btn-edit-note">编辑</button>
-              <button class="ghost-btn small btn-del-note" style="color:#dc2626">删除</button>
+              <button class="ghost-btn small btn-edit-note">${t('编辑', 'Edit')}</button>
+              <button class="ghost-btn small btn-del-note" style="color:#dc2626">${t('删除', 'Delete')}</button>
             </span>`}
           </div>
           <div class="note-quote">${escapeHtml(h.quote)}</div>
@@ -2471,7 +2513,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
 
     const bTitle = document.createElement('div');
     bTitle.className = 'settings-label';
-    bTitle.textContent = `书签（${bList.length}）`;
+    bTitle.textContent = t(`书签（${bList.length}）`, `Bookmarks (${bList.length})`);
     body.appendChild(bTitle);
     for (const b of bList) {
       const btn = document.createElement('button');
@@ -2486,11 +2528,11 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
     }
   };
 
-  openModal('划线、批注与书签', (body) => renderPanel(body));
+  openModal(t('划线、批注与书签', 'Highlights, Notes & Bookmarks'), (body) => renderPanel(body));
 }
 
 function showNoteEditor(quote, existing = null) {
-  openModal(existing ? '编辑批注与划线' : '添加划线与批注', (body) => {
+  openModal(existing ? t('编辑批注与划线', 'Edit Highlight & Note') : t('添加划线与批注', 'Add Highlight & Note'), (body) => {
     let color = existing ? existing.color : 'yellow';
     const qBox = document.createElement('div');
     qBox.className = 'note-quote';
@@ -2512,7 +2554,7 @@ function showNoteEditor(quote, existing = null) {
 
     const ta = document.createElement('textarea');
     ta.rows = 4;
-    ta.placeholder = '写下你的想法或批注…';
+    ta.placeholder = t('写下你的想法或批注…', 'Write your thoughts or note…');
     ta.value = existing ? existing.note : '';
     ta.style.cssText = 'width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-family:inherit;font-size:14px;';
 
@@ -2522,26 +2564,26 @@ function showNoteEditor(quote, existing = null) {
       const del = document.createElement('button');
       del.className = 'secondary-btn';
       del.style.color = '#dc2626';
-      del.textContent = '删除划线';
+      del.textContent = t('删除划线', 'Delete Highlight');
       del.onclick = () => {
         db.highlights = db.highlights.filter(x => x.id !== existing.id);
         persistDB();
         applyHighlightsToDOM();
         closeModal();
-        showToast('已删除划线');
+        showToast(t('已删除划线', 'Highlight deleted'));
       };
       btnRow.appendChild(del);
     }
     const save = document.createElement('button');
     save.className = 'primary-btn';
-    save.textContent = '保存';
+    save.textContent = t('保存', 'Save');
     save.onclick = () => {
       if (existing) {
         existing.note = ta.value.trim();
         existing.color = color;
         persistDB();
         applyHighlightsToDOM();
-        showToast('已更新批注');
+        showToast(t('已更新批注', 'Note updated'));
       } else {
         addHighlight(quote, ta.value, color);
       }
@@ -2901,30 +2943,30 @@ function showSettingsPanel() {
     // 5. 关于与更新
     const gAbout = document.createElement('div');
     gAbout.className = 'settings-group';
-    gAbout.innerHTML = `<div class="settings-label">关于与更新</div>`;
+    gAbout.innerHTML = `<div class="settings-label">${t('关于与更新', 'About & Updates')}</div>`;
     const aboutRow = document.createElement('div');
     aboutRow.className = 'slider-row';
-    aboutRow.innerHTML = `<span>当前版本 <b id="lbl-version">…</b></span>`;
+    aboutRow.innerHTML = `<span>${t('当前版本', 'Version')} <b id="lbl-version">…</b></span>`;
     const checkBtn = document.createElement('button');
     checkBtn.className = 'chip-btn';
     checkBtn.id = 'btn-check-update';
-    checkBtn.textContent = '检查更新';
+    checkBtn.textContent = t('检查更新', 'Check for Updates');
     aboutRow.appendChild(checkBtn);
     gAbout.appendChild(aboutRow);
     body.appendChild(gAbout);
 
     window.echoAPI.getAppVersion().then((v) => {
       const el = $('lbl-version');
-      if (el) el.textContent = v || '未知';
+      if (el) el.textContent = v || t('未知', 'Unknown');
     });
     checkBtn.onclick = async () => {
-      checkBtn.textContent = '检查中…';
+      checkBtn.textContent = t('检查中…', 'Checking…');
       const res = await window.echoAPI.checkForUpdates();
-      checkBtn.textContent = '检查更新';
-      if (res && res.state === 'available') showToast(`发现新版本 ${res.version}，正在下载…`);
-      else if (res && res.state === 'not-available') showToast('当前已是最新版本');
-      else if (res && res.state === 'dev') showToast(res.message || '开发模式不检查更新');
-      else if (res && res.state === 'error') showToast(`检查失败：${res.message || '网络错误'}`);
+      checkBtn.textContent = t('检查更新', 'Check for Updates');
+      if (res && res.state === 'available') showToast(t(`发现新版本 ${res.version}，正在下载…`, `Update ${res.version} found, downloading…`));
+      else if (res && res.state === 'not-available') showToast(t('当前已是最新版本', 'You are up to date'));
+      else if (res && res.state === 'dev') showToast(res.message || t('开发模式不检查更新', 'Updates disabled in dev mode'));
+      else if (res && res.state === 'error') showToast(t(`检查失败：${res.message || '网络错误'}`, `Update check failed: ${res.message || 'Network error'}`));
     };
   });
 }
@@ -2991,7 +3033,7 @@ function wireEvents() {
   }
 
   $('btn-new-collection').onclick = () => {
-    const name = prompt('输入新分组名称：');
+    const name = prompt(t('输入新分组名称：', 'Enter new collection name:'));
     if (name && name.trim() && name.trim() !== '默认分组' && !db.collections.includes(name.trim())) {
       db.collections.push(name.trim());
       persistDB();
@@ -3004,9 +3046,12 @@ function wireEvents() {
     const res = await window.echoAPI.importDialog(activeCol);
     if (res.imported > 0 || res.skipped > 0) {
       await refreshLibrary();
-      showToast(`已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`);
+      showToast(t(
+        `已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`,
+        `Imported ${res.imported} book(s)${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}`
+      ));
     }
-    if (res.errors.length) showToast(`部分导入失败：${res.errors[0]}`);
+    if (res.errors.length) showToast(t(`部分导入失败：${res.errors[0]}`, `Import error: ${res.errors[0]}`));
   };
   $('btn-import').onclick = doImport;
   $('btn-import-empty').onclick = doImport;
@@ -3017,8 +3062,10 @@ function wireEvents() {
       const res = await window.echoAPI.chooseLibraryFolder();
       if (res && res.changed) {
         await refreshLibrary();
-        const prefix = res.migrated ? `已迁移原书库到「${res.folderName}」` : `已关联「${res.folderName}」`;
-        showToast(`${prefix}${res.added ? `，并扫描上架 ${res.added} 本书` : ''}`);
+        const prefix = res.migrated
+          ? t(`已迁移原书库到「${res.folderName}」`, `Migrated library to "${res.folderName}"`)
+          : t(`已关联「${res.folderName}」`, `Linked "${res.folderName}"`);
+        showToast(`${prefix}${res.added ? t(`，并扫描上架 ${res.added} 本书`, ` and indexed ${res.added} book(s)`) : ''}`);
       }
     };
   }
@@ -3031,22 +3078,22 @@ function wireEvents() {
     scanFolderBtn.onclick = async () => {
       const res = await window.echoAPI.scanLibraryFolder();
       await refreshLibrary();
-      showToast(res && res.added > 0 ? `扫描完成，新增 ${res.added} 本书` : '扫描完成，书库已是最新');
+      showToast(res && res.added > 0 ? t(`扫描完成，新增 ${res.added} 本书`, `Scan complete — added ${res.added} book(s)`) : t('扫描完成，书库已是最新', 'Scan complete — library is up to date'));
     };
   }
   $('btn-backup').onclick = async () => {
     const res = await window.echoAPI.exportBackup();
-    if (res.saved) showToast('已导出完整本地备份 (.zip)');
+    if (res.saved) showToast(t('已导出完整本地备份 (.zip)', 'Exported full local backup (.zip)'));
   };
   $('btn-restore').onclick = async () => {
     try {
       const res = await window.echoAPI.restoreBackup();
       if (res.restored) {
         await refreshLibrary();
-        showToast('已从本地备份恢复书库');
+        showToast(t('已从本地备份恢复书库', 'Restored library from local backup'));
       }
     } catch (err) {
-      showToast(`恢复失败：${err.message}`);
+      showToast(t(`恢复失败：${err.message}`, `Restore failed: ${err.message}`));
     }
   };
 
@@ -3066,14 +3113,17 @@ function wireEvents() {
     if (!paths.length) return;
     const res = await window.echoAPI.importPaths(paths, getActiveCollectionName());
     await refreshLibrary();
-    showToast(`已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`);
+    showToast(t(
+      `已导入 ${res.imported} 本${res.skipped ? `（跳过重复 ${res.skipped} 本）` : ''}`,
+      `Imported ${res.imported} book(s)${res.skipped ? ` (${res.skipped} duplicate skipped)` : ''}`
+    ));
   };
 
   // Reader toolbar
   $('btn-back-library').onclick = closeReader;
   $('btn-toc').onclick = showTOCPanel;
   $('reader-book-title').parentElement.style.cursor = 'pointer';
-  $('reader-book-title').parentElement.title = '点击查看全书章节目录';
+  $('reader-book-title').parentElement.title = t('点击查看全书章节目录', 'Click to view Table of Contents');
   $('reader-book-title').parentElement.onclick = showTOCPanel;
   $('btn-search').onclick = showSearchPanel;
   $('btn-annotations').onclick = showAnnotationsPanel;
@@ -3083,7 +3133,7 @@ function wireEvents() {
     db.settings.pageLayout = db.settings.pageLayout === 'double' ? 'single' : 'double';
     applyReaderSettings();
     persistDB();
-    showToast(db.settings.pageLayout === 'double' ? '已切换为双页排版' : '已切换为单页排版');
+    showToast(db.settings.pageLayout === 'double' ? t('已切换为双页排版', 'Switched to Two-Page layout') : t('已切换为单页排版', 'Switched to Single-Page layout'));
   };
   $('btn-settings').onclick = showSettingsPanel;
 
@@ -3209,7 +3259,7 @@ function wireEvents() {
       $('selection-bar').classList.add('hidden');
     } else if (action.type === 'copy') {
       navigator.clipboard?.writeText(action.quote);
-      showToast('已复制选中文字');
+      showToast(t('已复制选中文字', 'Copied selected text'));
     }
   });
 
@@ -3236,7 +3286,7 @@ function wireEvents() {
     navigator.clipboard?.writeText(selectedQuote);
     window.getSelection()?.removeAllRanges();
     $('selection-bar').classList.add('hidden');
-    showToast('已复制选中文字');
+    showToast(t('已复制选中文字', 'Copied selected text'));
   };
 
   // Reader click (lightbox, edit highlight, edge flip, chrome toggle)
@@ -3405,10 +3455,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (window.echoAPI && window.echoAPI.onUpdateStatus) {
     window.echoAPI.onUpdateStatus((s) => {
       if (!s) return;
-      if (s.state === 'available') showToast(`发现新版本 ${s.version}，正在下载…`);
-      else if (s.state === 'downloading') showToast(`下载更新中 ${s.percent}%`);
-      else if (s.state === 'downloaded') showToast('更新已下载，重启后安装');
-      else if (s.state === 'not-available') showToast('当前已是最新版本');
+      if (s.state === 'available') showToast(t(`发现新版本 ${s.version}，正在下载…`, `Update ${s.version} found, downloading…`));
+      else if (s.state === 'downloading') showToast(t(`下载更新中 ${s.percent}%`, `Downloading update ${s.percent}%`));
+      else if (s.state === 'downloaded') showToast(t('更新已下载，重启后安装', 'Update downloaded — restart to install'));
+      else if (s.state === 'not-available') showToast(t('当前已是最新版本', 'You are up to date'));
     });
   }
   if ($('btn-lang-toggle')) {

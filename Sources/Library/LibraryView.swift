@@ -1077,7 +1077,7 @@ public struct LibraryView: View {
     private func backupDefaultFilename() -> String {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd"
-        return "阅声备份-\(fmt.string(from: Date())).zip"
+        return "\(L10n.t("阅声备份", "EchoRead-Backup"))-\(fmt.string(from: Date())).zip"
     }
 
     private var emptyStateView: some View {

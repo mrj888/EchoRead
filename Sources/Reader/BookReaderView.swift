@@ -154,7 +154,7 @@ public struct BookReaderView: View {
             return epub.chapters[chapterIndex].title
         }
         if let pdf {
-            return "第 \(pdfPageIndex + 1) / \(max(pdf.pageCount, 1)) 页"
+            return L10n.t("第 \(pdfPageIndex + 1) / \(max(pdf.pageCount, 1)) 页", "Page \(pdfPageIndex + 1) / \(max(pdf.pageCount, 1))")
         }
         return book.title
     }
@@ -345,7 +345,7 @@ public struct BookReaderView: View {
             isPresented: $showMarkdownExporter,
             document: exportMarkdownDoc,
             contentType: .plainText,
-            defaultFilename: "\(book.title)-阅声笔记.md"
+            defaultFilename: "\(book.title)\(L10n.t("-阅声笔记.md", "-EchoRead-Notes.md"))"
         ) { result in
             switch result {
             case .success: showToast(L10n.t("已导出 Markdown 笔记文件", "Exported Markdown notes"))
@@ -458,7 +458,7 @@ public struct BookReaderView: View {
         let md = buildExportMarkdown()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
-        panel.nameFieldStringValue = "\(book.title)-阅声笔记.md"
+        panel.nameFieldStringValue = "\(book.title)\(L10n.t("-阅声笔记.md", "-EchoRead-Notes.md"))"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             do {
@@ -1888,8 +1888,8 @@ public struct BookReaderView: View {
                             .foregroundStyle(chapterIndex < epub.chapters.count - 1 ? settings.theme.textColor : settings.theme.textColor.opacity(0.3))
 
                         Text(settings.effectivePaginated
-                             ? "第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · \(progressPercent)%"
-                             : "本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%")
+                             ? L10n.t("第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · \(progressPercent)%", "Page \(currentPageInChapter)/\(totalPagesInChapter) · \(progressPercent)%")
+                             : L10n.t("本章约 \(estimatedChapterMinutes) 分钟 · \(progressPercent)%", "~\(estimatedChapterMinutes) min left · \(progressPercent)%"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(settings.theme.textColor.opacity(0.7))
                             .fixedSize()
@@ -2999,12 +2999,12 @@ public struct BookReaderView: View {
 
     private var footerStatusText: String {
         if let pdf {
-            return "第 \(pdfPageIndex + 1)/\(max(pdf.pageCount, 1)) 页 · 全书 \(progressPercent)%"
+            return L10n.t("第 \(pdfPageIndex + 1)/\(max(pdf.pageCount, 1)) 页 · 全书 \(progressPercent)%", "Page \(pdfPageIndex + 1)/\(max(pdf.pageCount, 1)) · \(progressPercent)%")
         }
         if settings.effectivePaginated {
-            return "第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · 全书 \(progressPercent)%"
+            return L10n.t("第 \(currentPageInChapter)/\(totalPagesInChapter) 页 · 全书 \(progressPercent)%", "Page \(currentPageInChapter)/\(totalPagesInChapter) · \(progressPercent)%")
         }
-        return "本章约 \(estimatedChapterMinutes) 分钟 · 全书 \(progressPercent)%"
+        return L10n.t("本章约 \(estimatedChapterMinutes) 分钟 · 全书 \(progressPercent)%", "~\(estimatedChapterMinutes) min · \(progressPercent)%")
     }
 
     // MARK: - Sheets
@@ -5206,7 +5206,7 @@ public struct BookReaderView: View {
         }
         let panel = NSSavePanel()
         panel.title = L10n.t("保存当前页为高清图片", "Save Page as PNG")
-        panel.nameFieldStringValue = "\(book.title)-第\(pageIndex + 1)页.png"
+        panel.nameFieldStringValue = "\(book.title)\(L10n.t("-第\(pageIndex + 1)页.png", "-Page-\(pageIndex + 1).png"))"
         panel.allowedContentTypes = [.png]
         if panel.runModal() == .OK, let url = panel.url {
             do {
@@ -5513,7 +5513,7 @@ public struct BookReaderView: View {
                 if let index = try? SearchIndex() {
                     try? index.insert(text)
                     if let matched = try? index.search(q), let first = matched.first {
-                        results.append(SearchHit(chapterIndex: idx, chapterTitle: "第 \(idx + 1) 页", snippet: String(first.prefix(120))))
+                        results.append(SearchHit(chapterIndex: idx, chapterTitle: L10n.t("第 \(idx + 1) 页", "Page \(idx + 1)"), snippet: String(first.prefix(120))))
                     }
                 }
             }

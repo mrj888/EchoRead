@@ -178,7 +178,7 @@ object PdfTextExtractor {
                         if (idx < 0) break
                         val s = (idx - 16).coerceAtLeast(0)
                         val e = (idx + needle.length + 28).coerceAtMost(text.length)
-                        hits.add(Triple(oneBased - 1, "第 $oneBased 页", text.substring(s, e)))
+                        hits.add(Triple(oneBased - 1, L10n.t("第 $oneBased 页", "Page $oneBased"), text.substring(s, e)))
                         from = idx + needle.length
                     }
                 }

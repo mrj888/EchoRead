@@ -316,7 +316,43 @@ async function run() {
       }
     }
 
-    console.log(`ALL 16 FORMATS + PDF TEXT/CMAP + MILI-TTS 24kHz OFFLINE TTS + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) + WINDOWS SPEECH/SELECTION TESTS PASSED!`);
+    // 19. Verify English localization completeness in Windows renderer (app.js + index.html)
+    const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+    const applyStart = appSrc.indexOf('function applyLanguageToDOM()');
+    const applyEnd = appSrc.indexOf('const FONT_SIZE_STEPS');
+    assert.ok(applyStart > 0 && applyEnd > applyStart, 'applyLanguageToDOM must exist');
+    const applyFnBody = appSrc.slice(applyStart, applyEnd);
+    const requiredI18nIds = [
+      'nav-item[data-nav="ungrouped"]',
+      'library-filter',
+      'library-sort',
+      'btn-view-toggle',
+      'btn-select-mode',
+      'batch-select-all',
+      'batch-move',
+      'batch-delete',
+      'batch-done',
+      'speech-close',
+      'speech-prev',
+      'speech-play-pause',
+      'speech-next',
+      'speech-speed',
+      'speech-voice',
+      'speech-sleep',
+      'btn-prev-page',
+      'btn-next-page',
+      'modal-close'
+    ];
+    for (const id of requiredI18nIds) {
+      assert.ok(applyFnBody.includes(id), `applyLanguageToDOM must localize "${id}" for English UI`);
+    }
+    for (const mv of offlineTts.BUILT_IN_VOICES) {
+      assert.ok(mv.shortNameEn && !/[\u4e00-\u9fff]/.test(mv.shortNameEn), `Voice ${mv.id} needs clean English shortNameEn`);
+      assert.ok(mv.subtitleEn && !/[\u4e00-\u9fff]/.test(mv.subtitleEn), `Voice ${mv.id} needs clean English subtitleEn`);
+    }
+    assert.ok(htmlSrc.includes('id="btn-lang-toggle"'), 'Language toggle button must exist in index.html');
+
+    console.log(`ALL 16 FORMATS + PDF TEXT/CMAP + MILI-TTS 24kHz OFFLINE TTS + EN I18N COVERAGE + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) + WINDOWS SPEECH/SELECTION TESTS PASSED!`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

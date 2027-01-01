@@ -106,10 +106,10 @@ public struct HelpGuideView: View {
                 )
                 helpRow(
                     icon: "waveform",
-                    title: L10n.t("免费下载苹果高清中文人声", "Download Free Apple Premium Voices"),
+                    title: L10n.t("内置超轻离线人声（苏晴 / 林溪 / 陆川）", "Built-in Offline Neural Voices (Suqing / Linxi / Luchuan)"),
                     detail: L10n.t(
-                        "Mac：系统设置 → 辅助功能 → 朗读内容 → 系统声音 → 管理声音 → 搜索中文，免费下载「悦 / 丽莲 / 翰（优质）」。\niPhone：设置 → 辅助功能 → 朗读内容 → 声音 → 中文，下载「悦 / 丽莲 / 翰（高品质）」，重启阅声即可使用。",
-                        "macOS: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.\niOS: Settings → Accessibility → Spoken Content → Voices. Download Premium voices for free, then relaunch EchoRead."
+                        "已直接内置 8 MB 中英双语 24 kHz 神经语音模型（含智能多音字识别），无需下载语音包、无需联网，飞行模式开箱即用；也可在「听书音色设置」随时切换到苹果系统声音或自定义 OpenAI 兼容接口。",
+                        "Includes a built-in 8 MB bilingual ZH/EN 24 kHz neural TTS engine with 3 ready-to-use voices (Suqing, Linxi, Luchuan) — zero downloads, works completely offline in airplane mode. You can also switch to Apple system voices or any OpenAI-compatible TTS endpoint anytime."
                     )
                 )
             }

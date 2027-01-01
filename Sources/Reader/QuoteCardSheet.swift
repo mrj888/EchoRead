@@ -930,7 +930,7 @@ public struct QuoteCardSheet: View {
         let safeTitle = payload.bookTitle
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeTitle)-阅声金句.png")
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeTitle)\(L10n.t("-阅声金句.png", "-EchoRead-Quote.png"))")
         try? pngData.write(to: tempURL, options: .atomic)
         let picker = NSSharingServicePicker(items: [tempURL])
         if let anchor = macShareAnchorView {
@@ -954,7 +954,7 @@ public struct QuoteCardSheet: View {
         let safeTitle = payload.bookTitle
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
-        panel.nameFieldStringValue = "\(safeTitle)-阅声金句.png"
+        panel.nameFieldStringValue = "\(safeTitle)\(L10n.t("-阅声金句.png", "-EchoRead-Quote.png"))"
         panel.canCreateDirectories = true
         let finishSave: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let destURL = panel.url else { return }

@@ -137,7 +137,7 @@ fun QuoteShareCardSheet(
             ) {
                 Image(
                     bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = "金句卡片预览",
+                    contentDescription = L10n.t("金句卡片预览", "Quote card preview"),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().padding(10.dp)
                 )
@@ -364,7 +364,7 @@ private fun renderQuoteCardBitmap(
             .setLineSpacing(14f, 1.0f).build()
     }
     val noteLayout = note.takeIf { it.isNotBlank() }?.let {
-        val text = "想法：$it"
+        val text = L10n.t("想法：$it", "Note: $it")
         StaticLayout.Builder.obtain(text, 0, text.length, notePaint, innerW)
             .setLineSpacing(10f, 1.0f).build()
     }
@@ -463,7 +463,7 @@ private fun renderQuoteCardBitmap(
 
     // Real offline QR code via ZXing
     if (includeQr) {
-        val qrPayload = "阅声《$bookTitle》：${quote.take(80)}"
+        val qrPayload = L10n.t("阅声《$bookTitle》：${quote.take(80)}", "EchoRead \"$bookTitle\": ${quote.take(80)}")
         val qrBmp = generateQrBitmap(qrPayload, 132, palette.inkHex, palette.bgHex)
         if (qrBmp != null) {
             canvas.drawBitmap(qrBmp, width - pad - 132f, footerTop + 26f, null)
