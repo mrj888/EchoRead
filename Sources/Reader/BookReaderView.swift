@@ -4390,26 +4390,17 @@ public struct BookReaderView: View {
             .toolbarBackground(settings.theme.sideColor, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             #endif
-            .fileImporter(
-                isPresented: $showVoicePackImporter,
-                allowedContentTypes: [.zip],
-                allowsMultipleSelection: false
-            ) { result in
-                if case .success(let urls) = result, let url = urls.first {
-                    voicePack.importLocalZip(from: url)
-                }
-            }
             }
         }
     }
 
-    /// 专属「听书与语音设置」弹窗：直达离线语音包下载/导入与自定义 `/v1/audio/speech` 接口，100% 统一当前阅读主题配色
+    /// 专属「听书与语音设置」弹窗：直达阅声内置离线人声与自定义 `/v1/audio/speech` 接口，100% 统一当前阅读主题配色
     private var voiceSettingsSheet: some View {
         let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
         let chipFill = settings.theme.textColor.opacity(settings.theme.isDark ? 0.16 : 0.09)
         return VStack(spacing: 0) {
             HStack {
-                Text(L10n.t("听书音色与离线语音包", "Speech & Offline Voices"))
+                Text(L10n.t("听书音色设置", "Speech Voices"))
                     .font(.headline.weight(.semibold))
                     .foregroundStyle(settings.theme.textColor)
                 Spacer()
