@@ -1356,7 +1356,11 @@ fun ReaderScreen(
 
     // TOC + Bookmarks Bottom Sheet
     if (showTocSheet) {
-        ModalBottomSheet(onDismissRequest = { showTocSheet = false }, containerColor = theme.bgColor) {
+        ModalBottomSheet(
+            onDismissRequest = { showTocSheet = false },
+            containerColor = theme.sideColor,
+            contentColor = theme.textColor
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1463,7 +1467,11 @@ fun ReaderScreen(
     if (showNotesSheet) {
         var isSelectingNotes by remember { mutableStateOf(false) }
         var selectedNoteIds by remember { mutableStateOf(setOf<String>()) }
-        ModalBottomSheet(onDismissRequest = { showNotesSheet = false }, containerColor = theme.bgColor) {
+        ModalBottomSheet(
+            onDismissRequest = { showNotesSheet = false },
+            containerColor = theme.sideColor,
+            contentColor = theme.textColor
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1654,7 +1662,11 @@ fun ReaderScreen(
             }
         }
         val matches = if (book.format == "pdf") pdfSearchResults else textMatches
-        ModalBottomSheet(onDismissRequest = { showSearchSheet = false }, containerColor = theme.bgColor) {
+        ModalBottomSheet(
+            onDismissRequest = { showSearchSheet = false },
+            containerColor = theme.sideColor,
+            contentColor = theme.textColor
+        ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
                 OutlinedTextField(
                     value = searchQuery,
@@ -1696,7 +1708,11 @@ fun ReaderScreen(
             ReaderSpeechController.segmentText(pdfSheetText)
         }
         val activeIdx = if (isSpeechBarVisible && spokenLocationIndex == pdfPageIndex) speechState.currentIndex else -1
-        ModalBottomSheet(onDismissRequest = { showPdfTextSheet = false }, containerColor = theme.bgColor) {
+        ModalBottomSheet(
+            onDismissRequest = { showPdfTextSheet = false },
+            containerColor = theme.sideColor,
+            contentColor = theme.textColor
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1885,6 +1901,7 @@ fun ReaderScreen(
             bookAuthor = book.author,
             contextBefore = before,
             contextAfter = after,
+            theme = theme,
             onDismiss = { shareCardHighlight = null }
         )
     }
@@ -1906,6 +1923,9 @@ fun ReaderScreen(
     if (showNoteDialog) {
         AlertDialog(
             onDismissRequest = { showNoteDialog = false },
+            containerColor = theme.sideColor,
+            titleContentColor = theme.textColor,
+            textContentColor = theme.textColor,
             title = { Text(L10n.t("写想法", "Add Note")) },
             text = {
                 Column {

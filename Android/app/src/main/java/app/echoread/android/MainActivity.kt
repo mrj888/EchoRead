@@ -318,6 +318,9 @@ private fun AppUpdateDialog(
         is AppUpdateState.Checking -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
+                containerColor = theme.sideColor,
+                titleContentColor = theme.textColor,
+                textContentColor = theme.textColor,
                 title = { Text(L10n.t("检查更新", "Check for Updates")) },
                 text = {
                     Row(
@@ -337,6 +340,9 @@ private fun AppUpdateDialog(
         is AppUpdateState.UpToDate -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
+                containerColor = theme.sideColor,
+                titleContentColor = theme.textColor,
+                textContentColor = theme.textColor,
                 title = { Text(L10n.t("已是最新版本", "Up to Date")) },
                 text = {
                     Text(
@@ -358,6 +364,9 @@ private fun AppUpdateDialog(
             val sizeMB = "%.1f".format(info.apkSizeBytes / (1024f * 1024f))
             AlertDialog(
                 onDismissRequest = onDismiss,
+                containerColor = theme.sideColor,
+                titleContentColor = theme.textColor,
+                textContentColor = theme.textColor,
                 title = { Text(L10n.t("发现新版本 ${info.tagName}", "Update Available: ${info.tagName}")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,6 +420,9 @@ private fun AppUpdateDialog(
         is AppUpdateState.Downloading -> {
             AlertDialog(
                 onDismissRequest = {},
+                containerColor = theme.sideColor,
+                titleContentColor = theme.textColor,
+                textContentColor = theme.textColor,
                 title = { Text(L10n.t("正在下载 ${state.info.tagName}", "Downloading ${state.info.tagName}")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -433,6 +445,9 @@ private fun AppUpdateDialog(
         is AppUpdateState.ReadyToInstall -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
+                containerColor = theme.sideColor,
+                titleContentColor = theme.textColor,
+                textContentColor = theme.textColor,
                 title = { Text(L10n.t("更新包已就绪", "Update Ready to Install")) },
                 text = {
                     Text(
@@ -467,6 +482,9 @@ private fun AppUpdateDialog(
         is AppUpdateState.Failed -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
+                containerColor = theme.sideColor,
+                titleContentColor = theme.textColor,
+                textContentColor = theme.textColor,
                 title = { Text(L10n.t("更新提示", "Update Notice")) },
                 text = { Text(state.message, fontSize = 12.sp) },
                 confirmButton = {

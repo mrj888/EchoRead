@@ -3169,7 +3169,7 @@ public struct BookReaderView: View {
 
     private var searchSheet: some View {
         macOSOrNavStack {
-            VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 #if os(macOS)
                 HStack(spacing: 10) {
                     Text(L10n.t("全书搜索", "Search"))
@@ -3181,7 +3181,11 @@ public struct BookReaderView: View {
                         .controlSize(.small)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 10)
+                .padding(.vertical, 10)
+                .background(settings.theme.popupColor)
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.1))
+                    .frame(height: 1)
                 #endif
                 HStack {
                     TextField(L10n.t("搜索本书内容（支持中英文）", "Search in book…"), text: $searchQuery)
@@ -3192,7 +3196,7 @@ public struct BookReaderView: View {
                         .tint(settings.theme.accent)
                 }
                 .padding(.horizontal)
-                .padding(.top, 8)
+                .padding(.vertical, 10)
 
                 if isSearching {
                     ProgressView(L10n.t("正在索引与检索…", "Searching…")).padding()
@@ -3214,12 +3218,15 @@ public struct BookReaderView: View {
                                     .foregroundStyle(settings.theme.accent)
                                 Text(hit.snippet)
                                     .font(.subheadline)
+                                    .foregroundStyle(settings.theme.textColor)
                                     .lineLimit(3)
                             }
                             .padding(.vertical, 2)
                         }
                         .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
                     }
+                    .scrollContentBackground(.hidden)
                 }
             }
             #if !os(macOS)
@@ -4409,13 +4416,13 @@ public struct BookReaderView: View {
                     .foregroundStyle(settings.theme.detailColor)
                     .buttonStyle(.plain)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(settings.theme.popupColor)
 
             Rectangle()
-                .fill(settings.theme.textColor.opacity(0.08))
-                .frame(height: 0.5)
+                .fill(settings.theme.textColor.opacity(0.1))
+                .frame(height: 1)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {

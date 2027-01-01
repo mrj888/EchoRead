@@ -334,7 +334,7 @@ function openMoveToCollectionModal(bookIds) {
         ${cols.map(c => `<button type="button" class="secondary-btn full" data-col="${escapeHtml(c)}">📁 ${escapeHtml(c)}</button>`).join('')}
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;">
-        <input id="new-col-inline" type="text" placeholder="${t('或输入新分组名称…', 'Or new collection name…')}" style="flex:1;padding:7px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:13px;" />
+        <input id="new-col-inline" type="text" placeholder="${t('或输入新分组名称…', 'Or new collection name…')}" style="flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg);color:var(--fg);" />
         <button type="button" id="btn-create-and-move" class="primary-btn">${t('新建并移入', 'Create & Move')}</button>
       </div>
     `;
@@ -362,11 +362,11 @@ function openEditBookModal(book) {
       <div style="display:flex;flex-direction:column;gap:12px;">
         <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
           <span>${t('书名', 'Title')}</span>
-          <input id="edit-book-title" type="text" value="${escapeHtml(book.title || '')}" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;" />
+          <input id="edit-book-title" type="text" value="${escapeHtml(book.title || '')}" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--bg);color:var(--fg);" />
         </label>
         <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
           <span>${t('作者', 'Author')}</span>
-          <input id="edit-book-author" type="text" value="${escapeHtml(book.author || '')}" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;" />
+          <input id="edit-book-author" type="text" value="${escapeHtml(book.author || '')}" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--bg);color:var(--fg);" />
         </label>
         <div style="display:flex;align-items:center;justify-content:space-between;padding-top:4px;">
           <button type="button" id="btn-change-cover" class="secondary-btn">🖼 ${t('更换封面图片…', 'Change Cover Image…')}</button>
@@ -2300,7 +2300,7 @@ function showSearchPanel() {
   openModal(t('全书搜索', 'Search in Book'), (body) => {
     const row = document.createElement('div');
     row.className = 'slider-row';
-    row.innerHTML = `<input id="modal-search-input" type="search" placeholder="${t('输入中英文关键词回车搜索…', 'Enter keywords and press Enter…')}" style="flex:1;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;" /><button id="modal-search-go" class="primary-btn">${t('搜索', 'Search')}</button>`;
+    row.innerHTML = `<input id="modal-search-input" type="search" placeholder="${t('输入中英文关键词回车搜索…', 'Enter keywords and press Enter…')}" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);" /><button id="modal-search-go" class="primary-btn">${t('搜索', 'Search')}</button>`;
     const results = document.createElement('div');
     results.style.display = 'flex';
     results.style.flexDirection = 'column';
@@ -2321,7 +2321,7 @@ function showSearchPanel() {
           const snippet = chap.text.slice(start, start + 90).replace(/\s+/g, ' ');
           const item = document.createElement('button');
           item.className = 'toc-item';
-          item.innerHTML = `<div style="font-size:12px;color:#3984ed;font-weight:600">${escapeHtml(chap.title)}</div><div style="font-size:13px;color:#374151">…${escapeHtml(snippet)}…</div>`;
+          item.innerHTML = `<div style="font-size:12px;color:var(--echo-blue);font-weight:600">${escapeHtml(chap.title)}</div><div style="font-size:13px;color:var(--fg);opacity:0.85">…${escapeHtml(snippet)}…</div>`;
           item.onclick = () => {
             currentChapterIndex = idx;
             renderChapter(0);
@@ -2330,7 +2330,7 @@ function showSearchPanel() {
           results.appendChild(item);
         }
       });
-      if (count === 0) results.innerHTML = `<div style="color:#6b7280;text-align:center;padding:24px;">${t('未找到匹配内容', 'No matching results')}</div>`;
+      if (count === 0) results.innerHTML = `<div style="color:var(--muted);text-align:center;padding:24px;">${t('未找到匹配内容', 'No matching results')}</div>`;
     };
     row.querySelector('#modal-search-go').onclick = run;
     row.querySelector('#modal-search-input').onkeydown = (e) => { if (e.key === 'Enter') run(); };
@@ -2455,7 +2455,7 @@ function showAnnotationsPanel(initialSelecting = false, initialSelectedIds = nul
 
     if (!hList.length) {
       const p = document.createElement('div');
-      p.style.cssText = 'font-size:13px;color:#6b7280;';
+      p.style.cssText = 'font-size:13px;color:var(--muted);';
       p.textContent = t('在正文中选中文字即可划线或写批注。', 'Select text in the book to highlight or add a note.');
       body.appendChild(p);
     } else {
@@ -2543,11 +2543,11 @@ function showNoteEditor(quote, existing = null) {
     Object.keys(HL_COLORS).forEach(k => {
       const dot = document.createElement('button');
       dot.className = `hl-dot ${k}`;
-      dot.style.outline = k === color ? '2px solid #1f2329' : 'none';
+      dot.style.outline = k === color ? '2px solid var(--fg)' : 'none';
       dot.onclick = () => {
         color = k;
         colorRow.querySelectorAll('.hl-dot').forEach(d => d.style.outline = 'none');
-        dot.style.outline = '2px solid #1f2329';
+        dot.style.outline = '2px solid var(--fg)';
       };
       colorRow.appendChild(dot);
     });
@@ -2556,7 +2556,7 @@ function showNoteEditor(quote, existing = null) {
     ta.rows = 4;
     ta.placeholder = t('写下你的想法或批注…', 'Write your thoughts or note…');
     ta.value = existing ? existing.note : '';
-    ta.style.cssText = 'width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-family:inherit;font-size:14px;';
+    ta.style.cssText = 'width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);font-family:inherit;font-size:14px;';
 
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;';

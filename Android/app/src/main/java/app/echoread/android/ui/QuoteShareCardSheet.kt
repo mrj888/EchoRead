@@ -86,6 +86,7 @@ fun QuoteShareCardSheet(
     bookAuthor: String,
     contextBefore: String = "",
     contextAfter: String = "",
+    theme: app.echoread.android.core.ReaderTheme = app.echoread.android.core.ReaderTheme.MALT,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -115,7 +116,8 @@ fun QuoteShareCardSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFFF6F2EA)
+        containerColor = theme.sideColor,
+        contentColor = theme.textColor
     ) {
         Column(
             modifier = Modifier
@@ -124,7 +126,7 @@ fun QuoteShareCardSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(L10n.t("金句分享卡片", "Quote Share Card"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2D2822))
+            Text(L10n.t("金句分享卡片", "Quote Share Card"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = theme.textColor)
 
             // Live HD preview
             Box(
@@ -132,7 +134,7 @@ fun QuoteShareCardSheet(
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFE7E1D6)),
+                    .background(theme.bgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Image(

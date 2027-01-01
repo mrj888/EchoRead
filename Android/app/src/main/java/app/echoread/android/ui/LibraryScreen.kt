@@ -595,6 +595,9 @@ fun LibraryScreen(
     bookToManage?.let { target ->
         AlertDialog(
             onDismissRequest = { bookToManage = null },
+            containerColor = theme.sideColor,
+            titleContentColor = theme.textColor,
+            textContentColor = theme.textColor,
             title = { Text(L10n.t("管理书籍", "Manage Book")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -679,6 +682,9 @@ fun LibraryScreen(
     if (showBatchDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showBatchDeleteDialog = false },
+            containerColor = theme.sideColor,
+            titleContentColor = theme.textColor,
+            textContentColor = theme.textColor,
             title = { Text(L10n.t("批量删除 ${selectedBookIds.size} 本书？", "Delete ${selectedBookIds.size} books?")) },
             text = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -703,6 +709,9 @@ fun LibraryScreen(
     if (showNewGroupDialog) {
         AlertDialog(
             onDismissRequest = { showNewGroupDialog = false },
+            containerColor = theme.sideColor,
+            titleContentColor = theme.textColor,
+            textContentColor = theme.textColor,
             title = { Text(L10n.t("新建分组", "New Group")) },
             text = {
                 OutlinedTextField(
@@ -729,6 +738,9 @@ fun LibraryScreen(
     groupToEdit?.let { oldName ->
         AlertDialog(
             onDismissRequest = { groupToEdit = null },
+            containerColor = theme.sideColor,
+            titleContentColor = theme.textColor,
+            textContentColor = theme.textColor,
             title = { Text(L10n.t("管理分组「$oldName」", "Manage Group \"$oldName\"")) },
             text = {
                 OutlinedTextField(

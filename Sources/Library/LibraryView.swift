@@ -363,12 +363,14 @@ public struct LibraryView: View {
             }
         }
         .sheet(item: $editingBook) { book in
+            let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
             NavigationStack {
                 Form {
                     Section(L10n.t("书籍信息", "Book Metadata")) {
                         TextField(L10n.t("书名", "Title"), text: $editBookTitle)
                         TextField(L10n.t("作者", "Author"), text: $editBookAuthor)
                     }
+                    .listRowBackground(cardFill)
                     Section(L10n.t("封面图片", "Cover Image")) {
                         Button {
                             activeImporterMode = .cover
@@ -377,10 +379,19 @@ public struct LibraryView: View {
                             Label(L10n.t("从本地选择新封面…", "Choose New Cover Image…"), systemImage: "photo.on.rectangle")
                         }
                     }
+                    .listRowBackground(cardFill)
                 }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .background(settings.theme.sideColor)
+                .foregroundStyle(settings.theme.textColor)
+                .tint(settings.theme.detailColor)
                 .navigationTitle(L10n.t("编辑书籍信息", "Edit Book"))
                 #if os(macOS)
-                .frame(minWidth: 380, minHeight: 240)
+                .frame(minWidth: 400, minHeight: 260)
+                #else
+                .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -399,6 +410,8 @@ public struct LibraryView: View {
                     }
                 }
             }
+            .background(settings.theme.sideColor)
+            .preferredColorScheme(settings.theme.isDark ? .dark : .light)
         }
         .confirmationDialog(
             L10n.t("确认删除选中的 \(selectedBookIDs.count) 本书？", "Delete \(selectedBookIDs.count) selected books?"),
