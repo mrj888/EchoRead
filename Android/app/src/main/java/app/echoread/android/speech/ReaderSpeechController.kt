@@ -73,7 +73,7 @@ class ReaderSpeechController(private val context: Context) {
     private var currentIdx = 0
     private var isEnglishBook = false
     private var speedMultiplier = 1.0f
-    private var selectedVoiceName: String = ""
+    private var selectedVoiceName: String = if (MiliTtsEngine.isAvailable) MiliTtsEngine.SUQING_VOICE_ID else ""
     private var sleepEndTimeMs: Long? = null
 
     private val _customTTSConfig = MutableStateFlow(CustomTTSConfig.load(context))
@@ -87,18 +87,19 @@ class ReaderSpeechController(private val context: Context) {
     var onSentenceChanged: ((Int) -> Unit)? = null
     var onChapterFinished: (() -> Unit)? = null
 
-    private val _uiState = MutableStateFlow(SpeechUiState())
+    private val _uiState = MutableStateFlow(SpeechUiState(selectedVoiceId = selectedVoiceName))
     val uiState: StateFlow<SpeechUiState> = _uiState.asStateFlow()
 
     init {
         SpeechForegroundService.activeController = this
-        OfflineVoicePackManager.refreshStatus(context)
+        if (MiliTtsEngine.isMiliVoiceId(selectedVoiceName)) {
+            MiliTtsEngine.warmUpIfNeeded(context)
+        }
         initTts()
     }
 
     private fun isExternalVoice(voiceId: String): Boolean =
-        voiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||
-            voiceId == OfflineVoicePackManager.MALE_VOICE_ID ||
+        MiliTtsEngine.isMiliVoiceId(voiceId) ||
             voiceId == CustomTTSClient.VOICE_ID
 
     fun updateCustomTTSConfig(config: CustomTTSConfig) {
@@ -115,6 +116,36 @@ class ReaderSpeechController(private val context: Context) {
             speed = speedMultiplier,
             config = config,
             cacheName = "preview_custom_${System.currentTimeMillis()}.mp3"
+        )
+        withContext(Dispatchers.Main) {
+            stopMediaPlayerOnly()
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(file.absolutePath)
+                prepare()
+                runCatching { playbackParams = PlaybackParams().setSpeed(speedMultiplier.coerceIn(0.5f, 2.0f)) }
+                setOnCompletionListener {
+                    it.release()
+                    if (mediaPlayer === it) mediaPlayer = null
+                    file.delete()
+                }
+                start()
+            }
+            mediaPlayer = mp
+        }
+    }
+
+    suspend fun previewMiliVoice(voiceId: String) {
+        val file = MiliTtsEngine.synthesizeSingleClauseToWavFile(
+            context = context,
+            clause = "你好，欢迎使用阅声内置离线语音，飞行模式也能自然朗读。",
+            voiceId = voiceId,
+            cacheName = "preview_mili_${System.currentTimeMillis()}.wav"
         )
         withContext(Dispatchers.Main) {
             stopMediaPlayerOnly()
@@ -294,14 +325,15 @@ class ReaderSpeechController(private val context: Context) {
     }
 
     fun setVoice(voiceName: String) {
-        selectedVoiceName = voiceName
+        val migrated = MiliTtsEngine.migrateLegacyVoiceId(voiceName)
+        selectedVoiceName = migrated
         clearPrefetchCache()
-        _uiState.value = _uiState.value.copy(selectedVoiceId = voiceName, errorMessage = null)
-        if (voiceName == OfflineVoicePackManager.FEMALE_VOICE_ID || voiceName == OfflineVoicePackManager.MALE_VOICE_ID) {
-            SherpaOnnxEngine.warmUpIfNeeded(context)
-        } else if (voiceName.isNotEmpty() && !isExternalVoice(voiceName)) {
+        _uiState.value = _uiState.value.copy(selectedVoiceId = migrated, errorMessage = null)
+        if (MiliTtsEngine.isMiliVoiceId(migrated)) {
+            MiliTtsEngine.warmUpIfNeeded(context)
+        } else if (migrated.isNotEmpty() && migrated != SYSTEM_AUTO_VOICE_ID && !isExternalVoice(migrated)) {
             try {
-                val match = tts?.voices?.firstOrNull { it.name == voiceName }
+                val match = tts?.voices?.firstOrNull { it.name == migrated }
                 if (match != null) tts?.voice = match
             } catch (_: Exception) {
             }
@@ -353,7 +385,7 @@ class ReaderSpeechController(private val context: Context) {
         inFlightPrefetchDeferred = null
         inFlightPrefetchKey = null
         inFlightPrefetchVoice = null
-        SherpaOnnxEngine.invalidatePendingSynthesis()
+        MiliTtsEngine.invalidatePendingSynthesis()
         prefetchedFiles.values.forEach { runCatching { it.delete() } }
         prefetchedFiles.clear()
     }
@@ -361,23 +393,10 @@ class ReaderSpeechController(private val context: Context) {
     private fun clausesForSentence(sentenceIdx: Int, voiceId: String): List<String> {
         if (sentenceIdx !in segments.indices) return emptyList()
         val raw = segments[sentenceIdx]
-        val isSherpa = voiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||
-            voiceId == OfflineVoicePackManager.MALE_VOICE_ID
-        val isKokoro = isSherpa && OfflineVoicePackManager.isKokoroInstalled(context)
-        // Sherpa Matcha (auto-patched Baker lexicon) & Kokoro use direct Pinyin+IPA lexicons; keep
-        // original Chinese phrases intact so phrase-level lookup is never broken by homophone hacks.
-        val spoken = when {
-            isEnglishBook -> raw
-            isSherpa -> ChinesePolyphoneEngine.normalizeEmbeddedLatin(raw)
-            else -> polyphones.prepareForSpeech(raw)
-        }
+        val spoken = if (isEnglishBook) raw else polyphones.prepareForSpeech(raw)
         if (voiceId == CustomTTSClient.VOICE_ID) return listOf(spoken)
-        val prepared = SherpaOnnxEngine.preprocessForKokoro(spoken)
-        val clauses = if (isKokoro) {
-            SherpaOnnxEngine.splitClausesForKokoro(prepared, maxChars = 36, firstClauseMaxChars = 24)
-        } else {
-            SherpaOnnxEngine.splitClausesForKokoro(prepared, maxChars = 120, firstClauseMaxChars = 120)
-        }
+        val prepared = MiliTtsEngine.preprocessForMili(spoken)
+        val clauses = MiliTtsEngine.splitClausesForMili(prepared)
         return clauses.ifEmpty { listOf(prepared) }
     }
 
@@ -391,12 +410,11 @@ class ReaderSpeechController(private val context: Context) {
                 cacheName = "custom_${key.sentenceIdx}_${System.nanoTime()}.mp3"
             )
         } else {
-            val sid = if (voiceId == OfflineVoicePackManager.MALE_VOICE_ID && OfflineVoicePackManager.isMultiSpeakerInstalled(context)) 1 else 0
-            SherpaOnnxEngine.synthesizeSingleClauseToWavFile(
+            MiliTtsEngine.synthesizeSingleClauseToWavFile(
                 context = context,
                 clause = clauseText,
-                speakerId = sid,
-                cacheName = "sherpa_${sid}_${key.sentenceIdx}_${key.clauseIdx}_${System.nanoTime()}.wav"
+                voiceId = voiceId,
+                cacheName = "mili_${MiliTtsEngine.voiceIndex(voiceId)}_${key.sentenceIdx}_${key.clauseIdx}_${System.nanoTime()}.wav"
             )
         }
     }
@@ -424,16 +442,13 @@ class ReaderSpeechController(private val context: Context) {
         SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, true)
 
         val voiceId = selectedVoiceName
-        val isSherpaVoice = voiceId == OfflineVoicePackManager.FEMALE_VOICE_ID ||
-            voiceId == OfflineVoicePackManager.MALE_VOICE_ID
-        val fallbackToSystemForEnglish = isEnglishBook && isSherpaVoice && !OfflineVoicePackManager.supportsEnglish(context)
-        if (isExternalVoice(voiceId) && !fallbackToSystemForEnglish) {
+        if (isExternalVoice(voiceId)) {
             speakCurrentExternal(spokenText, voiceId, currentIdx, token)
             return
         }
 
         val engine = tts ?: return
-        val customVoice = if (voiceId.isNotEmpty()) {
+        val customVoice = if (voiceId.isNotEmpty() && voiceId != SYSTEM_AUTO_VOICE_ID) {
             try { engine.voices?.firstOrNull { it.name == voiceId } } catch (_: Exception) { null }
         } else null
         val customMatchesLang = customVoice != null && (
@@ -616,6 +631,8 @@ class ReaderSpeechController(private val context: Context) {
     }
 
     companion object {
+        const val SYSTEM_AUTO_VOICE_ID = "system:auto"
+
         private val standalonePageNumRegex = Regex(
             """^\s*(?:[-—–·•\[\(（【]\s*\d{1,5}\s*[-—–·•\]\)）】]|\d{1,5}|\d{1,5}\s*/\s*\d{1,5}|第\s*\d{1,5}\s*页(?:\s*/\s*共?\s*\d{1,5}\s*页)?|[Pp]age\s+\d{1,5}(?:\s+of\s+\d{1,5})?|[ivxlcdmIVXLCDM]{1,6})\s*$"""
         )

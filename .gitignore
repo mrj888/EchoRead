@@ -12,4 +12,9 @@ Android/.gradle/
 Android/.kotlin/
 Android/app/build/
 Android/app/libs/*.aar
+Android/app/src/main/jniLibs/
 Android/local.properties
+
+Rust/echo_mili_tts/target/
+Frameworks/EchoMiliTTS.xcframework/
+Windows/assets/bin/

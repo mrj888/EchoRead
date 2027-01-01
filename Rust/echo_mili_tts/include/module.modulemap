@@ -1,0 +1,4 @@
+module EchoMiliTTS {
+    header "echo_mili_tts.h"
+    export *
+}

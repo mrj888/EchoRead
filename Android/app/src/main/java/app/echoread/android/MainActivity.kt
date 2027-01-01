@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                     applyBrightness(manifest.settings.screenBrightness)
                 }
 
-                // Restore persisted speech voice if available
+                // Restore persisted speech voice if available (auto-migrating legacy sherpa IDs)
                 LaunchedEffect(manifest.settings.speechVoiceName) {
                     if (manifest.settings.speechVoiceName.isNotEmpty()) {
                         speech.setVoice(manifest.settings.speechVoiceName)

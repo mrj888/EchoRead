@@ -1,7 +1,7 @@
 package app.echoread.android
 
 import app.echoread.android.speech.ReaderSpeechController
-import app.echoread.android.speech.SherpaOnnxEngine
+import app.echoread.android.speech.MiliTtsEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -124,30 +124,11 @@ class SpeechFilterTest {
     }
 
     @Test
-    fun isolatesEnglishWordsFromChinesePunctuationForSherpaLexicon() {
-        val out = SherpaOnnxEngine.preprocessForKokoro("拖进阅声（Mac / iPhone / Windows），验证「Markdown」与EPUB/PDF。")
-        assertTrue("Mac should be isolated: $out", out.contains("( Mac ，"))
-        assertTrue("Windows should be isolated: $out", out.contains("， Windows )"))
-        assertTrue("Markdown should be isolated: $out", out.contains("「 Markdown 」"))
-        assertTrue("EPUB and PDF should be isolated: $out", out.contains("EPUB ， PDF"))
-        val apostrophe = SherpaOnnxEngine.preprocessForKokoro("Don't stop reading.")
-        assertTrue("Apostrophe contraction must remain intact: $apostrophe", apostrophe.contains("Don't"))
-    }
-
-    @Test
-    fun splitsMixedChineseEnglishIntoCleanDualTrackRuns() {
-        val r1 = SherpaOnnxEngine.splitBilingualRuns("用来验证 Markdown 渲染与左右翻页是否顺畅。")
-        assertEquals(3, r1.size)
-        assertEquals(false to "用来验证", r1[0])
-        assertEquals(true to "Markdown", r1[1])
-        assertEquals(false to "渲染与左右翻页是否顺畅。", r1[2])
-
-        val r2 = SherpaOnnxEngine.splitBilingualRuns("拖进阅声 ( Mac / iPhone / Windows )，用你最常用的朗读人声")
-        assertEquals(3, r2.size)
-        assertEquals(false, r2[0].first)
-        assertEquals(true, r2[1].first)
-        assertTrue("Expected grouped English run, got: ${r2[1].second}", r2[1].second.contains("Mac") && r2[1].second.contains("Windows"))
-        assertEquals(false, r2[2].first)
+    fun splitsLongChineseParagraphIntoBalancedMiliClauses() {
+        val longText = "欢迎使用阅声离线语音引擎，这是一段用来测试中英双语流畅切分与自动续播的长句子，包含 Markdown 与 EPUB 等多种常见格式。"
+        val clauses = MiliTtsEngine.splitClausesForMili(longText)
+        assertTrue("Expected multiple clauses, got: $clauses", clauses.size >= 2)
+        assertEquals(longText, clauses.joinToString(""))
     }
 
     @Test

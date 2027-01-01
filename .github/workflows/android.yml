@@ -7,6 +7,8 @@ on:
     paths:
       - 'Android/**'
       - 'Sources/Resources/Dict/zh-polyphones.json'
+      - 'Sources/Resources/MiliTTS/**'
+      - 'Rust/echo_mili_tts/**'
       - '.github/workflows/android.yml'
 
 permissions:
@@ -19,9 +21,33 @@ concurrency:
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - name: Build Rust libecho_mili_tts.so (Android arm64-v8a)
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            echo "Android NDK not found!" >&2
+            exit 1
+          fi
+          echo "Using Android NDK: $NDK_DIR"
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          rustup target add aarch64-linux-android
+          cargo build --manifest-path Rust/echo_mili_tts/Cargo.toml --release --lib --target aarch64-linux-android
+          mkdir -p Android/app/src/main/jniLibs/arm64-v8a
+          cp Rust/echo_mili_tts/target/aarch64-linux-android/release/libecho_mili_tts.so Android/app/src/main/jniLibs/arm64-v8a/
+          "$TOOLCHAIN/llvm-strip" --strip-unneeded Android/app/src/main/jniLibs/arm64-v8a/libecho_mili_tts.so
+          ls -lh Android/app/src/main/jniLibs/arm64-v8a/libecho_mili_tts.so
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

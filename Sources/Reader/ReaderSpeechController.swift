@@ -57,10 +57,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "echoread.speech.voice")
             errorMessage = nil
             clearPrefetchCache()
-            if (selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
-                || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID),
-               let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
-                SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
+            if MiliOfflineTTS.isMiliVoiceID(selectedVoiceIdentifier) {
+                MiliOfflineTTS.shared.warmUpIfNeeded()
             }
             if state == .playing { restartCurrentSentence() }
         }
@@ -121,17 +119,21 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
             self.speedMultiplier = savedSpeed
         }
-        let savedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
+        let hasSavedVoice = UserDefaults.standard.object(forKey: "echoread.speech.voice") != nil
+        let rawSavedVoice = UserDefaults.standard.string(forKey: "echoread.speech.voice") ?? ""
+        let savedVoice = MiliOfflineTTS.migrateLegacyVoiceID(rawSavedVoice)
         let lowerSaved = savedVoice.lowercased()
-        let isOfflineVoice = (savedVoice == OfflineVoicePackManager.femaleVoiceID || savedVoice == OfflineVoicePackManager.maleVoiceID)
-        if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia")
-            || (isOfflineVoice && !SherpaOnnxOfflineTTS.isRuntimeAvailable) {
-            self.selectedVoiceIdentifier = ""
+        let isMiliVoice = MiliOfflineTTS.isMiliVoiceID(savedVoice)
+        if !hasSavedVoice && MiliOfflineTTS.isAvailable {
+            self.selectedVoiceIdentifier = MiliOfflineTTS.suqingVoiceID
+            MiliOfflineTTS.shared.warmUpIfNeeded()
+        } else if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia")
+            || (isMiliVoice && !MiliOfflineTTS.isAvailable) {
+            self.selectedVoiceIdentifier = MiliOfflineTTS.isAvailable ? MiliOfflineTTS.suqingVoiceID : ""
         } else {
             self.selectedVoiceIdentifier = savedVoice
-            if isOfflineVoice,
-               let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() {
-                SherpaOnnxOfflineTTS.shared.warmUpIfNeeded(modelDirectory: modelDir)
+            if isMiliVoice {
+                MiliOfflineTTS.shared.warmUpIfNeeded()
             }
         }
     }
@@ -216,11 +218,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     #endif
 
     public var activeVoiceLabel: String {
-        if selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID {
-            return L10n.t("阅声离线 · 温润女声", "EchoRead Offline · Female")
-        }
-        if selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
-            return L10n.t("阅声离线 · 沉稳男声", "EchoRead Offline · Male")
+        if let mili = MiliOfflineTTS.voice(for: selectedVoiceIdentifier) {
+            return mili.displayName
         }
         if CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier) {
             let v = CustomTTSClient.resolvedVoiceName(for: selectedVoiceIdentifier, config: customTTSConfig)
@@ -234,8 +233,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     private var isExternalAudioEngineSelected: Bool {
         CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier)
-            || selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
-            || selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID
+            || MiliOfflineTTS.isMiliVoiceID(selectedVoiceIdentifier)
     }
 
     private func clearPrefetchCache() {
@@ -243,7 +241,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         inFlightPrefetch = nil
         preparedNextPlayer = nil
         prefetchedAudio.removeAll()
-        SherpaOnnxOfflineTTS.shared.invalidatePendingSynthesis()
+        MiliOfflineTTS.shared.invalidatePendingSynthesis()
     }
 
     private func stopAudioPlayerOnly(clearPrepared: Bool = true) {
@@ -258,10 +256,24 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
     }
 
-    /// 试听自定义 `/v1/audio/speech` 接口或本地离线语音包
+    /// 试听自定义 `/v1/audio/speech` 接口
     public func previewCustomTTS(config: CustomTTSConfig) async throws {
         let sample = L10n.t("你好，这里是阅声自定义语音试听测试，祝你阅读愉快。", "Hello, this is an EchoRead custom voice test.")
         let data = try await CustomTTSClient.synthesize(text: sample, speed: speedMultiplier, config: config)
+        beginBackgroundPlaybackProtection()
+        stopAudioPlayerOnly(clearPrepared: false)
+        let player = try AVAudioPlayer(data: data)
+        player.enableRate = true
+        player.rate = min(max(speedMultiplier, 0.5), 2.0)
+        player.prepareToPlay()
+        self.audioPlayer = player
+        player.play()
+    }
+
+    /// 试听阅声内置离线人声（苏晴 / 林溪 / 陆川）
+    public func previewMiliVoice(_ voiceID: String) async throws {
+        let sample = L10n.t("你好，欢迎使用阅声内置离线语音，飞行模式也能自然朗读。", "Hello, welcome to EchoRead built-in offline voice. Enjoy reading anytime.")
+        let data = try await MiliOfflineTTS.shared.synthesizeClauseWAV(clause: sample, voiceID: voiceID, speed: 1.0)
         beginBackgroundPlaybackProtection()
         stopAudioPlayerOnly(clearPrepared: false)
         let player = try AVAudioPlayer(data: data)
@@ -812,8 +824,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if CustomTTSClient.isCustomVoiceID(voiceID) {
             return [spoken]
         }
-        let prepared = SherpaOnnxOfflineTTS.preprocessForKokoro(spoken)
-        let clauses = SherpaOnnxOfflineTTS.splitClausesForKokoro(prepared)
+        let prepared = MiliOfflineTTS.preprocessForMili(spoken)
+        let clauses = MiliOfflineTTS.splitClausesForMili(prepared)
         return clauses.isEmpty ? [prepared] : clauses
     }
 
@@ -826,15 +838,10 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 voiceOverride: CustomTTSClient.resolvedVoiceName(for: voiceID, config: customTTSConfig)
             )
         }
-        let sid = (voiceID == OfflineVoicePackManager.maleVoiceID) ? 1 : 0
-        guard let modelDir = OfflineVoicePackManager.shared.resolvedModelDirectory() else {
-            throw SherpaOnnxOfflineTTS.EngineError.voicePackNotInstalled
-        }
-        return try await SherpaOnnxOfflineTTS.shared.synthesizeSingleClauseWAV(
+        return try await MiliOfflineTTS.shared.synthesizeClauseWAV(
             clause: clauseText,
-            speakerID: sid,
-            speed: 1.0,
-            modelDirectory: modelDir
+            voiceID: voiceID,
+            speed: 1.0
         )
     }
 

@@ -293,41 +293,30 @@ async function run() {
     assert.ok(pdfChapters[0].text.includes('阅声'), `Expected Chinese CMap decode, got: ${pdfChapters[0].text}`);
     assert.ok(pdfChapters[0].text.includes('EchoRead PDF!'), `Expected English decode, got: ${pdfChapters[0].text}`);
 
-    // 18. Windows offline HD Kokoro 24kHz voice pack manager, preprocessing, WAV encoding & native addon load
+    // 18. Windows built-in mili-tts 24kHz bilingual offline engine, preprocessing, migration & live worker synthesis
     const offlineTts = require('../src/offline-tts');
-    const pre = offlineTts.preprocessForKokoro('拖进阅声（Mac / iPhone / Windows），验证「Markdown」与EPUB/PDF。');
-    assert.ok(pre.includes('( Mac ，') && pre.includes('， Windows )'), `Expected isolated English tokens, got: ${pre}`);
-    assert.ok(pre.includes('「 Markdown 」') && pre.includes('EPUB ， PDF'), `Expected Markdown/EPUB/PDF isolation, got: ${pre}`);
+    assert.strictEqual(offlineTts.preprocessForMili('欢迎使用 EchoRead 阅读器'), '欢迎使用 Echo Read 阅读器');
+    assert.strictEqual(offlineTts.preprocessForMili('他存了1000元，在2026年增长了98.5%。'), '他存了一千元，在二零二六年增长了百分之九十八点五。');
+    assert.strictEqual(offlineTts.preprocessForMili('There are 1000 pages in EchoRead'), 'There are one thousand pages in Echo Read');
+    assert.strictEqual(offlineTts.migrateLegacyVoiceId('sherpa:zf_001'), offlineTts.SUQING_VOICE_ID);
+    assert.strictEqual(offlineTts.migrateLegacyVoiceId('sherpa:zm_009'), offlineTts.LUCHUAN_VOICE_ID);
+    assert.strictEqual(offlineTts.voiceIndex(offlineTts.LINXI_VOICE_ID), 1);
+    assert.strictEqual(offlineTts.voiceIndex(offlineTts.LUCHUAN_VOICE_ID), 2);
 
-    const wav = offlineTts.encodeWavPcm16(new Float32Array([0, 0.5, -0.5, 0]), 24000);
-    assert.strictEqual(wav.slice(0, 4).toString('ascii'), 'RIFF');
-    assert.strictEqual(wav.slice(8, 12).toString('ascii'), 'WAVE');
-    assert.strictEqual(wav.readUInt32LE(24), 24000);
-    assert.strictEqual(wav.length, 44 + 8);
-
-    // Verify local zip import + Kokoro English lexicon auto-patching
-    const fakePackZip = new JSZip();
-    fakePackZip.file('kokoro/model.int8.onnx', Buffer.from('onnx'));
-    fakePackZip.file('kokoro/voices.bin', Buffer.from('voices'));
-    fakePackZip.file('kokoro/tokens.txt', 'a 0\n');
-    fakePackZip.file('kokoro/lexicon-zh.txt', '阅 yue4\n');
-    fakePackZip.file('kokoro/lexicon-us-en.txt', 'hello hˈɛloʊ\n');
-    fakePackZip.file('kokoro/dict/jieba.dict.utf8', '阅声 10 n\n');
-    const zipBuf = await fakePackZip.generateAsync({ type: 'nodebuffer' });
-    const fakeZipPath = path.join(tmpDir, 'fake-kokoro.zip');
-    fs.writeFileSync(fakeZipPath, zipBuf);
     const mgr = new offlineTts.WindowsOfflineVoiceManager(path.join(tmpDir, 'appdata'));
-    assert.strictEqual(mgr.getStatus().state, 'not_installed');
-    const importedSt = await mgr.importLocalZip(fakeZipPath);
-    assert.strictEqual(importedSt.state, 'installed');
-    const patchedEnLex = fs.readFileSync(path.join(mgr.packRoot, 'lexicon-us-en.txt'), 'utf8');
-    assert.ok(patchedEnLex.includes('iphone ') && patchedEnLex.includes('epub '), 'Kokoro English tech words must be patched');
+    if (mgr.isAvailable()) {
+      try {
+        const wav = await mgr.synthesizeToWavBuffer('你好，这是阅声内置离线语音测试。', offlineTts.SUQING_VOICE_ID, 1.0);
+        assert.ok(wav.length > 4096, `Expected valid WAV payload, got ${wav.length} bytes`);
+        assert.strictEqual(wav.slice(0, 4).toString('ascii'), 'RIFF');
+        assert.strictEqual(wav.slice(8, 12).toString('ascii'), 'WAVE');
+        assert.strictEqual(wav.readUInt32LE(24), 24000);
+      } finally {
+        mgr.dispose();
+      }
+    }
 
-    // Verify sherpa-onnx-node native module loads cleanly on the build host (macOS / Windows CI)
-    const sherpa = require('sherpa-onnx-node');
-    assert.strictEqual(typeof sherpa.OfflineTts, 'function', 'sherpa-onnx-node OfflineTts must be available');
-
-    console.log(`ALL 16 FORMATS + PDF TEXT/CMAP + KOKORO 24kHz OFFLINE TTS + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) + WINDOWS SPEECH/SELECTION TESTS PASSED!`);
+    console.log(`ALL 16 FORMATS + PDF TEXT/CMAP + MILI-TTS 24kHz OFFLINE TTS + MANIFEST + POLYPHONE (${sharedPolyphones.entries.length} ENTRIES) + WINDOWS SPEECH/SELECTION TESTS PASSED!`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

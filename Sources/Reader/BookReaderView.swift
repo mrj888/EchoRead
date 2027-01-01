@@ -59,7 +59,6 @@ public struct BookReaderView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @ObservedObject private var settings = ReaderSettingsStore.shared
-    @ObservedObject private var voicePack = OfflineVoicePackManager.shared
     @StateObject private var speech = ReaderSpeechController()
     @StateObject private var webBridge = EPUBWebBridge()
 
@@ -113,7 +112,7 @@ public struct BookReaderView: View {
     @State private var showChrome = true
     @State private var showLeftRail = true
     @State private var showSpeechSettings = false
-    @State private var showVoicePackImporter = false
+    @State private var previewingMiliVoiceID: String? = nil
     @State private var isTestingCustomTTS = false
     @State private var customTTSTestStatus: String? = nil
     @State private var customSleepMinutesText = ""
@@ -1261,33 +1260,18 @@ public struct BookReaderView: View {
 
     private var speechVoiceMenu: some View {
         Menu {
-            if SherpaOnnxOfflineTTS.isRuntimeAvailable {
-                if voicePack.status.isInstalled {
+            if MiliOfflineTTS.isAvailable {
+                ForEach(MiliOfflineTTS.builtInVoices) { voice in
                     Button {
-                        speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
+                        speech.selectedVoiceIdentifier = voice.id
                     } label: {
                         HStack {
-                            Text(L10n.t("阅声离线 · 温润女声（自然）", "EchoRead Offline · Female"))
-                            if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID { Image(systemName: "checkmark") }
+                            Text(voice.displayName)
+                            if speech.selectedVoiceIdentifier == voice.id { Image(systemName: "checkmark") }
                         }
                     }
-                    Button {
-                        speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
-                    } label: {
-                        HStack {
-                            Text(L10n.t("阅声离线 · 沉稳男声（自然）", "EchoRead Offline · Male"))
-                            if speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID { Image(systemName: "checkmark") }
-                        }
-                    }
-                    Divider()
-                } else {
-                    Button {
-                        togglePanel(.voiceSettings)
-                    } label: {
-                        Label(L10n.t("下载阅声离线自然人声（1男1女）…", "Download Offline Natural Voices…"), systemImage: "arrow.down.circle")
-                    }
-                    Divider()
                 }
+                Divider()
             }
 
             if speech.customTTSConfig.isConfigured {
@@ -1630,9 +1614,10 @@ public struct BookReaderView: View {
                     .foregroundStyle(settings.theme.textColor.opacity(0.85))
                 Spacer()
                 Picker("", selection: $speech.selectedVoiceIdentifier) {
-                    if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
-                        Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
-                        Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                    if MiliOfflineTTS.isAvailable {
+                        ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                            Text(voice.displayName).tag(voice.id)
+                        }
                     }
                     if speech.customTTSConfig.isConfigured {
                         ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
@@ -1655,9 +1640,7 @@ public struct BookReaderView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.badge.mic")
                         .font(.system(size: 12, weight: .medium))
-                    Text(voicePack.status.isInstalled
-                         ? L10n.t("管理离线语音包 · 自定义 TTS 接口", "Manage Offline Voices & Custom TTS")
-                         : L10n.t("下载阅声离线自然人声（1男1女）· 自定义 TTS", "Download Offline Voices & Custom TTS"))
+                    Text(L10n.t("管理内置离线人声 · 自定义 TTS 接口", "Built-in Offline Voices & Custom TTS"))
                         .font(.caption.weight(.medium))
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -4259,9 +4242,10 @@ public struct BookReaderView: View {
                     Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
                         .tint(settings.theme.detailColor)
                     Picker(L10n.t("朗读人声", "Voice"), selection: $speech.selectedVoiceIdentifier) {
-                        if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
-                            Text(L10n.t("阅声离线 · 温润女声（Kokoro 自然）", "EchoRead Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
-                            Text(L10n.t("阅声离线 · 沉稳男声（Kokoro 自然）", "EchoRead Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                        if MiliOfflineTTS.isAvailable {
+                            ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                                Text(voice.displayName).tag(voice.id)
+                            }
                         }
                         if speech.customTTSConfig.isConfigured {
                             ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
@@ -4274,140 +4258,31 @@ public struct BookReaderView: View {
                         }
                     }
 
-                    // 阅声离线自然语音包（仅在链接了 sherpa-onnx 运行时的平台显示）
-                    if SherpaOnnxOfflineTTS.isRuntimeAvailable {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            if case .installed(let mb) = voicePack.status {
-                                Text(L10n.t("已安装 · \(mb) MB", "Installed · \(mb) MB"))
+                    // 阅声内置离线自然人声（开箱即用，零下载）
+                    if MiliOfflineTTS.isAvailable {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label(L10n.t("阅声内置离线人声（中英双语）", "EchoRead Built-in Offline Voices"), systemImage: "waveform.badge.mic")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text(L10n.t("已内置 · 零下载", "Built-in · Offline"))
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(settings.theme.detailColor)
                             }
-                        }
-
-                        switch voicePack.status {
-                        case .notInstalled:
-                            Text(L10n.t("约 101 MB，含精选温润女声与沉稳男声（中英混读），下载后飞行模式永久离线可用。", "~101 MB (1 Female + 1 Male, ZH+EN). 100% offline in airplane mode."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                    VStack(spacing: 10) {
-                        HStack(spacing: 10) {
-                            Button {
-                                voicePack.startDownload()
-                            } label: {
-                                Label(L10n.t("一键下载", "Download"), systemImage: "arrow.down.circle.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(settings.theme.backgroundColor)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(settings.theme.detailColor, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-
-                            Button {
-                                showVoicePackImporter = true
-                            } label: {
-                                Label(L10n.t("本地导入 .zip", "Import .zip"), systemImage: "folder")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(settings.theme.textColor)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(settings.theme.textColor.opacity(0.10), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                        case .downloading(let progress, let detail):
-                            ProgressView(value: progress)
-                                .tint(settings.theme.detailColor)
-                            HStack {
-                                Text(detail)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Button(L10n.t("取消", "Cancel"), role: .cancel) {
-                                    voicePack.cancelDownload()
-                                }
-                                .font(.caption)
-                            }
-
-                        case .installing:
                             HStack(spacing: 8) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text(L10n.t("正在解压并校验离线模型…", "Extracting & verifying model…"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                        case .installed:
-                            HStack(spacing: 8) {
-                                Button {
-                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
-                                } label: {
-                                    Text(L10n.t("温润女声", "Female"))
-                                        .font(.caption.weight(.medium))
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID ? settings.theme.detailColor : .secondary)
-
-                                Button {
-                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
-                                } label: {
-                                    Text(L10n.t("沉稳男声", "Male"))
-                                        .font(.caption.weight(.medium))
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID ? settings.theme.detailColor : .secondary)
-
-                                Spacer()
-
-                                Button(L10n.t("删除语音包", "Remove"), role: .destructive) {
-                                    if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
-                                        || speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
-                                        speech.selectedVoiceIdentifier = ""
+                                ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                                    Button {
+                                        speech.selectedVoiceIdentifier = voice.id
+                                    } label: {
+                                        Text(voice.shortName)
+                                            .font(.caption.weight(.medium))
                                     }
-                                    voicePack.deleteVoicePack()
+                                    .buttonStyle(.bordered)
+                                    .tint(speech.selectedVoiceIdentifier == voice.id ? settings.theme.detailColor : .secondary)
                                 }
-                                .font(.caption)
-                            }
-
-                        case .failed(let msg):
-                            Text(msg)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                            HStack(spacing: 10) {
-                                Button {
-                                    voicePack.startDownload()
-                                } label: {
-                                    Text(L10n.t("重试下载", "Retry"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(settings.theme.backgroundColor)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(settings.theme.detailColor, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    showVoicePackImporter = true
-                                } label: {
-                                    Text(L10n.t("本地导入 .zip", "Import .zip"))
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(settings.theme.textColor)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(settings.theme.textColor.opacity(0.10), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
                             }
                         }
-                    }
-                    .padding(.vertical, 4)
+                        .padding(.vertical, 4)
                     }
 
                     Text(L10n.t(
@@ -4553,157 +4428,80 @@ public struct BookReaderView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    // 1. 阅声离线自然人声包（仅在链接了 sherpa-onnx 运行时的平台显示）
-                    if SherpaOnnxOfflineTTS.isRuntimeAvailable {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Label(L10n.t("阅声离线自然人声包（1男1女）", "EchoRead Offline Natural Voices"), systemImage: "waveform.badge.mic")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(settings.theme.textColor)
-                            Spacer()
-                            if case .installed(let mb) = voicePack.status {
-                                Text(L10n.t("已安装 · \(mb) MB", "Installed · \(mb) MB"))
+                    // 1. 阅声内置离线自然人声（mili-tts，已内置 8 MB 中英双语模型，零下载开箱即用）
+                    if MiliOfflineTTS.isAvailable {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label(L10n.t("阅声内置离线人声（2女1男）", "EchoRead Built-in Offline Voices"), systemImage: "waveform.badge.mic")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(settings.theme.textColor)
+                                Spacer()
+                                Text(L10n.t("已内置 · 永久离线", "Built-in · Offline"))
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(settings.theme.detailColor)
                             }
-                        }
-
-                        switch voicePack.status {
-                        case .notInstalled:
-                            Text(L10n.t("约 101 MB（温润女声 + 沉稳男声，中英混读，飞行模式永久离线）。注：苹果设备更推荐系统免费「悦 (Premium)」音质更佳，本离线包主要适合 Android / Windows 或免系统设置开箱使用。", "~101 MB (Female + Male, ZH+EN, 100% offline). Tip: On Apple devices, Apple's free 'Yue (Premium)' voice is recommended for best quality; this pack is ideal for Android/Windows."))
+                            Text(L10n.t("内置 8 MB 超轻中英双语神经语音（含智能多音字识别），无需联网或下载语音包，飞行模式开箱即用。", "Built-in 8 MB bilingual ZH/EN neural voices with polyphone support. Zero downloads, works offline in airplane mode."))
                                 .font(.caption)
                                 .foregroundStyle(settings.theme.textColor.opacity(0.68))
-                            HStack(spacing: 10) {
-                                Button {
-                                    voicePack.startDownload()
-                                } label: {
-                                    Label(L10n.t("一键下载", "Download"), systemImage: "arrow.down.circle.fill")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(settings.theme.backgroundColor)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(settings.theme.detailColor, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
 
-                                Button {
-                                    showVoicePackImporter = true
-                                } label: {
-                                    Label(L10n.t("本地导入 .zip", "Import .zip"), systemImage: "folder")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(settings.theme.textColor)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .background(chipFill, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            VStack(spacing: 8) {
+                                ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                                    let active = speech.selectedVoiceIdentifier == voice.id
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            speech.selectedVoiceIdentifier = voice.id
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                                                    .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor.opacity(0.45))
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(voice.shortName)
+                                                        .font(.subheadline.weight(.semibold))
+                                                        .foregroundStyle(settings.theme.textColor)
+                                                    Text(voice.subtitle)
+                                                        .font(.caption2)
+                                                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                                }
+                                                Spacer()
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
 
-                        case .downloading(let progress, let detail):
-                            ProgressView(value: progress)
-                                .tint(settings.theme.detailColor)
-                            HStack {
-                                Text(detail)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(settings.theme.textColor.opacity(0.72))
-                                Spacer()
-                                Button {
-                                    voicePack.cancelDownload()
-                                } label: {
-                                    Text(L10n.t("取消", "Cancel"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(settings.theme.detailColor)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(chipFill, in: Capsule())
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                        case .installing:
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(L10n.t("正在解压并校验离线模型…", "Extracting & verifying model…"))
-                                    .font(.caption)
-                                    .foregroundStyle(settings.theme.textColor.opacity(0.72))
-                            }
-
-                        case .installed:
-                            HStack(spacing: 10) {
-                                let femActive = speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
-                                Button {
-                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.femaleVoiceID
-                                } label: {
-                                    Text(L10n.t("温润女声", "Female"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(femActive ? settings.theme.backgroundColor : settings.theme.textColor)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(femActive ? settings.theme.detailColor : chipFill, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-
-                                let maleActive = speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID
-                                Button {
-                                    speech.selectedVoiceIdentifier = OfflineVoicePackManager.maleVoiceID
-                                } label: {
-                                    Text(L10n.t("沉稳男声", "Male"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(maleActive ? settings.theme.backgroundColor : settings.theme.textColor)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(maleActive ? settings.theme.detailColor : chipFill, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-
-                                Spacer()
-
-                                Button(L10n.t("删除", "Remove")) {
-                                    if speech.selectedVoiceIdentifier == OfflineVoicePackManager.femaleVoiceID
-                                        || speech.selectedVoiceIdentifier == OfflineVoicePackManager.maleVoiceID {
-                                        speech.selectedVoiceIdentifier = ""
+                                        Button {
+                                            previewingMiliVoiceID = voice.id
+                                            Task {
+                                                try? await speech.previewMiliVoice(voice.id)
+                                                await MainActor.run {
+                                                    if previewingMiliVoiceID == voice.id {
+                                                        previewingMiliVoiceID = nil
+                                                    }
+                                                }
+                                            }
+                                        } label: {
+                                            if previewingMiliVoiceID == voice.id {
+                                                ProgressView().controlSize(.small)
+                                                    .frame(width: 44, height: 26)
+                                            } else {
+                                                Label(L10n.t("试听", "Test"), systemImage: "play.fill")
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(settings.theme.textColor)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 5)
+                                                    .background(chipFill, in: Capsule())
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(previewingMiliVoiceID != nil)
                                     }
-                                    voicePack.deleteVoicePack()
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(active ? settings.theme.detailColor.opacity(0.12) : chipFill.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 }
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.red)
-                                .buttonStyle(.plain)
-                            }
-
-                        case .failed(let msg):
-                            Text(msg)
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                            HStack(spacing: 10) {
-                                Button {
-                                    voicePack.startDownload()
-                                } label: {
-                                    Text(L10n.t("重试下载", "Retry"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(settings.theme.backgroundColor)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(settings.theme.detailColor, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    showVoicePackImporter = true
-                                } label: {
-                                    Text(L10n.t("本地导入 .zip", "Import .zip"))
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(settings.theme.textColor)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(chipFill, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
                             }
                         }
-                    }
-                    .padding(14)
-                    .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(14)
+                        .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
 
                     // 2. 聚光灯 + 当前朗读人声
@@ -4720,9 +4518,10 @@ public struct BookReaderView: View {
                                 .foregroundStyle(settings.theme.textColor)
                             Spacer()
                             Picker("", selection: $speech.selectedVoiceIdentifier) {
-                                if SherpaOnnxOfflineTTS.isRuntimeAvailable && voicePack.status.isInstalled {
-                                    Text(L10n.t("阅声离线 · 温润女声", "Offline · Female")).tag(OfflineVoicePackManager.femaleVoiceID)
-                                    Text(L10n.t("阅声离线 · 沉稳男声", "Offline · Male")).tag(OfflineVoicePackManager.maleVoiceID)
+                                if MiliOfflineTTS.isAvailable {
+                                    ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                                        Text(voice.displayName).tag(voice.id)
+                                    }
                                 }
                                 if speech.customTTSConfig.isConfigured {
                                     ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
@@ -4899,15 +4698,6 @@ public struct BookReaderView: View {
             }
         }
         .background(settings.theme.sideColor)
-        .fileImporter(
-            isPresented: $showVoicePackImporter,
-            allowedContentTypes: [.zip],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                voicePack.importLocalZip(from: url)
-            }
-        }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 500)
         #endif

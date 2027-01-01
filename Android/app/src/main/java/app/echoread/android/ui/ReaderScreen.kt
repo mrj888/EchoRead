@@ -76,7 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.echoread.android.core.*
 import app.echoread.android.speech.CustomTTSClient
-import app.echoread.android.speech.OfflineVoicePackManager
+import app.echoread.android.speech.MiliTtsEngine
 import app.echoread.android.speech.ReaderSpeechController
 import app.echoread.android.speech.SpeechPlayState
 import kotlinx.coroutines.Dispatchers
@@ -830,11 +830,13 @@ fun ReaderScreen(
                                     shape = RoundedCornerShape(8.dp),
                                     color = theme.textColor.copy(alpha = 0.08f)
                                 ) {
-                                    val voiceLabel = when (settings.speechVoiceName) {
-                                        OfflineVoicePackManager.FEMALE_VOICE_ID -> L10n.t("离线 · ${OfflineVoicePackManager.installedFemaleLabel(context)}", "Offline · ${OfflineVoicePackManager.installedFemaleLabel(context)}")
-                                        OfflineVoicePackManager.MALE_VOICE_ID -> L10n.t("离线 · 沉稳男声", "Offline · Male")
-                                        CustomTTSClient.VOICE_ID -> L10n.t("自定义 TTS", "Custom TTS")
-                                        else -> availableVoices.firstOrNull { it.id == settings.speechVoiceName }?.label?.take(10)
+                                    val effectiveVoiceId = speechState.selectedVoiceId.ifEmpty { settings.speechVoiceName }
+                                    val voiceLabel = when {
+                                        MiliTtsEngine.isMiliVoiceId(effectiveVoiceId) ->
+                                            MiliTtsEngine.voiceForId(effectiveVoiceId)?.let { L10n.t("内置 · ${it.shortName}", "Built-in · ${it.shortName}") }
+                                                ?: L10n.t("内置离线人声", "Built-in Offline")
+                                        effectiveVoiceId == CustomTTSClient.VOICE_ID -> L10n.t("自定义 TTS", "Custom TTS")
+                                        else -> availableVoices.firstOrNull { it.id == effectiveVoiceId }?.label?.take(10)
                                             ?: L10n.t("音色：系统离线", "Voice: System")
                                     }
                                     Text(
@@ -1887,27 +1889,11 @@ fun ReaderScreen(
         )
     }
 
-    val voicePackStatus by OfflineVoicePackManager.status.collectAsState()
-    var wasVoicePackDownloading by remember { mutableStateOf(false) }
-    LaunchedEffect(voicePackStatus) {
-        if (voicePackStatus.isBusy) {
-            wasVoicePackDownloading = true
-        } else if (wasVoicePackDownloading && voicePackStatus is app.echoread.android.speech.VoicePackStatus.Installed) {
-            wasVoicePackDownloading = false
-            speech.setVoice(OfflineVoicePackManager.FEMALE_VOICE_ID)
-            onUpdateSettings(settings.copy(speechVoiceName = OfflineVoicePackManager.FEMALE_VOICE_ID))
-        } else if (voicePackStatus is app.echoread.android.speech.VoicePackStatus.Failed ||
-            voicePackStatus is app.echoread.android.speech.VoicePackStatus.NotInstalled
-        ) {
-            wasVoicePackDownloading = false
-        }
-    }
-
     if (showVoiceMenu) {
         VoiceSettingsSheet(
             theme = theme,
             speech = speech,
-            selectedVoiceId = settings.speechVoiceName,
+            selectedVoiceId = speechState.selectedVoiceId.ifEmpty { settings.speechVoiceName },
             availableSystemVoices = availableVoices,
             onSelectVoice = { id ->
                 speech.setVoice(id)

@@ -167,7 +167,7 @@ let currentNav = 'all';
 let currentBook = null;
 let currentPdfBaseUrl = '';
 let currentChapters = [];
-let offlineVoicePackState = { state: 'not_installed', sizeMB: 0, progress: 0, detail: '' };
+let offlineVoicePackState = { state: 'ready', available: true };
 let wasOfflinePackBusy = false;
 let isSettingsModalOpen = false;
 let currentChapterIndex = 0;
@@ -1773,20 +1773,38 @@ function stopCustomAudio() {
   }
 }
 
-const SHERPA_FEMALE_ID = 'sherpa:zf_001';
-const SHERPA_MALE_ID = 'sherpa:zm_009';
+const MILI_SUQING_ID = 'mili:suqing';
+const MILI_LINXI_ID = 'mili:linxi';
+const MILI_LUCHUAN_ID = 'mili:luchuan';
+const SYSTEM_AUTO_VOICE_ID = 'system:auto';
 
-function isSherpaOfflineVoice(uri) {
-  return uri === SHERPA_FEMALE_ID || uri === SHERPA_MALE_ID;
+const MILI_BUILT_IN_VOICES = [
+  { id: MILI_SUQING_ID, shortZh: '苏晴', shortEn: 'Suqing', labelZh: '阅声内置 · 苏晴（女声）', labelEn: 'EchoRead Built-in · Suqing (Female)', subZh: '温润自然女声 · 中英双语', subEn: 'Warm natural female · ZH/EN' },
+  { id: MILI_LINXI_ID, shortZh: '林溪', shortEn: 'Linxi', labelZh: '阅声内置 · 林溪（女声）', labelEn: 'EchoRead Built-in · Linxi (Female)', subZh: '清朗柔和女声 · 中英双语', subEn: 'Clear gentle female · ZH/EN' },
+  { id: MILI_LUCHUAN_ID, shortZh: '陆川', shortEn: 'Luchuan', labelZh: '阅声内置 · 陆川（男声）', labelEn: 'EchoRead Built-in · Luchuan (Male)', subZh: '沉稳磁性男声 · 中英双语', subEn: 'Calm rich male · ZH/EN' }
+];
+
+function migrateLegacyVoiceURI(uri) {
+  if (uri === 'sherpa:zf_001') return MILI_SUQING_ID;
+  if (uri === 'sherpa:zm_009') return MILI_LUCHUAN_ID;
+  return uri || '';
 }
 
-async function fetchOfflineKokoroBlob(text, voiceId) {
+function isMiliOfflineVoice(uri) {
+  return typeof uri === 'string' && uri.startsWith('mili:');
+}
+
+function isMiliAvailable() {
+  return Boolean(offlineVoicePackState && offlineVoicePackState.available);
+}
+
+async function fetchOfflineMiliBlob(text, voiceId) {
   if (!window.echoAPI || typeof window.echoAPI.voicePackSynthesize !== 'function') {
-    throw new Error(t('离线语音引擎不可用', 'Offline voice engine unavailable'));
+    throw new Error(t('内置离线语音引擎不可用', 'Built-in offline voice engine unavailable'));
   }
   const bytes = await window.echoAPI.voicePackSynthesize({ text, voiceId, speed: 1.0 });
   if (!bytes || bytes.byteLength < 64) {
-    throw new Error(t('离线合成未返回有效音频', 'Offline synthesis returned empty audio'));
+    throw new Error(t('内置离线语音未返回有效音频', 'Built-in offline TTS returned empty audio'));
   }
   return new Blob([bytes], { type: 'audio/wav' });
 }
@@ -1794,27 +1812,33 @@ async function fetchOfflineKokoroBlob(text, voiceId) {
 function populateVoiceSelect() {
   speech.voices = curatedWindowsVoices();
   const sel = $('speech-voice');
+  if (db && db.settings) {
+    const raw = db.settings.speechVoiceURI;
+    const migrated = migrateLegacyVoiceURI(raw);
+    if (migrated !== raw) {
+      db.settings.speechVoiceURI = migrated;
+    }
+    if (!db.settings.speechVoiceURI && isMiliAvailable()) {
+      db.settings.speechVoiceURI = MILI_SUQING_ID;
+    }
+  }
   const current = db?.settings?.speechVoiceURI || '';
   sel.innerHTML = '';
 
-  if (offlineVoicePackState && offlineVoicePackState.state === 'installed') {
-    const optF = document.createElement('option');
-    optF.value = SHERPA_FEMALE_ID;
-    optF.textContent = t('✨ 离线高清女声 · Kokoro 24kHz（中英）', '✨ Offline HD Female · Kokoro 24kHz (ZH+EN)');
-    if (current === SHERPA_FEMALE_ID) optF.selected = true;
-    sel.appendChild(optF);
-
-    const optM = document.createElement('option');
-    optM.value = SHERPA_MALE_ID;
-    optM.textContent = t('✨ 离线沉稳男声 · Kokoro 24kHz（中英）', '✨ Offline HD Male · Kokoro 24kHz (ZH+EN)');
-    if (current === SHERPA_MALE_ID) optM.selected = true;
-    sel.appendChild(optM);
+  if (isMiliAvailable()) {
+    for (const mv of MILI_BUILT_IN_VOICES) {
+      const opt = document.createElement('option');
+      opt.value = mv.id;
+      opt.textContent = t(mv.labelZh, mv.labelEn);
+      if (current === mv.id) opt.selected = true;
+      sel.appendChild(opt);
+    }
   }
 
   const optAuto = document.createElement('option');
-  optAuto.value = '';
-  optAuto.textContent = t('自动优选（中文书不切英文，英文书自动切英文）', 'System Auto (Matches Book Language)');
-  if (!current) optAuto.selected = true;
+  optAuto.value = SYSTEM_AUTO_VOICE_ID;
+  optAuto.textContent = t('系统自动优选（中文书不切英文，英文书自动切英文）', 'System Auto (Matches Book Language)');
+  if (!current || current === SYSTEM_AUTO_VOICE_ID) optAuto.selected = true;
   sel.appendChild(optAuto);
 
   const customCfg = getCustomTTSConfig();
@@ -1929,10 +1953,10 @@ function speakCurrentSentence() {
   }
 
   const spokenText = speech.isEnglishBook ? sentence : correctChinesePronunciation(sentence);
-  const chosenVoice = db.settings.speechVoiceURI || '';
+  const chosenVoice = migrateLegacyVoiceURI(db.settings.speechVoiceURI || '');
 
-  if (isSherpaOfflineVoice(chosenVoice) && offlineVoicePackState.state === 'installed') {
-    speakCurrentWithOfflineKokoro(spokenText, chosenVoice, speech.index, token);
+  if (isMiliOfflineVoice(chosenVoice) && isMiliAvailable()) {
+    speakCurrentWithOfflineMili(spokenText, chosenVoice, speech.index, token);
     return;
   }
 
@@ -1958,7 +1982,7 @@ function speakCurrentSentence() {
   }, 50);
 }
 
-function speakCurrentWithOfflineKokoro(spokenText, voiceId, idx, token) {
+function speakCurrentWithOfflineMili(spokenText, voiceId, idx, token) {
   const playBlob = (blob) => {
     if (speech.generation !== token || speech.state !== 'playing') return;
     stopCustomAudio();
@@ -1974,12 +1998,12 @@ function speakCurrentWithOfflineKokoro(spokenText, voiceId, idx, token) {
     };
     audio.onerror = () => {
       if (speech.generation !== token) return;
-      showToast(t('离线高清语音播放失败', 'Offline HD voice playback failed'));
+      showToast(t('内置离线语音播放失败', 'Built-in offline voice playback failed'));
       pauseSpeech();
     };
     audio.play().catch((err) => {
       if (speech.generation !== token) return;
-      showToast(t('离线高清语音播放失败：', 'Offline HD playback error: ') + (err?.message || err));
+      showToast(t('内置离线语音播放失败：', 'Built-in offline playback error: ') + (err?.message || err));
       pauseSpeech();
     });
 
@@ -1988,7 +2012,7 @@ function speakCurrentWithOfflineKokoro(spokenText, voiceId, idx, token) {
     if (nextIdx < speech.segments.length && (!speech.customPrefetch || speech.customPrefetch.idx !== nextIdx || speech.customPrefetch.voiceId !== voiceId)) {
       const nextRaw = speech.segments[nextIdx];
       const nextSpoken = speech.isEnglishBook ? nextRaw : correctChinesePronunciation(nextRaw);
-      fetchOfflineKokoroBlob(nextSpoken, voiceId)
+      fetchOfflineMiliBlob(nextSpoken, voiceId)
         .then((nextBlob) => {
           if (speech.generation === token) {
             speech.customPrefetch = { idx: nextIdx, voiceId, blob: nextBlob };
@@ -2005,11 +2029,11 @@ function speakCurrentWithOfflineKokoro(spokenText, voiceId, idx, token) {
     return;
   }
 
-  fetchOfflineKokoroBlob(spokenText, voiceId)
+  fetchOfflineMiliBlob(spokenText, voiceId)
     .then(playBlob)
     .catch((err) => {
       if (speech.generation !== token) return;
-      showToast(t('离线高清语音合成失败：', 'Offline HD synthesis failed: ') + (err?.message || err));
+      showToast(t('内置离线语音合成失败：', 'Built-in offline synthesis failed: ') + (err?.message || err));
       pauseSpeech();
     });
 }
@@ -2742,119 +2766,65 @@ function showSettingsPanel() {
     gSpace.append(lhRow, padRow, indentRow);
     body.appendChild(gSpace);
 
-    // 4.4 阅声离线高清双语语音包（Kokoro 24kHz · 女声+男声）
-    const gOfflinePack = document.createElement('div');
-    gOfflinePack.className = 'settings-group';
-    const st = offlineVoicePackState || { state: 'not_installed', sizeMB: 0, progress: 0, detail: '' };
-    const badgeText = st.state === 'installed'
-      ? t(`已安装 · ${st.sizeMB} MB`, `Installed · ${st.sizeMB} MB`)
-      : st.state === 'downloading'
-        ? t('下载中', 'Downloading')
-        : st.state === 'installing'
-          ? t('解压校验中', 'Installing')
-          : t('100% 离线永久可用', '100% Offline');
-    gOfflinePack.innerHTML = `<div class="settings-label" style="display:flex;justify-content:space-between;align-items:center;"><span>${t('阅声离线高清双语语音包 · Kokoro 24kHz', 'EchoRead Offline HD Voice Pack · Kokoro 24kHz')}</span><span style="font-size:11px;opacity:0.85;">${badgeText}</span></div>`;
+    // 4.4 阅声内置离线自然人声（mili-tts，已内置 8 MB 中英双语模型，零下载开箱即用）
+    if (isMiliAvailable()) {
+      const gOfflinePack = document.createElement('div');
+      gOfflinePack.className = 'settings-group';
+      gOfflinePack.innerHTML = `<div class="settings-label" style="display:flex;justify-content:space-between;align-items:center;"><span>${t('阅声内置离线人声（2女1男）', 'EchoRead Built-in Offline Voices')}</span><span style="font-size:11px;opacity:0.85;">${t('已内置 · 零下载', 'Built-in · Offline')}</span></div>`;
 
-    const packSub = document.createElement('div');
-    packSub.style.cssText = 'font-size:12px;opacity:0.75;margin-bottom:8px;line-height:1.5;';
-    if (st.state === 'installed') {
-      const activeVoiceLabel = s.speechVoiceURI === SHERPA_FEMALE_ID
-        ? t('高清双语女声（使用中）', 'HD Bilingual Female (Active)')
-        : s.speechVoiceURI === SHERPA_MALE_ID
-          ? t('沉稳男声（使用中）', 'HD Bilingual Male (Active)')
-          : t('已安装，点击下方音色即可启用', 'Installed — pick a voice below to activate');
-      packSub.textContent = `${t('24kHz 中英双语女声 + 沉稳男声，断网永久可用 · ', '24kHz ZH+EN Female & Male, 100% offline · ')}${activeVoiceLabel}`;
+      const packSub = document.createElement('div');
+      packSub.style.cssText = 'font-size:12px;opacity:0.75;margin-bottom:8px;line-height:1.5;';
+      packSub.textContent = t('内置 8 MB 超轻中英双语神经语音（含智能多音字识别），无需联网或下载语音包，断网开箱即用。', 'Built-in 8 MB bilingual ZH/EN neural voices with polyphone support. Zero downloads, works offline anytime.');
       gOfflinePack.appendChild(packSub);
 
-      const voiceRow = document.createElement('div');
-      voiceRow.className = 'chip-grid';
-      voiceRow.style.gridTemplateColumns = '1fr 1fr';
-      voiceRow.style.marginBottom = '8px';
+      const voiceList = document.createElement('div');
+      voiceList.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
+      for (const mv of MILI_BUILT_IN_VOICES) {
+        const active = migrateLegacyVoiceURI(s.speechVoiceURI) === mv.id;
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:6px;';
 
-      const mkVoiceBtn = (vid, labelZh, labelEn) => {
-        const active = s.speechVoiceURI === vid;
         const btn = document.createElement('button');
         btn.className = `chip-btn${active ? ' active' : ''}`;
-        btn.style.fontWeight = active ? '600' : '400';
-        btn.textContent = active ? `✓ ${t(labelZh, labelEn)} · ${t('使用中', 'Active')}` : t(labelZh, labelEn);
+        btn.style.cssText = `flex:1;text-align:left;font-weight:${active ? '600' : '400'};`;
+        btn.textContent = `${active ? '✓ ' : ''}${t(mv.shortZh, mv.shortEn)} · ${t(mv.subZh, mv.subEn)}`;
         btn.onclick = () => {
-          s.speechVoiceURI = vid;
+          s.speechVoiceURI = mv.id;
           speech.customPrefetch = null;
           persistDB();
           populateVoiceSelect();
           if (speech.state === 'playing') speakCurrentSentence();
-          showToast(t(`已切换为：${labelZh}`, `Switched to: ${labelEn}`));
+          showToast(t(`已切换为：${mv.labelZh}`, `Switched to: ${mv.labelEn}`));
           showSettingsPanel();
         };
-        return btn;
-      };
-      voiceRow.append(
-        mkVoiceBtn(SHERPA_FEMALE_ID, '高清双语女声', 'HD Bilingual Female'),
-        mkVoiceBtn(SHERPA_MALE_ID, '沉稳男声', 'HD Bilingual Male')
-      );
-      gOfflinePack.appendChild(voiceRow);
 
-      const actRow = document.createElement('div');
-      actRow.style.cssText = 'display:flex;justify-content:flex-end;';
-      const delBtn = document.createElement('button');
-      delBtn.className = 'chip-btn';
-      delBtn.style.color = '#dc2626';
-      delBtn.textContent = t('删除语音包', 'Delete Pack');
-      delBtn.onclick = async () => {
-        if (isSherpaOfflineVoice(s.speechVoiceURI)) {
-          s.speechVoiceURI = '';
-          speech.customPrefetch = null;
-          persistDB();
-        }
-        offlineVoicePackState = await window.echoAPI.voicePackDelete();
-        populateVoiceSelect();
-        showSettingsPanel();
-      };
-      actRow.appendChild(delBtn);
-      gOfflinePack.appendChild(actRow);
-    } else if (st.state === 'downloading' || st.state === 'installing') {
-      packSub.textContent = st.detail || t('正在下载…', 'Downloading…');
-      gOfflinePack.appendChild(packSub);
-      const progWrap = document.createElement('div');
-      progWrap.style.cssText = 'width:100%;height:8px;border-radius:999px;background:rgba(128,128,128,0.2);overflow:hidden;margin-bottom:8px;';
-      const progFill = document.createElement('div');
-      progFill.style.cssText = `height:100%;width:${Math.round((st.progress || 0) * 100)}%;background:var(--accent,#4A6C8C);transition:width 0.15s;`;
-      progWrap.appendChild(progFill);
-      gOfflinePack.appendChild(progWrap);
-      if (st.state === 'downloading') {
-        const cancelBtn = document.createElement('button');
-        cancelBtn.className = 'chip-btn';
-        cancelBtn.textContent = t('取消下载', 'Cancel');
-        cancelBtn.onclick = async () => {
-          offlineVoicePackState = await window.echoAPI.voicePackCancel();
-          showSettingsPanel();
+        const testBtn = document.createElement('button');
+        testBtn.className = 'chip-btn';
+        testBtn.textContent = t('试听', 'Test');
+        testBtn.onclick = async () => {
+          testBtn.disabled = true;
+          testBtn.textContent = t('合成中…', '...');
+          try {
+            const sample = t('你好，欢迎使用阅声内置离线语音，断网也能自然朗读。', 'Hello, welcome to EchoRead built-in offline voice.');
+            const blob = await fetchOfflineMiliBlob(sample, mv.id);
+            const url = URL.createObjectURL(blob);
+            const audio = new Audio(url);
+            audio.onended = () => URL.revokeObjectURL(url);
+            await audio.play();
+          } catch (err) {
+            showToast(t('试听失败：', 'Preview failed: ') + (err?.message || err));
+          } finally {
+            testBtn.disabled = false;
+            testBtn.textContent = t('试听', 'Test');
+          }
         };
-        gOfflinePack.appendChild(cancelBtn);
+
+        row.append(btn, testBtn);
+        voiceList.appendChild(row);
       }
-    } else {
-      packSub.textContent = st.state === 'failed' && st.detail
-        ? st.detail
-        : t('内置 24kHz 高清中英双语女声 + 沉稳男声（约 101 MB，魔搭国内高速 + GitHub 自动回退），下载后断网永久可用。', 'Built-in 24kHz HD ZH+EN Female & Male (~101 MB, auto-mirror download). Works 100% offline once installed.');
-      if (st.state === 'failed') packSub.style.color = '#dc2626';
-      gOfflinePack.appendChild(packSub);
-      const dlRow = document.createElement('div');
-      dlRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
-      const dlBtn = document.createElement('button');
-      dlBtn.className = 'primary-btn';
-      dlBtn.textContent = st.state === 'failed' ? t('重试下载 (101 MB)', 'Retry Download (101 MB)') : t('一键下载高清双语包 (101 MB)', 'Download HD Bilingual Pack (101 MB)');
-      dlBtn.onclick = () => {
-        window.echoAPI.voicePackDownload();
-      };
-      const impBtn = document.createElement('button');
-      impBtn.className = 'chip-btn';
-      impBtn.textContent = t('本地导入 .zip', 'Import .zip');
-      impBtn.onclick = () => {
-        window.echoAPI.voicePackImportZip();
-      };
-      dlRow.append(dlBtn, impBtn);
-      gOfflinePack.appendChild(dlRow);
+      gOfflinePack.appendChild(voiceList);
+      body.appendChild(gOfflinePack);
     }
-    body.appendChild(gOfflinePack);
 
     // 4.5 自定义 TTS 接口（OpenAI /v1/audio/speech 兼容）
     const gCustomTTS = document.createElement('div');
@@ -3446,37 +3416,13 @@ window.addEventListener('DOMContentLoaded', async () => {
       setAppLanguage(isEnglishUI() ? 'zhHans' : 'en');
     };
   }
-  if (window.echoAPI && window.echoAPI.onVoicePackStatus) {
-    const applyVoicePackStatus = (st) => {
-      if (!st) return;
-      offlineVoicePackState = st;
-      if (st.state === 'downloading' || st.state === 'installing') {
-        wasOfflinePackBusy = true;
-      } else if (wasOfflinePackBusy && st.state === 'installed') {
-        wasOfflinePackBusy = false;
-        if (db && db.settings) {
-          db.settings.speechVoiceURI = SHERPA_FEMALE_ID;
-          speech.customPrefetch = null;
-          persistDB();
-        }
-        showToast(t('离线高清双语语音包安装完成，已自动切换为高清双语女声', 'Offline HD voice pack installed & activated'));
-      } else if (st.state === 'failed' || st.state === 'not_installed') {
-        wasOfflinePackBusy = false;
+  if (window.echoAPI && window.echoAPI.voicePackStatus) {
+    window.echoAPI.voicePackStatus().then((st) => {
+      if (st) {
+        offlineVoicePackState = st;
+        populateVoiceSelect();
       }
-      populateVoiceSelect();
-      if (isSettingsModalOpen && !$('modal-backdrop').classList.contains('hidden')) {
-        showSettingsPanel();
-      }
-    };
-    window.echoAPI.onVoicePackStatus(applyVoicePackStatus);
-    if (window.echoAPI.voicePackStatus) {
-      window.echoAPI.voicePackStatus().then((st) => {
-        if (st) {
-          offlineVoicePackState = st;
-          populateVoiceSelect();
-        }
-      }).catch(() => {});
-    }
+    }).catch(() => {});
   }
   await refreshLibrary();
   applyLanguageToDOM();

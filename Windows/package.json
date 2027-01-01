@@ -12,8 +12,7 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "iconv-lite": "^0.6.3",
-    "jszip": "^3.10.1",
-    "sherpa-onnx-node": "^2.0.4"
+    "jszip": "^3.10.1"
   },
   "devDependencies": {
     "electron": "^35.0.0",
@@ -29,15 +28,22 @@
     "files": [
       "src/**/*",
       "assets/**/*",
+      "!assets/bin/**",
       "package.json"
-    ],
-    "asarUnpack": [
-      "**/node_modules/sherpa-onnx-*/**"
     ],
     "extraResources": [
       {
         "from": "../Sources/Resources/Dict/zh-polyphones.json",
         "to": "Dict/zh-polyphones.json"
+      },
+      {
+        "from": "../Sources/Resources/MiliTTS",
+        "to": "MiliTTS",
+        "filter": ["*.gguf"]
+      },
+      {
+        "from": "assets/bin",
+        "to": "bin"
       }
     ],
     "publish": {

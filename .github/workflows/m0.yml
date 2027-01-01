@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - name: Build Rust EchoMiliTTS XCFramework (macOS universal)
+        run: Scripts/build-mili-xcframework.sh macos
       - name: Core checks and unit tests
         run: |
           Scripts/verify-m0.sh --core-only
@@ -61,6 +63,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Build Rust EchoMiliTTS XCFramework (iOS arm64)
+        run: Scripts/build-mili-xcframework.sh ios
       - name: Package unsigned iOS IPA
         run: Scripts/package-ios.sh
       - name: Upload iOS IPA

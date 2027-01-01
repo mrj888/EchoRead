@@ -778,40 +778,24 @@ ipcMain.handle('app:check-for-updates', async () => {
   }
 });
 
-// ==================== OFFLINE VOICE PACK (KOKORO 24kHz HD BILINGUAL) ====================
+// ==================== BUILT-IN OFFLINE TTS (MILI-TTS 24kHz BILINGUAL) ====================
 
 ipcMain.handle('voicepack:status', () => {
   return getOfflineVoiceManager().getStatus();
 });
 
-ipcMain.handle('voicepack:download', async () => {
-  return getOfflineVoiceManager().startDownload();
-});
-
-ipcMain.handle('voicepack:cancel', () => {
-  return getOfflineVoiceManager().cancelDownload();
-});
-
-ipcMain.handle('voicepack:import-zip', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, {
-    title: '选择阅声离线高清语音包 (.zip)',
-    properties: ['openFile'],
-    filters: [{ name: 'Voice Pack ZIP', extensions: ['zip'] }]
-  });
-  if (res.canceled || !res.filePaths.length) return getOfflineVoiceManager().getStatus();
-  return getOfflineVoiceManager().importLocalZip(res.filePaths[0]);
-});
-
-ipcMain.handle('voicepack:delete', () => {
-  return getOfflineVoiceManager().deleteVoicePack();
-});
-
 ipcMain.handle('voicepack:synthesize', async (_, payload) => {
   const text = payload && payload.text ? String(payload.text) : '';
-  const voiceId = (payload && payload.voiceId) || 'sherpa:zf_001';
+  const voiceId = (payload && payload.voiceId) || 'mili:suqing';
   const speed = Number(payload && payload.speed) || 1.0;
   const wavBuf = await getOfflineVoiceManager().synthesizeToWavBuffer(text, voiceId, speed);
   return new Uint8Array(wavBuf.buffer, wavBuf.byteOffset, wavBuf.byteLength);
+});
+
+app.on('before-quit', () => {
+  if (offlineVoiceManager) {
+    offlineVoiceManager.dispose();
+  }
 });
 
 ipcMain.on('reader:show-context-menu', (event, payload) => {

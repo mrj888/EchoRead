@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - 'Windows/**'
+      - 'Sources/Resources/MiliTTS/**'
+      - 'Rust/echo_mili_tts/**'
       - '.github/workflows/windows.yml'
 permissions:
   contents: read
@@ -16,12 +18,19 @@ concurrency:
 jobs:
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Build Rust echo-mili-tts-worker.exe
+        shell: pwsh
+        run: |
+          cargo build --manifest-path Rust/echo_mili_tts/Cargo.toml --release --bin echo-mili-tts-worker
+          New-Item -ItemType Directory -Force -Path Windows/assets/bin | Out-Null
+          Copy-Item Rust/echo_mili_tts/target/release/echo-mili-tts-worker.exe Windows/assets/bin/echo-mili-tts-worker.exe -Force
+          Get-Item Windows/assets/bin/echo-mili-tts-worker.exe | Select-Object Name, Length
       - name: Install Windows dependencies
         working-directory: Windows
         run: npm install
