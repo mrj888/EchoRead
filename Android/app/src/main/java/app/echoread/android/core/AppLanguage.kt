@@ -57,6 +57,11 @@ object L10n {
         setPreference(context, if (isEnglish) AppLanguage.ZH_HANS else AppLanguage.EN)
     }
 
+    internal fun setPreferenceForTest(language: AppLanguage) {
+        _preference.value = language
+        _version.value += 1
+    }
+
     val isEnglish: Boolean
         get() = when (_preference.value) {
             AppLanguage.EN -> true

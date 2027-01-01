@@ -60,9 +60,9 @@ class VoiceUpgradeTest {
 
     @Test
     fun englishLocalizationCoversBuiltInVoicesAndErrorLabels() {
-        val prev = app.echoread.android.core.L10n.currentLanguage
+        val prev = app.echoread.android.core.L10n.preference.value
         try {
-            app.echoread.android.core.L10n.currentLanguage = app.echoread.android.core.AppLanguage.EN
+            app.echoread.android.core.L10n.setPreferenceForTest(app.echoread.android.core.AppLanguage.EN)
             val hanRegex = Regex("[\\u4E00-\\u9FFF]")
             for (v in MiliTtsEngine.builtInVoices) {
                 assertFalse("Chinese leaked in shortName: ${v.shortName}", hanRegex.containsMatchIn(v.shortName))
@@ -70,7 +70,7 @@ class VoiceUpgradeTest {
                 assertFalse("Chinese leaked in subtitle: ${v.subtitle}", hanRegex.containsMatchIn(v.subtitle))
             }
         } finally {
-            app.echoread.android.core.L10n.currentLanguage = prev
+            app.echoread.android.core.L10n.setPreferenceForTest(prev)
         }
     }
 
