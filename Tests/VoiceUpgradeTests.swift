@@ -51,6 +51,7 @@ final class VoiceUpgradeTests: XCTestCase {
         XCTAssertEqual(MiliOfflineTTS.voiceIndex(for: MiliOfflineTTS.luchuanVoiceID), 2)
     }
 
+    @MainActor
     func testMiliEnglishLocalizationHasNoChineseLeakage() {
         let prev = ReaderSettingsStore.shared.appLanguage
         defer { ReaderSettingsStore.shared.appLanguage = prev }
