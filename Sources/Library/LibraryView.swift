@@ -363,55 +363,80 @@ public struct LibraryView: View {
             }
         }
         .sheet(item: $editingBook) { book in
-            let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
-            NavigationStack {
-                Form {
-                    Section(L10n.t("书籍信息", "Book Metadata")) {
-                        TextField(L10n.t("书名", "Title"), text: $editBookTitle)
-                        TextField(L10n.t("作者", "Author"), text: $editBookAuthor)
+            VStack(spacing: 0) {
+                EchoSheetHeader(L10n.t("编辑书籍信息", "Edit Book"), theme: settings.theme) {
+                    Button(L10n.t("取消", "Cancel")) { editingBook = nil }
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                    Button(L10n.t("保存", "Save")) {
+                        let t = editBookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !t.isEmpty { book.title = t }
+                        book.author = editBookAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
+                        try? modelContext.save()
+                        BookStore.syncLibraryManifestNow(context: modelContext)
+                        editingBook = nil
+                        showStatus(L10n.t("已保存书籍信息", "Saved book metadata"))
                     }
-                    .listRowBackground(cardFill)
-                    Section(L10n.t("封面图片", "Cover Image")) {
-                        Button {
-                            activeImporterMode = .cover
-                            showFileImporter = true
-                        } label: {
-                            Label(L10n.t("从本地选择新封面…", "Choose New Cover Image…"), systemImage: "photo.on.rectangle")
-                        }
-                    }
-                    .listRowBackground(cardFill)
+                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .compact))
                 }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
-                .background(settings.theme.sideColor)
-                .foregroundStyle(settings.theme.textColor)
-                .tint(settings.theme.detailColor)
-                .navigationTitle(L10n.t("编辑书籍信息", "Edit Book"))
-                #if os(macOS)
-                .frame(minWidth: 400, minHeight: 260)
-                #else
-                .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.t("取消", "Cancel")) { editingBook = nil }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(L10n.t("保存", "Save")) {
-                            let t = editBookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !t.isEmpty { book.title = t }
-                            book.author = editBookAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
-                            try? modelContext.save()
-                            BookStore.syncLibraryManifestNow(context: modelContext)
-                            editingBook = nil
-                            showStatus(L10n.t("已保存书籍信息", "Saved book metadata"))
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: EchoSpace.sm) {
+                        VStack(alignment: .leading, spacing: EchoSpace.xs) {
+                            Text(L10n.t("自定义封面", "Cover Image"))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                            HStack(spacing: EchoSpace.sm) {
+                                BookCoverThumbnailSmall(book: book, refreshToken: coverRefreshToken)
+                                    .frame(width: 48, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: EchoRadius.xs, style: .continuous))
+                                    .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
+                                VStack(alignment: .leading, spacing: EchoSpace.xs) {
+                                    Text(book.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(settings.theme.textColor)
+                                        .lineLimit(2)
+                                    Button {
+                                        activeImporterMode = .cover
+                                        showFileImporter = true
+                                    } label: {
+                                        Label(L10n.t("从本地选择新封面…", "Choose New Cover…"), systemImage: "photo.on.rectangle")
+                                    }
+                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                                }
+                                Spacer(minLength: 0)
+                            }
                         }
+                        .echoSectionCard(theme: settings.theme)
+
+                        VStack(alignment: .leading, spacing: EchoSpace.sm) {
+                            VStack(alignment: .leading, spacing: EchoSpace.xxs) {
+                                Text(L10n.t("书名", "Title"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                TextField(L10n.t("输入书名", "Book Title"), text: $editBookTitle)
+                                    .echoThemedInputField(theme: settings.theme)
+                            }
+                            VStack(alignment: .leading, spacing: EchoSpace.xxs) {
+                                Text(L10n.t("作者", "Author"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                TextField(L10n.t("输入作者", "Author Name"), text: $editBookAuthor)
+                                    .echoThemedInputField(theme: settings.theme)
+                            }
+                        }
+                        .echoSectionCard(theme: settings.theme)
                     }
+                    .padding(EchoSpace.md)
                 }
             }
             .background(settings.theme.sideColor)
+            .foregroundStyle(settings.theme.textColor)
+            .tint(settings.theme.detailColor)
             .preferredColorScheme(settings.theme.isDark ? .dark : .light)
+            .presentationBackground(settings.theme.sideColor)
+            #if os(macOS)
+            .frame(minWidth: 420, idealWidth: 450, minHeight: 320)
+            #endif
         }
         .confirmationDialog(
             L10n.t("确认删除选中的 \(selectedBookIDs.count) 本书？", "Delete \(selectedBookIDs.count) selected books?"),
@@ -527,6 +552,8 @@ public struct LibraryView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(settings.theme.sideColor)
             .navigationTitle(L10n.t("阅声", "EchoRead"))
         } detail: {
             ZStack(alignment: .bottom) {
@@ -556,22 +583,22 @@ public struct LibraryView: View {
                                     openURL(release.downloadURL)
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(settings.theme.accent)
-                            .controlSize(.small)
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .compact))
 
                             Button {
                                 updater.availableRelease = nil
                             } label: {
                                 Image(systemName: "xmark")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(settings.theme.accent.opacity(0.1))
+                        .padding(.horizontal, EchoSpace.md)
+                        .padding(.vertical, EchoSpace.sm)
+                        .background(settings.theme.popupColor)
                         Divider().opacity(0.25)
                     }
                     #endif
@@ -682,69 +709,8 @@ public struct LibraryView: View {
                                         .buttonStyle(EchoGlassPressButtonStyle())
                                     }
 
-                                    // 多选批量操作栏（Liquid Glass 悬浮条）
-                                    if isSelectionMode {
-                                        HStack(spacing: 12) {
-                                            Text(L10n.t("已选 \(selectedBookIDs.count) 本", "\(selectedBookIDs.count) selected"))
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(settings.theme.accent)
-
-                                            Button(selectedBookIDs.count == filteredBooks.count ? L10n.t("取消全选", "Deselect All") : L10n.t("全选", "Select All")) {
-                                                if selectedBookIDs.count == filteredBooks.count {
-                                                    selectedBookIDs.removeAll()
-                                                } else {
-                                                    selectedBookIDs = Set(filteredBooks.map(\.id))
-                                                }
-                                            }
-                                            .font(.caption)
-                                            .buttonStyle(.plain)
-
-                                            Spacer()
-
-                                            Menu {
-                                                Button(L10n.t("移出分组（未分组）", "Ungrouped")) {
-                                                    batchMoveSelectedBooks(to: "")
-                                                }
-                                                ForEach(collections) { col in
-                                                    Button(col.name) {
-                                                        batchMoveSelectedBooks(to: col.name)
-                                                    }
-                                                }
-                                            } label: {
-                                                Label(L10n.t("批量移入分组", "Move Selected"), systemImage: "folder")
-                                                    .font(.caption.weight(.medium))
-                                                    .padding(.horizontal, 11)
-                                                    .padding(.vertical, 6)
-                                                    .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 4)
-                                            }
-                                            .buttonStyle(EchoGlassPressButtonStyle())
-                                            .disabled(selectedBookIDs.isEmpty)
-
-                                            Button(role: .destructive) {
-                                                showBatchDeleteConfirm = true
-                                            } label: {
-                                                Label(L10n.t("批量删除", "Delete"), systemImage: "trash")
-                                                    .font(.caption.weight(.medium))
-                                                    .foregroundStyle(.red)
-                                                    .padding(.horizontal, 11)
-                                                    .padding(.vertical, 6)
-                                                    .echoLiquidGlassCapsule(tint: .red, isDark: isDarkTheme, prominent: true, shadowRadius: 4)
-                                            }
-                                            .buttonStyle(EchoGlassPressButtonStyle())
-                                            .disabled(selectedBookIDs.isEmpty)
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 9)
-                                        .echoLiquidGlass(
-                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                                            tint: settings.theme.accent,
-                                            isDark: isDarkTheme,
-                                            shadowRadius: 10
-                                        )
-                                    }
-
                                     if filteredBooks.isEmpty {
-                                        VStack(spacing: 14) {
+                                        VStack(spacing: EchoSpace.md) {
                                             Image(systemName: statusFilter != .all || !searchText.isEmpty ? "line.3.horizontal.decrease.circle" : "folder")
                                                 .font(.system(size: 40, weight: .light))
                                                 .foregroundStyle(settings.theme.textColor.opacity(0.35))
@@ -756,8 +722,8 @@ public struct LibraryView: View {
                                                         : L10n.t("当前分组暂无书籍", "No books in this collection"))
                                             )
                                             .font(.headline)
-                                            .foregroundStyle(settings.theme.textColor.opacity(0.82))
-                                            HStack(spacing: 12) {
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.84))
+                                            HStack(spacing: EchoSpace.sm) {
                                                 if statusFilter != .all || !searchText.isEmpty {
                                                     Button {
                                                         statusFilter = .all
@@ -765,8 +731,7 @@ public struct LibraryView: View {
                                                     } label: {
                                                         Label(L10n.t("清除筛选，查看全部", "Clear Filter"), systemImage: "arrow.counterclockwise")
                                                     }
-                                                    .buttonStyle(.borderedProminent)
-                                                    .tint(settings.theme.accent)
+                                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .regular))
                                                 }
                                                 if selectedFilter != .all {
                                                     Button {
@@ -776,14 +741,14 @@ public struct LibraryView: View {
                                                     } label: {
                                                         Label(L10n.t("回到全部书籍", "All Books"), systemImage: "books.vertical")
                                                     }
-                                                    .buttonStyle(.bordered)
+                                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .regular))
                                                 }
                                             }
                                         }
                                         .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 84)
+                                        .padding(.vertical, 72)
                                     } else if isListView {
-                                        LazyVStack(spacing: 10) {
+                                        LazyVStack(spacing: EchoSpace.sm) {
                                             ForEach(filteredBooks) { book in
                                                 BookListRowView(
                                                     book: book,
@@ -804,7 +769,7 @@ public struct LibraryView: View {
                                             }
                                         }
                                     } else {
-                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], spacing: 26) {
+                                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 152, maximum: 192), spacing: EchoSpace.xl)], spacing: EchoSpace.xl) {
                                             ForEach(filteredBooks) { book in
                                                 BookCardView(
                                                     book: book,
@@ -826,7 +791,8 @@ public struct LibraryView: View {
                                         }
                                     }
                                 }
-                                .padding(24)
+                                .padding(EchoSpace.xl)
+                                .padding(.bottom, isSelectionMode ? 68 : 0)
                             }
                         }
                     }
@@ -837,21 +803,85 @@ public struct LibraryView: View {
                     handleDrop(providers)
                 }
 
-                if let banner = statusBanner {
-                    HStack(spacing: 7) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(settings.theme.accent)
-                        Text(banner)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(settings.theme.textColor)
+                VStack(spacing: EchoSpace.xs) {
+                    if let banner = statusBanner {
+                        HStack(spacing: EchoSpace.xs) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(settings.theme.accent)
+                            Text(banner)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(settings.theme.textColor)
+                        }
+                        .padding(.horizontal, EchoSpace.md)
+                        .padding(.vertical, EchoSpace.xs + 1)
+                        .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: settings.theme.isDark, shadowRadius: 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: settings.theme.isDark, shadowRadius: 12)
-                    .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+
+                    // 底部悬浮多选批量操作胶囊（不挤占顶部书架空间）
+                    if isSelectionMode && selectedFilter != .allNotes && !books.isEmpty {
+                        HStack(spacing: EchoSpace.sm) {
+                            Text(L10n.t("已选 \(selectedBookIDs.count) 本", "\(selectedBookIDs.count) selected"))
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(settings.theme.detailColor)
+
+                            Button(selectedBookIDs.count == filteredBooks.count ? L10n.t("取消全选", "Deselect All") : L10n.t("全选", "Select All")) {
+                                if selectedBookIDs.count == filteredBooks.count {
+                                    selectedBookIDs.removeAll()
+                                } else {
+                                    selectedBookIDs = Set(filteredBooks.map(\.id))
+                                }
+                            }
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
+
+                            Spacer(minLength: EchoSpace.xs)
+
+                            Menu {
+                                Button(L10n.t("移出分组（未分组）", "Ungrouped")) {
+                                    batchMoveSelectedBooks(to: "")
+                                }
+                                ForEach(collections) { col in
+                                    Button(col.name) {
+                                        batchMoveSelectedBooks(to: col.name)
+                                    }
+                                }
+                            } label: {
+                                Label(L10n.t("移入分组", "Move"), systemImage: "folder")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(settings.theme.isDark ? Color(red: 0.11, green: 0.10, blue: 0.09) : Color(red: 0.99, green: 0.98, blue: 0.96))
+                                    .padding(.horizontal, EchoSpace.sm)
+                                    .padding(.vertical, 6)
+                                    .background(settings.theme.detailColor, in: Capsule())
+                                    .opacity(selectedBookIDs.isEmpty ? 0.42 : 1.0)
+                            }
+                            .buttonStyle(EchoGlassPressButtonStyle())
+                            .disabled(selectedBookIDs.isEmpty)
+
+                            Button(role: .destructive) {
+                                showBatchDeleteConfirm = true
+                            } label: {
+                                Label(L10n.t("删除", "Delete"), systemImage: "trash")
+                            }
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructive, size: .compact))
+                            .disabled(selectedBookIDs.isEmpty)
+
+                            Button(L10n.t("完成", "Done")) {
+                                withAnimation(EchoMotion.snappy) {
+                                    isSelectionMode = false
+                                    selectedBookIDs.removeAll()
+                                }
+                            }
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                        }
+                        .padding(.horizontal, EchoSpace.md)
+                        .padding(.vertical, EchoSpace.xs + 2)
+                        .echoLiquidGlassCapsule(tint: settings.theme.popupColor, isDark: settings.theme.isDark, prominent: true, shadowRadius: 16)
+                        .padding(.horizontal, EchoSpace.md)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .padding(.bottom, EchoSpace.md)
             }
             .navigationTitle(navigationTitleText)
             .toolbar {
@@ -1102,15 +1132,14 @@ public struct LibraryView: View {
                 "Tap below or drag local e-books here to start reading.\nSupports EPUB, PDF, MOBI/AZW3, FB2, CBZ, TXT, Markdown, HTML, RTF, DOC/DOCX & ODT."
             ))
         } actions: {
-            HStack(spacing: 12) {
+            HStack(spacing: EchoSpace.sm) {
                 Button {
                     activeImporterMode = .books
                     showFileImporter = true
                 } label: {
                     Label(L10n.t("导入本地书籍", "Import Books"), systemImage: "square.and.arrow.down")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(settings.theme.accent)
+                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .regular))
                 .accessibilityIdentifier("importEmptyButton")
 
                 #if os(macOS)
@@ -1119,7 +1148,7 @@ public struct LibraryView: View {
                 } label: {
                     Label(L10n.t("指定已有电子书文件夹…", "Choose Book Folder…"), systemImage: "folder.badge.gearshape")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .regular))
                 #endif
             }
         }
@@ -1127,19 +1156,33 @@ public struct LibraryView: View {
 
     private func sidebarRow(title: String, icon: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: EchoSpace.xs) {
                 Label(title, systemImage: icon)
-                    .foregroundStyle(active ? settings.theme.accent : .primary)
+                    .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor)
                     .fontWeight(active ? .semibold : .regular)
                 Spacer()
                 if count > 0 {
                     Text("\(count)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor.opacity(0.55))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            active ? settings.theme.detailColor.opacity(0.14) : settings.theme.textColor.opacity(0.07),
+                            in: Capsule()
+                        )
                 }
             }
+            .padding(.horizontal, EchoSpace.xs)
+            .padding(.vertical, 5)
+            .background(
+                active ? settings.theme.selectedColor.opacity(settings.theme.isDark ? 0.9 : 0.75) : Color.clear,
+                in: RoundedRectangle(cornerRadius: EchoRadius.sm, style: .continuous)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowBackground(Color.clear)
     }
 
     private func confirmDeleteBook(_ book: BookRecord) {
@@ -1533,13 +1576,23 @@ private struct BookCardView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 210)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(height: 212)
+            .clipShape(RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous))
+            .overlay(alignment: .leading) {
+                // 书脊微光细节
+                LinearGradient(
+                    colors: [Color.white.opacity(0.24), Color.clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 4)
+                .clipShape(RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous))
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isSelected ? accent : Color.clear, lineWidth: 2.5)
+                RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous)
+                    .strokeBorder(isSelected ? accent : Color.black.opacity(0.08), lineWidth: isSelected ? 2.5 : 0.75)
             )
-            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+            .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
 
             Text(book.title)
                 .font(.subheadline.weight(.semibold))
@@ -1785,5 +1838,45 @@ struct ProbeView: View {
                 message = "EPUB：\(book.title)\(who)，\(book.chapters.count) 个 spine 文档，目录来源：\(book.navigationSource.label)。临时打开，未写入书库。"
             }
         } catch { message = "打开失败：\(error)" }
+    }
+}
+
+private struct BookCoverThumbnailSmall: View {
+    let book: BookRecord
+    var refreshToken: UUID = UUID()
+
+    private var coverImage: Image? {
+        _ = refreshToken
+        guard let rel = book.coverRelativePath,
+              let url = BookStore.fileURL(for: rel),
+              let data = try? Data(contentsOf: url) else { return nil }
+        #if os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #endif
+    }
+
+    var body: some View {
+        if let coverImage {
+            coverImage
+                .resizable()
+                .scaledToFill()
+        } else {
+            ZStack(alignment: .bottomLeading) {
+                LinearGradient(
+                    colors: [Color(hex: "3984ED"), Color(hex: "1E4E8C")],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Text(book.title)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(3)
+                    .padding(5)
+            }
+        }
     }
 }

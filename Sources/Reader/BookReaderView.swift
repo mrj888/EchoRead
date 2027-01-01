@@ -1418,7 +1418,7 @@ public struct BookReaderView: View {
                     Button { speech.previousSentence() } label: {
                         Image(systemName: "backward.fill")
                             .font(.system(size: 18, weight: .medium))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1437,7 +1437,7 @@ public struct BookReaderView: View {
                     Button { speech.nextSentence() } label: {
                         Image(systemName: "forward.fill")
                             .font(.system(size: 18, weight: .medium))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1688,13 +1688,13 @@ public struct BookReaderView: View {
                     }
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: EchoSpace.xs) {
                     Text(L10n.t("自定义", "Custom"))
                         .font(.caption)
                         .foregroundStyle(settings.theme.textColor.opacity(0.7))
                     TextField(L10n.t("分钟", "min"), text: $customSleepMinutesText)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 68)
+                        .echoThemedInputField(theme: settings.theme)
+                        .frame(width: 72)
                         .font(.caption.monospacedDigit())
                     Text(L10n.t("分钟后停止", "min"))
                         .font(.caption)
@@ -1706,9 +1706,7 @@ public struct BookReaderView: View {
                             customSleepMinutesText = ""
                         }
                     }
-                    .font(.caption.weight(.medium))
-                    .buttonStyle(.borderedProminent)
-                    .tint(settings.theme.detailColor)
+                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .compact))
                     .disabled((Int(customSleepMinutesText.trimmingCharacters(in: .whitespaces)) ?? 0) <= 0)
                 }
             }
@@ -1836,13 +1834,13 @@ public struct BookReaderView: View {
                         .padding(.bottom, 8)
                     }
                     .echoLiquidGlass(
-                        in: RoundedRectangle(cornerRadius: compactDrawerTab == nil ? 24 : 22, style: .continuous),
+                        in: RoundedRectangle(cornerRadius: compactDrawerTab == nil ? EchoRadius.xl + 2 : EchoRadius.xl, style: .continuous),
                         tint: settings.theme.sideColor,
                         isDark: settings.theme == .dark,
                         shadowRadius: 14
                     )
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, EchoSpace.sm)
+                    .padding(.bottom, EchoSpace.xs)
                 }
                 .onChange(of: showChrome) { _, visible in
                     if !visible {
@@ -1950,15 +1948,22 @@ public struct BookReaderView: View {
     }
 
     private func compactDockIconButton(_ systemImage: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            EchoHaptics.selection()
+            action()
+        } label: {
             VStack(spacing: 3) {
                 Image(systemName: systemImage)
                     .font(.system(size: 19, weight: active ? .semibold : .regular))
                 Text(label)
-                    .font(.system(size: 10, weight: active ? .semibold : .regular))
+                    .font(.system(size: 10.5, weight: active ? .semibold : .regular))
             }
             .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor.opacity(0.76))
-            .frame(maxWidth: .infinity, minHeight: 42)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(
+                active ? settings.theme.selectedColor.opacity(settings.theme.isDark ? 0.65 : 0.55) : Color.clear,
+                in: RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3024,21 +3029,10 @@ public struct BookReaderView: View {
         macOSOrNavStack {
             VStack(spacing: 0) {
                 #if os(macOS)
-                HStack(spacing: 10) {
-                    Text(L10n.t("全书目录", "Table of Contents"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(settings.theme.textColor)
-                    Spacer()
+                EchoSheetHeader(L10n.t("全书目录", "Table of Contents"), theme: settings.theme) {
                     Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(settings.theme.popupColor)
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
-                    .frame(height: 1)
                 #endif
 
             ScrollViewReader { proxy in
@@ -3161,6 +3155,8 @@ public struct BookReaderView: View {
             }
             #if !os(macOS)
             .navigationTitle(L10n.t("全书目录", "Table of Contents"))
+            .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { Button(L10n.t("关闭", "Close")) { dismissModal() } }
             #endif
             }
@@ -3171,32 +3167,24 @@ public struct BookReaderView: View {
         macOSOrNavStack {
             VStack(spacing: 0) {
                 #if os(macOS)
-                HStack(spacing: 10) {
-                    Text(L10n.t("全书搜索", "Search"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(settings.theme.textColor)
-                    Spacer()
+                EchoSheetHeader(
+                    L10n.t("全书搜索", "Search"),
+                    subtitle: searchHits.isEmpty ? nil : L10n.t("共 \(searchHits.count) 条命中", "\(searchHits.count) matches"),
+                    theme: settings.theme
+                ) {
                     Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(settings.theme.popupColor)
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
-                    .frame(height: 1)
                 #endif
-                HStack {
+                HStack(spacing: EchoSpace.xs) {
                     TextField(L10n.t("搜索本书内容（支持中英文）", "Search in book…"), text: $searchQuery)
-                        .textFieldStyle(.roundedBorder)
+                        .echoThemedInputField(theme: settings.theme)
                         .onSubmit { performFullTextSearch() }
                     Button(L10n.t("搜索", "Search")) { performFullTextSearch() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(settings.theme.accent)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .compact))
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 10)
+                .padding(.horizontal, EchoSpace.md)
+                .padding(.vertical, EchoSpace.sm)
 
                 if isSearching {
                     ProgressView(L10n.t("正在索引与检索…", "Searching…")).padding()
@@ -3250,11 +3238,10 @@ public struct BookReaderView: View {
                 noteEditorContent(inNotesSheet: true)
             } else {
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Text(L10n.t("笔记", "Notes"))
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(settings.theme.textColor)
-                    Spacer()
+                EchoSheetHeader(
+                    L10n.t("笔记（\(highlights.count)）", "Notes (\(highlights.count))"),
+                    theme: settings.theme
+                ) {
                     Menu(exportMenuTitle) {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             exportNotesMarkdownMac()
@@ -3270,7 +3257,16 @@ public struct BookReaderView: View {
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .font(.system(size: 13))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .padding(.horizontal, EchoSpace.sm)
+                    .padding(.vertical, 6)
+                    .background(
+                        settings.theme.isDark ? Color.white.opacity(0.09) : Color.white.opacity(0.46),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(settings.theme.textColor.opacity(settings.theme.isDark ? 0.16 : 0.14), lineWidth: 0.9)
+                    )
                     .disabled(isExportDisabled)
 
                     if !highlights.isEmpty {
@@ -3281,21 +3277,12 @@ public struct BookReaderView: View {
                                 selectedHighlightIDs.removeAll()
                             }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: isSelectingHighlights ? .active : .secondary, size: .compact))
                     }
 
                     Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(settings.theme.popupColor)
-
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
-                    .frame(height: 1)
 
                 if let msg = inSheetToast {
                     HStack(spacing: 6) {
@@ -3320,8 +3307,7 @@ public struct BookReaderView: View {
                             Button(L10n.t("取消", "Cancel")) {
                                 showBatchDeleteConfirm = false
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
                             Button(L10n.t("确认删除", "Delete"), role: .destructive) {
                                 let targets = highlights.filter { selectedHighlightIDs.contains($0.id) }
                                 let deletedCount = targets.count
@@ -3335,22 +3321,18 @@ public struct BookReaderView: View {
                                     showInSheetToast(L10n.t("已删除 \(deletedCount) 条笔记", "Deleted \(deletedCount) notes"))
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                            .controlSize(.small)
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructiveSolid, size: .mini))
                         } else {
                             Button(L10n.t("全选", "Select All")) {
                                 selectedHighlightIDs = Set(highlights.map(\.id))
                             }
-                            .buttonStyle(.borderless)
-                            .font(.caption.weight(.medium))
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
 
                             Button(L10n.t("反选", "Invert")) {
                                 let allIDs = Set(highlights.map(\.id))
                                 selectedHighlightIDs = allIDs.subtracting(selectedHighlightIDs)
                             }
-                            .buttonStyle(.borderless)
-                            .font(.caption.weight(.medium))
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
 
                             Spacer()
 
@@ -3360,9 +3342,7 @@ public struct BookReaderView: View {
                             ) {
                                 showBatchDeleteConfirm = true
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                            .controlSize(.small)
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructive, size: .mini))
                             .disabled(selectedHighlightIDs.isEmpty)
                         }
                     }
@@ -3448,8 +3428,7 @@ public struct BookReaderView: View {
                                                     Button(L10n.t("取消", "Cancel")) {
                                                         pendingDeleteHighlight = nil
                                                     }
-                                                    .buttonStyle(.bordered)
-                                                    .controlSize(.mini)
+                                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
 
                                                     Button(L10n.t("确认删除", "Delete"), role: .destructive) {
                                                         modelContext.delete(item)
@@ -3459,9 +3438,7 @@ public struct BookReaderView: View {
                                                         refreshAnnotations()
                                                         showInSheetToast(L10n.t("已删除笔记", "Note deleted"))
                                                     }
-                                                    .buttonStyle(.borderedProminent)
-                                                    .tint(.red)
-                                                    .controlSize(.mini)
+                                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructiveSolid, size: .mini))
                                                 } else {
                                                     Button(L10n.t("卡片", "Card")) {
                                                         let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
@@ -3531,12 +3508,24 @@ public struct BookReaderView: View {
                                         }
                                     }
                                 }
-                                .padding(10)
-                                .background(settings.theme.sideColor.opacity(0.42), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(EchoSpace.sm)
+                                .background(
+                                    isSelected
+                                        ? settings.theme.selectedColor.opacity(settings.theme.isDark ? 0.72 : 0.45)
+                                        : settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.44 : 0.64),
+                                    in: RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous)
+                                        .strokeBorder(
+                                            isSelected ? settings.theme.accent.opacity(0.6) : settings.theme.textColor.opacity(0.10),
+                                            lineWidth: isSelected ? 1.2 : 0.85
+                                        )
+                                )
                             }
                         }
                     }
-                    .padding(14)
+                    .padding(EchoSpace.md)
                 }
                 .onDisappear {
                     isSelectingHighlights = false
@@ -3730,6 +3719,8 @@ public struct BookReaderView: View {
             }
             .scrollIndicators(.hidden)
             .navigationTitle(L10n.t("笔记", "Notes"))
+            .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Menu(exportMenuTitle) {
@@ -3848,22 +3839,13 @@ public struct BookReaderView: View {
         macOSOrNavStack {
             VStack(spacing: 0) {
                 #if os(macOS)
-                HStack(spacing: 10) {
-                    Text(L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(settings.theme.textColor)
-                    Spacer()
+                EchoSheetHeader(
+                    L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"),
+                    theme: settings.theme
+                ) {
                     Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(settings.theme.popupColor)
-
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
-                    .frame(height: 1)
                 #endif
 
                 List {
@@ -3895,8 +3877,7 @@ public struct BookReaderView: View {
                                     Button(L10n.t("取消", "Cancel")) {
                                         pendingDeleteBookmark = nil
                                     }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.mini)
+                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
                                     Button(L10n.t("确认删除", "Delete"), role: .destructive) {
                                         modelContext.delete(bm)
                                         try? modelContext.save()
@@ -3904,9 +3885,7 @@ public struct BookReaderView: View {
                                         refreshAnnotations()
                                         showToast(L10n.t("已删除书签", "Bookmark deleted"))
                                     }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(.red)
-                                    .controlSize(.mini)
+                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructiveSolid, size: .mini))
                                 } else {
                                     Button(role: .destructive) {
                                         pendingDeleteBookmark = bm
@@ -3925,6 +3904,8 @@ public struct BookReaderView: View {
                 .scrollIndicators(.hidden)
                 #if !os(macOS)
                 .navigationTitle(L10n.t("书签", "Bookmarks"))
+                .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L10n.t("关闭", "Close")) { dismissModal() }
@@ -3940,21 +3921,10 @@ public struct BookReaderView: View {
         return macOSOrNavStack {
             VStack(spacing: 0) {
                 #if os(macOS)
-                HStack(spacing: 10) {
-                    Text(L10n.t("排版与主题", "Appearance"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(settings.theme.textColor)
-                    Spacer()
+                EchoSheetHeader(L10n.t("排版与主题", "Appearance"), theme: settings.theme) {
                     Button(L10n.t("完成", "Done")) { dismissModal() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(settings.theme.popupColor)
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
-                    .frame(height: 1)
                 #endif
             Form {
                 Group {
@@ -4276,16 +4246,15 @@ public struct BookReaderView: View {
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(settings.theme.detailColor)
                             }
-                            HStack(spacing: 8) {
+                            HStack(spacing: EchoSpace.xs) {
                                 ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                                    let isActiveVoice = speech.selectedVoiceIdentifier == voice.id
                                     Button {
                                         speech.selectedVoiceIdentifier = voice.id
                                     } label: {
                                         Text(voice.shortName)
-                                            .font(.caption.weight(.medium))
                                     }
-                                    .buttonStyle(.bordered)
-                                    .tint(speech.selectedVoiceIdentifier == voice.id ? settings.theme.detailColor : .secondary)
+                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: isActiveVoice ? .active : .secondary, size: .compact))
                                 }
                             }
                         }
@@ -4343,9 +4312,8 @@ public struct BookReaderView: View {
                                 }
                                 Text(L10n.t("试听测试", "Test Voice"))
                             }
-                            .font(.caption.weight(.medium))
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                         .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
 
                         Button {
@@ -4406,26 +4374,13 @@ public struct BookReaderView: View {
         let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
         let chipFill = settings.theme.textColor.opacity(settings.theme.isDark ? 0.16 : 0.09)
         return VStack(spacing: 0) {
-            HStack {
-                Text(L10n.t("听书音色设置", "Speech Voices"))
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(settings.theme.textColor)
-                Spacer()
+            EchoSheetHeader(L10n.t("听书音色设置", "Speech Voices"), theme: settings.theme) {
                 Button(L10n.t("完成", "Done")) { dismissModal() }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(settings.theme.detailColor)
-                    .buttonStyle(.plain)
+                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .background(settings.theme.popupColor)
-
-            Rectangle()
-                .fill(settings.theme.textColor.opacity(0.1))
-                .frame(height: 1)
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: EchoSpace.sm) {
                     // 1. 阅声内置离线自然人声（mili-tts，已内置 8 MB 中英双语模型，零下载开箱即用）
                     if MiliOfflineTTS.isAvailable {
                         VStack(alignment: .leading, spacing: 10) {
@@ -4792,7 +4747,7 @@ public struct BookReaderView: View {
         Group {
             #if os(macOS)
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
+                HStack(spacing: EchoSpace.xs) {
                     if inNotesSheet {
                         Button {
                             showEditorDeleteConfirm = false
@@ -4800,31 +4755,29 @@ public struct BookReaderView: View {
                             inSheetEditMode = false
                         } label: {
                             Label(L10n.t("返回笔记", "Notes"), systemImage: "chevron.left")
-                                .font(.system(size: 13, weight: .medium))
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                     }
                     Text(editingHighlight == nil ? L10n.t("添加划线与批注", "Add Highlight & Note") : L10n.t("编辑批注与评论", "Edit Note & Comment"))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(settings.theme.textColor)
                     Spacer()
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, EchoSpace.md)
+                .padding(.vertical, EchoSpace.sm)
                 .background(settings.theme.popupColor)
 
                 Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
+                    .fill(settings.theme.textColor.opacity(0.10))
                     .frame(height: 1)
 
                 noteEditorBody
 
                 Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.1))
+                    .fill(settings.theme.textColor.opacity(0.10))
                     .frame(height: 1)
 
-                HStack(spacing: 10) {
+                HStack(spacing: EchoSpace.xs) {
                     if showEditorDeleteConfirm, let existing = editingHighlight {
                         Text(L10n.t("确定删除这条划线与笔记？", "Delete this note?"))
                             .font(.caption.weight(.semibold))
@@ -4833,7 +4786,7 @@ public struct BookReaderView: View {
                         Button(L10n.t("取消", "Cancel")) {
                             showEditorDeleteConfirm = false
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                         .fixedSize()
                         Button(L10n.t("确认删除", "Delete"), role: .destructive) {
                             modelContext.delete(existing)
@@ -4850,10 +4803,16 @@ public struct BookReaderView: View {
                                 showToast(L10n.t("已删除划线", "Highlight deleted"))
                             }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructiveSolid, size: .compact))
                         .fixedSize()
                     } else {
+                        if editingHighlight != nil {
+                            Button(L10n.t("删除", "Delete"), role: .destructive) {
+                                showEditorDeleteConfirm = true
+                            }
+                            .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructive, size: .regular))
+                            .fixedSize()
+                        }
                         Spacer()
                         Button(L10n.t("取消", "Cancel")) {
                             showEditorDeleteConfirm = false
@@ -4864,28 +4823,20 @@ public struct BookReaderView: View {
                                 dismissModal()
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .regular))
                         .fixedSize()
-                        if editingHighlight != nil {
-                            Button(L10n.t("删除", "Delete"), role: .destructive) {
-                                showEditorDeleteConfirm = true
-                            }
-                            .buttonStyle(.bordered)
-                            .fixedSize()
-                        }
                         Button(L10n.t("保存", "Save")) {
                             saveDraftNoteAndDismiss(inNotesSheet: inNotesSheet)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(settings.theme.detailColor)
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .regular))
                         .fixedSize()
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, EchoSpace.md)
+                .padding(.vertical, EchoSpace.sm)
                 .background(settings.theme.popupColor)
             }
-            .background(settings.theme.popupColor)
+            .background(settings.theme.sideColor)
             #else
             NavigationStack {
                 noteEditorBody

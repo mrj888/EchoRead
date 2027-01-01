@@ -648,19 +648,11 @@ public struct QuoteCardSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header bar
-            HStack {
-                Text(L10n.t("金句分享卡片", "Quote Share Card"))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(initialTheme.textColor)
-                Spacer()
+            // Unified Modal Header
+            EchoSheetHeader(L10n.t("金句分享卡片", "Quote Share Card"), theme: initialTheme) {
                 Button(L10n.t("关闭", "Close")) { onDismiss() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(EchoPillButtonStyle(theme: initialTheme, role: .secondary, size: .compact))
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .background(initialTheme.popupColor)
             .onChange(of: cardFont) { _, newFont in
                 if let ps = newFont.downloadableIOSPostScriptName {
                     ReaderFontManager.requestSystemFontDownloadIfNeeded(ps) {
@@ -678,10 +670,6 @@ public struct QuoteCardSheet: View {
                     }
                 }
             }
-
-            Rectangle()
-                .fill(initialTheme.textColor.opacity(0.1))
-                .frame(height: 1)
 
             // Live preview area
             ScrollView {
@@ -802,63 +790,54 @@ public struct QuoteCardSheet: View {
                         .font(.caption)
                     if showSignature {
                         TextField(L10n.t("输入你的名字或 @账号", "Your name or @handle"), text: $signatureText)
-                            .textFieldStyle(.roundedBorder)
+                            .echoThemedInputField(theme: initialTheme)
                             .font(.caption)
                     } else {
                         Spacer()
                     }
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: EchoSpace.xs) {
                     Button {
                         copyCardImage()
                     } label: {
                         Label(L10n.t("复制", "Copy"), systemImage: "doc.on.doc")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                    .buttonStyle(EchoPillButtonStyle(theme: initialTheme, role: .secondary, size: .large, fullWidth: true))
 
                     #if os(macOS)
                     Button {
                         shareCardOnMac()
                     } label: {
                         Label(L10n.t("分享 / 隔空投送", "Share / AirDrop"), systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                    .buttonStyle(EchoPillButtonStyle(theme: initialTheme, role: .secondary, size: .large, fullWidth: true))
                     .background(MacShareAnchorRepresentable(viewRef: $macShareAnchorView))
 
                     Button {
                         saveOrShareCardImage()
                     } label: {
                         Label(L10n.t("保存 PNG…", "Save PNG…"), systemImage: "square.and.arrow.down")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(initialTheme.detailColor)
-                    .controlSize(.large)
+                    .buttonStyle(EchoPillButtonStyle(theme: initialTheme, role: .primary, size: .large, fullWidth: true))
                     #else
                     Button {
                         saveOrShareCardImage()
                     } label: {
                         Label(L10n.t("分享 / 存相册", "Share / Save"), systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(initialTheme.detailColor)
-                    .controlSize(.large)
+                    .buttonStyle(EchoPillButtonStyle(theme: initialTheme, role: .primary, size: .large, fullWidth: true))
                     #endif
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 13)
+            .padding(.horizontal, EchoSpace.md)
+            .padding(.vertical, EchoSpace.sm)
             .background(initialTheme.popupColor)
         }
         .foregroundStyle(initialTheme.textColor)
-        .background(initialTheme.popupColor)
+        .background(initialTheme.sideColor)
         .tint(initialTheme.detailColor)
+        .preferredColorScheme(initialTheme.isDark ? .dark : .light)
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 480, minHeight: 650, idealHeight: 720)
         #else

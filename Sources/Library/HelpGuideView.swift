@@ -10,46 +10,40 @@ public struct HelpGuideView: View {
     public var body: some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            HStack {
-                Text(L10n.t("阅声使用帮助", "EchoRead Help"))
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(settings.theme.textColor)
-                Spacer()
+            EchoSheetHeader(
+                L10n.t("阅声使用帮助", "EchoRead Help"),
+                subtitle: "v\(UpdateChecker.currentVersion)",
+                theme: settings.theme
+            ) {
                 Button(L10n.t("关闭", "Close")) { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(settings.theme.detailColor)
-                    .controlSize(.small)
+                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .background(settings.theme.popupColor)
-
-            Divider()
-                .overlay(settings.theme.textColor.opacity(0.10))
 
             helpListContent
         }
-        .background(settings.theme.popupColor)
+        .background(settings.theme.sideColor)
         .foregroundStyle(settings.theme.textColor)
         .tint(settings.theme.detailColor)
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
-        .presentationBackground(settings.theme.popupColor)
+        .presentationBackground(settings.theme.sideColor)
         .frame(minWidth: 540, minHeight: 580)
         #else
         NavigationStack {
             helpListContent
                 .navigationTitle(L10n.t("阅声使用帮助", "EchoRead Help"))
+                .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L10n.t("关闭", "Close")) { dismiss() }
                     }
                 }
         }
-        .background(settings.theme.popupColor)
+        .background(settings.theme.sideColor)
         .foregroundStyle(settings.theme.textColor)
         .tint(settings.theme.detailColor)
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
-        .presentationBackground(settings.theme.popupColor)
+        .presentationBackground(settings.theme.sideColor)
         #endif
     }
 
@@ -201,7 +195,7 @@ public struct HelpGuideView: View {
             .listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
-        .background(settings.theme.popupColor)
+        .background(settings.theme.sideColor)
     }
 
     private func helpRow(icon: String, title: String, detail: String) -> some View {
@@ -227,9 +221,13 @@ public struct HelpGuideView: View {
         HStack {
             Text(key)
                 .font(.caption.monospaced().weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(settings.theme.textColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, EchoSpace.xs)
+                .padding(.vertical, EchoSpace.xxs)
+                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: EchoRadius.xs, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: EchoRadius.xs, style: .continuous)
+                        .strokeBorder(settings.theme.textColor.opacity(0.12), lineWidth: 0.8)
+                )
             Spacer()
             Text(desc)
                 .font(.subheadline)

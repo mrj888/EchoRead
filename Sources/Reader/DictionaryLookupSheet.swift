@@ -44,25 +44,13 @@ public struct DictionaryLookupSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Label(L10n.t("离线查词", "Dictionary"), systemImage: "book.closed")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.textColor)
-                Spacer()
+            EchoSheetHeader(L10n.t("离线查词", "Dictionary"), theme: theme) {
                 Button(L10n.t("关闭", "Close")) { onDismiss() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(EchoPillButtonStyle(theme: theme, role: .secondary, size: .compact))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(theme.popupColor)
-
-            Rectangle()
-                .fill(theme.textColor.opacity(0.1))
-                .frame(height: 1)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: EchoSpace.sm) {
                     Text(term)
                         .font(.custom("STSongti-SC-Regular", size: 22))
                         .foregroundStyle(theme.textColor)
@@ -75,8 +63,9 @@ public struct DictionaryLookupSheet: View {
                             .foregroundStyle(theme.textColor.opacity(0.88))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .echoSectionCard(theme: theme, padding: EchoSpace.sm)
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: EchoSpace.xs) {
                             Text(L10n.t("本机系统词典中未找到该词条的直接释义。", "No offline definition found in system dictionaries."))
                                 .font(.subheadline)
                                 .foregroundStyle(theme.textColor.opacity(0.75))
@@ -84,20 +73,19 @@ public struct DictionaryLookupSheet: View {
                                 .font(.caption)
                                 .foregroundStyle(theme.textColor.opacity(0.55))
                         }
-                        .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(theme.selectedColor.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+                        .echoSectionCard(theme: theme, padding: EchoSpace.sm)
                     }
                 }
-                .padding(18)
+                .padding(EchoSpace.md)
             }
             .scrollIndicators(.hidden)
 
             Rectangle()
-                .fill(theme.textColor.opacity(0.1))
+                .fill(theme.textColor.opacity(0.10))
                 .frame(height: 1)
 
-            HStack(spacing: 10) {
+            HStack(spacing: EchoSpace.xs) {
                 if let definition {
                     Button {
                         let pb = NSPasteboard.general
@@ -108,7 +96,7 @@ public struct DictionaryLookupSheet: View {
                     } label: {
                         Label(copied ? L10n.t("已复制", "Copied") : L10n.t("复制释义", "Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(EchoPillButtonStyle(theme: theme, role: .secondary, size: .regular))
                 }
 
                 Spacer()
@@ -121,16 +109,16 @@ public struct DictionaryLookupSheet: View {
                 } label: {
                     Label(L10n.t("在系统词典中打开", "Open in Dictionary"), systemImage: "arrow.up.right.square")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.detailColor)
+                .buttonStyle(EchoPillButtonStyle(theme: theme, role: .primary, size: .regular))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, EchoSpace.md)
+            .padding(.vertical, EchoSpace.sm)
             .background(theme.popupColor)
         }
         .foregroundStyle(theme.textColor)
-        .background(theme.popupColor)
+        .background(theme.sideColor)
         .tint(theme.detailColor)
+        .preferredColorScheme(theme.isDark ? .dark : .light)
         .frame(minWidth: 420, idealWidth: 460, minHeight: 300, idealHeight: 380)
         .onAppear {
             definition = Self.lookupOfflineDefinition(for: term)
