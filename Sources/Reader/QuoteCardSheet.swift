@@ -648,10 +648,13 @@ public struct QuoteCardSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Unified Modal Header
-            EchoSheetHeader(L10n.t("金句分享卡片", "Quote Share Card"), theme: initialTheme) {
-                Button(L10n.t("关闭", "Close")) { onDismiss() }
-                    .buttonStyle(EchoPillButtonStyle(theme: initialTheme, role: .secondary, size: .compact))
+            // X-Minimal Modal Header
+            EchoSheetHeader(
+                L10n.t("金句分享卡片", "Quote Share Card"),
+                theme: initialTheme,
+                onClose: onDismiss
+            ) {
+                EmptyView()
             }
             .onChange(of: cardFont) { _, newFont in
                 if let ps = newFont.downloadableIOSPostScriptName {
@@ -832,10 +835,10 @@ public struct QuoteCardSheet: View {
             }
             .padding(.horizontal, EchoSpace.md)
             .padding(.vertical, EchoSpace.sm)
-            .background(initialTheme.popupColor)
+            .background(initialTheme.backgroundColor)
         }
         .foregroundStyle(initialTheme.textColor)
-        .background(initialTheme.sideColor)
+        .background(initialTheme.backgroundColor)
         .tint(initialTheme.detailColor)
         .preferredColorScheme(initialTheme.isDark ? .dark : .light)
         #if os(macOS)

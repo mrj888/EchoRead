@@ -13,25 +13,25 @@ public struct HelpGuideView: View {
             EchoSheetHeader(
                 L10n.t("阅声使用帮助", "EchoRead Help"),
                 subtitle: "v\(UpdateChecker.currentVersion)",
-                theme: settings.theme
+                theme: settings.theme,
+                onClose: { dismiss() }
             ) {
-                Button(L10n.t("关闭", "Close")) { dismiss() }
-                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                EmptyView()
             }
 
             helpListContent
         }
-        .background(settings.theme.sideColor)
+        .background(settings.theme.backgroundColor)
         .foregroundStyle(settings.theme.textColor)
         .tint(settings.theme.detailColor)
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
-        .presentationBackground(settings.theme.sideColor)
+        .presentationBackground(settings.theme.backgroundColor)
         .frame(minWidth: 540, minHeight: 580)
         #else
         NavigationStack {
             helpListContent
                 .navigationTitle(L10n.t("阅声使用帮助", "EchoRead Help"))
-                .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+                .toolbarBackground(settings.theme.backgroundColor, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -39,11 +39,11 @@ public struct HelpGuideView: View {
                     }
                 }
         }
-        .background(settings.theme.sideColor)
+        .background(settings.theme.backgroundColor)
         .foregroundStyle(settings.theme.textColor)
         .tint(settings.theme.detailColor)
         .preferredColorScheme(settings.theme == .dark ? .dark : .light)
-        .presentationBackground(settings.theme.sideColor)
+        .presentationBackground(settings.theme.backgroundColor)
         #endif
     }
 
@@ -195,7 +195,7 @@ public struct HelpGuideView: View {
             .listRowBackground(Color.clear)
         }
         .scrollContentBackground(.hidden)
-        .background(settings.theme.sideColor)
+        .background(settings.theme.backgroundColor)
     }
 
     private func helpRow(icon: String, title: String, detail: String) -> some View {

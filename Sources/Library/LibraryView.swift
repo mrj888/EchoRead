@@ -44,6 +44,16 @@ private enum LibraryStatusFilter: String, CaseIterable, Identifiable {
     case pdf = "pdf"
     case other = "other"
     var id: String { rawValue }
+    static var primaryTabs: [LibraryStatusFilter] { [.all, .reading, .unread, .finished] }
+    var tabLabel: String {
+        switch self {
+        case .all: return L10n.t("全部", "All")
+        case .reading: return L10n.t("在读", "Reading")
+        case .unread: return L10n.t("未读", "Unread")
+        case .finished: return L10n.t("已读", "Finished")
+        default: return displayName
+        }
+    }
     var displayName: String {
         switch self {
         case .all: return L10n.t("全部状态", "All")
@@ -364,9 +374,11 @@ public struct LibraryView: View {
         }
         .sheet(item: $editingBook) { book in
             VStack(spacing: 0) {
-                EchoSheetHeader(L10n.t("编辑书籍信息", "Edit Book"), theme: settings.theme) {
-                    Button(L10n.t("取消", "Cancel")) { editingBook = nil }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                EchoSheetHeader(
+                    L10n.t("编辑书籍信息", "Edit Book"),
+                    theme: settings.theme,
+                    onClose: { editingBook = nil }
+                ) {
                     Button(L10n.t("保存", "Save")) {
                         let t = editBookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !t.isEmpty { book.title = t }
@@ -380,62 +392,59 @@ public struct LibraryView: View {
                 }
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: EchoSpace.sm) {
-                        VStack(alignment: .leading, spacing: EchoSpace.xs) {
-                            Text(L10n.t("自定义封面", "Cover Image"))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(settings.theme.textColor.opacity(0.62))
-                            HStack(spacing: EchoSpace.sm) {
-                                BookCoverThumbnailSmall(book: book, refreshToken: coverRefreshToken)
-                                    .frame(width: 48, height: 64)
-                                    .clipShape(RoundedRectangle(cornerRadius: EchoRadius.xs, style: .continuous))
-                                    .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
-                                VStack(alignment: .leading, spacing: EchoSpace.xs) {
-                                    Text(book.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(settings.theme.textColor)
-                                        .lineLimit(2)
-                                    Button {
-                                        activeImporterMode = .cover
-                                        showFileImporter = true
-                                    } label: {
-                                        Label(L10n.t("从本地选择新封面…", "Choose New Cover…"), systemImage: "photo.on.rectangle")
-                                    }
-                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: EchoSpace.md) {
+                            BookCoverThumbnailSmall(book: book, refreshToken: coverRefreshToken)
+                                .frame(width: 52, height: 70)
+                                .clipShape(RoundedRectangle(cornerRadius: EchoRadius.xs, style: .continuous))
+                                .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                            VStack(alignment: .leading, spacing: EchoSpace.xs) {
+                                Text(book.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(settings.theme.textColor)
+                                    .lineLimit(2)
+                                Button {
+                                    activeImporterMode = .cover
+                                    showFileImporter = true
+                                } label: {
+                                    Label(L10n.t("更换封面图片…", "Choose New Cover…"), systemImage: "photo.on.rectangle")
                                 }
-                                Spacer(minLength: 0)
+                                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                             }
+                            Spacer(minLength: 0)
                         }
-                        .echoSectionCard(theme: settings.theme)
+                        .padding(.horizontal, EchoSpace.md)
+                        .padding(.vertical, EchoSpace.md)
 
-                        VStack(alignment: .leading, spacing: EchoSpace.sm) {
-                            VStack(alignment: .leading, spacing: EchoSpace.xxs) {
+                        EchoHairlineDivider(theme: settings.theme)
+
+                        VStack(alignment: .leading, spacing: EchoSpace.md) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(L10n.t("书名", "Title"))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.56))
                                 TextField(L10n.t("输入书名", "Book Title"), text: $editBookTitle)
                                     .echoThemedInputField(theme: settings.theme)
                             }
-                            VStack(alignment: .leading, spacing: EchoSpace.xxs) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(L10n.t("作者", "Author"))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.56))
                                 TextField(L10n.t("输入作者", "Author Name"), text: $editBookAuthor)
                                     .echoThemedInputField(theme: settings.theme)
                             }
                         }
-                        .echoSectionCard(theme: settings.theme)
+                        .padding(EchoSpace.md)
                     }
-                    .padding(EchoSpace.md)
                 }
             }
-            .background(settings.theme.sideColor)
+            .background(settings.theme.backgroundColor)
             .foregroundStyle(settings.theme.textColor)
             .tint(settings.theme.detailColor)
             .preferredColorScheme(settings.theme.isDark ? .dark : .light)
-            .presentationBackground(settings.theme.sideColor)
+            .presentationBackground(settings.theme.backgroundColor)
             #if os(macOS)
-            .frame(minWidth: 420, idealWidth: 450, minHeight: 320)
+            .frame(minWidth: 420, idealWidth: 450, minHeight: 310)
             #endif
         }
         .confirmationDialog(
@@ -553,7 +562,7 @@ public struct LibraryView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(settings.theme.sideColor)
+            .background(settings.theme.backgroundColor)
             .navigationTitle(L10n.t("阅声", "EchoRead"))
         } detail: {
             ZStack(alignment: .bottom) {
@@ -609,105 +618,61 @@ public struct LibraryView: View {
                         } else if books.isEmpty {
                             emptyStateView
                         } else {
-                            ScrollView {
-                                VStack(spacing: 14) {
-                                    // Liquid Glass 搜索栏 + 排序 + 筛选 + 网格/列表切换 + 多选模式
-                                    let isDarkTheme = (settings.theme == .dark)
-                                    HStack(spacing: 8) {
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                                            TextField(L10n.t("搜索书名或作者", "Search title or author"), text: $searchText)
-                                                .textFieldStyle(.plain)
-                                                .foregroundStyle(.primary)
-                                            if !searchText.isEmpty {
-                                                Button { searchText = "" } label: {
-                                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 8)
-
-                                        Menu {
-                                            Picker(L10n.t("排序", "Sort"), selection: $sortOrder) {
-                                                ForEach(LibrarySort.allCases) { s in
-                                                    Text(s.displayName).tag(s)
-                                                }
-                                            }
-                                        } label: {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "arrow.up.arrow.down")
-                                                Text(sortOrder.displayName).lineLimit(1)
-                                            }
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(.primary)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 8)
-                                            .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 8)
-                                        }
-                                        .buttonStyle(EchoGlassPressButtonStyle())
-
-                                        Menu {
-                                            Picker(L10n.t("筛选", "Filter"), selection: $statusFilter) {
-                                                ForEach(LibraryStatusFilter.allCases) { f in
-                                                    Text(f.displayName).tag(f)
+                            VStack(spacing: 0) {
+                                // X 极简线框顶栏：左纯文字下划线 Tab（全部/在读/未读/已读）+ 右无框轻工具与搜索
+                                VStack(spacing: 0) {
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: EchoSpace.md) {
+                                            HStack(spacing: EchoSpace.lg) {
+                                                ForEach(LibraryStatusFilter.primaryTabs) { tab in
+                                                    let isSelected = (statusFilter == tab)
+                                                    Button {
+                                                        EchoHaptics.selection()
+                                                        withAnimation(EchoMotion.micro) { statusFilter = tab }
+                                                    } label: {
+                                                        VStack(spacing: 7) {
+                                                            Text(tab.tabLabel)
+                                                                .font(.system(size: 13.5, weight: isSelected ? .bold : .medium))
+                                                                .foregroundStyle(isSelected ? settings.theme.textColor : settings.theme.textColor.opacity(0.52))
+                                                            Capsule()
+                                                                .fill(isSelected ? settings.theme.detailColor : Color.clear)
+                                                                .frame(height: 2.5)
+                                                        }
+                                                        .padding(.top, 10)
+                                                        .fixedSize(horizontal: true, vertical: false)
+                                                        .contentShape(Rectangle())
+                                                    }
+                                                    .buttonStyle(.plain)
                                                 }
                                             }
-                                        } label: {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "line.3.horizontal.decrease.circle")
-                                                Text(statusFilter == .all ? L10n.t("筛选", "Filter") : statusFilter.displayName).lineLimit(1)
-                                            }
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(statusFilter == .all ? .primary : settings.theme.accent)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 8)
-                                            .echoLiquidGlassCapsule(
-                                                tint: statusFilter == .all ? settings.theme.sideColor : settings.theme.accent,
-                                                isDark: isDarkTheme,
-                                                prominent: statusFilter != .all,
-                                                shadowRadius: 8
-                                            )
-                                        }
-                                        .buttonStyle(EchoGlassPressButtonStyle())
 
-                                        Button {
-                                            EchoHaptics.selection()
-                                            withAnimation(EchoMotion.snappy) { isListView.toggle() }
-                                        } label: {
-                                            Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
-                                                .font(.system(size: 13, weight: .medium))
-                                                .foregroundStyle(.primary)
-                                                .padding(.horizontal, 11)
-                                                .padding(.vertical, 8)
-                                                .echoLiquidGlassCapsule(tint: settings.theme.sideColor, isDark: isDarkTheme, shadowRadius: 8)
-                                        }
-                                        .buttonStyle(EchoGlassPressButtonStyle())
-                                        .help(isListView ? L10n.t("切换网格视图", "Grid View") : L10n.t("切换列表视图", "List View"))
+                                            Spacer(minLength: EchoSpace.sm)
 
-                                        Button {
-                                            EchoHaptics.selection()
-                                            withAnimation(EchoMotion.snappy) {
-                                                isSelectionMode.toggle()
-                                                if !isSelectionMode { selectedBookIDs.removeAll() }
-                                            }
-                                        } label: {
-                                            Text(isSelectionMode ? L10n.t("完成", "Done") : L10n.t("选择", "Select"))
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(isSelectionMode ? settings.theme.accent : .primary)
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 8)
-                                                .echoLiquidGlassCapsule(
-                                                    tint: isSelectionMode ? settings.theme.accent : settings.theme.sideColor,
-                                                    isDark: isDarkTheme,
-                                                    prominent: isSelectionMode,
-                                                    shadowRadius: 8
-                                                )
+                                            libraryMinimalUtilityControls
+                                                .padding(.vertical, 6)
                                         }
-                                        .buttonStyle(EchoGlassPressButtonStyle())
+                                        .padding(.horizontal, EchoSpace.xl)
+
+                                        // 窄屏/iPhone 紧凑双行布局
+                                        VStack(spacing: 0) {
+                                            libraryMinimalUtilityControls
+                                                .padding(.horizontal, EchoSpace.md)
+                                                .padding(.vertical, EchoSpace.xs)
+                                            EchoUnderlineTabBar(
+                                                items: LibraryStatusFilter.primaryTabs,
+                                                selection: $statusFilter,
+                                                theme: settings.theme,
+                                                horizontalPadding: EchoSpace.md
+                                            ) { $0.tabLabel }
+                                        }
                                     }
+
+                                    EchoHairlineDivider(theme: settings.theme)
+                                }
+                                .background(settings.theme.backgroundColor)
+
+                                ScrollView {
+                                    VStack(spacing: EchoSpace.md) {
 
                                     if filteredBooks.isEmpty {
                                         VStack(spacing: EchoSpace.md) {
@@ -793,6 +758,7 @@ public struct LibraryView: View {
                                 }
                                 .padding(EchoSpace.xl)
                                 .padding(.bottom, isSelectionMode ? 68 : 0)
+                            }
                             }
                         }
                     }
@@ -1154,30 +1120,107 @@ public struct LibraryView: View {
         }
     }
 
+    private var libraryMinimalUtilityControls: some View {
+        let isFormatFiltered = (statusFilter == .epub || statusFilter == .pdf || statusFilter == .other)
+        return HStack(spacing: EchoSpace.xs) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(settings.theme.textColor.opacity(0.45))
+                TextField(L10n.t("搜索书库", "Search"), text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(settings.theme.textColor)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.45))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(minWidth: 120, maxWidth: 220)
+            .background(settings.theme.textColor.opacity(settings.theme.isDark ? 0.08 : 0.06), in: Capsule())
+
+            Menu {
+                Picker(L10n.t("排序", "Sort"), selection: $sortOrder) {
+                    ForEach(LibrarySort.allCases) { s in
+                        Text(s.displayName).tag(s)
+                    }
+                }
+                Divider()
+                Picker(L10n.t("按格式筛选", "Format"), selection: $statusFilter) {
+                    Text(L10n.t("全部格式", "All Formats")).tag(LibraryStatusFilter.all)
+                    Text("EPUB").tag(LibraryStatusFilter.epub)
+                    Text("PDF").tag(LibraryStatusFilter.pdf)
+                    Text(L10n.t("其他格式", "Other Formats")).tag(LibraryStatusFilter.other)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 11.5))
+                    Text(isFormatFiltered ? statusFilter.displayName : sortOrder.displayName)
+                        .font(.system(size: 12, weight: isFormatFiltered ? .semibold : .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(isFormatFiltered ? settings.theme.detailColor : settings.theme.textColor.opacity(0.68))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(EchoGlassPressButtonStyle())
+
+            Button {
+                EchoHaptics.selection()
+                withAnimation(EchoMotion.snappy) { isListView.toggle() }
+            } label: {
+                Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(settings.theme.textColor.opacity(0.68))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(isListView ? L10n.t("切换网格视图", "Grid View") : L10n.t("切换列表视图", "List View"))
+
+            Button {
+                EchoHaptics.selection()
+                withAnimation(EchoMotion.snappy) {
+                    isSelectionMode.toggle()
+                    if !isSelectionMode { selectedBookIDs.removeAll() }
+                }
+            } label: {
+                Text(isSelectionMode ? L10n.t("完成", "Done") : L10n.t("多选", "Select"))
+            }
+            .buttonStyle(EchoPillButtonStyle(
+                theme: settings.theme,
+                role: isSelectionMode ? .primary : .ghost,
+                size: .compact
+            ))
+        }
+    }
+
     private func sidebarRow(title: String, icon: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: EchoSpace.xs) {
                 Label(title, systemImage: icon)
-                    .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor)
-                    .fontWeight(active ? .semibold : .regular)
+                    .foregroundStyle(active ? settings.theme.textColor : settings.theme.textColor.opacity(0.62))
+                    .fontWeight(active ? .bold : .regular)
                 Spacer()
                 if count > 0 {
                     Text("\(count)")
                         .font(.caption2.weight(.medium).monospacedDigit())
-                        .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor.opacity(0.55))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(
-                            active ? settings.theme.detailColor.opacity(0.14) : settings.theme.textColor.opacity(0.07),
-                            in: Capsule()
-                        )
+                        .foregroundStyle(settings.theme.textColor.opacity(active ? 0.65 : 0.42))
                 }
             }
-            .padding(.horizontal, EchoSpace.xs)
-            .padding(.vertical, 5)
+            .padding(.horizontal, EchoSpace.sm - 2)
+            .padding(.vertical, 6)
             .background(
-                active ? settings.theme.selectedColor.opacity(settings.theme.isDark ? 0.9 : 0.75) : Color.clear,
-                in: RoundedRectangle(cornerRadius: EchoRadius.sm, style: .continuous)
+                active ? settings.theme.textColor.opacity(settings.theme.isDark ? 0.09 : 0.065) : Color.clear,
+                in: Capsule()
             )
             .contentShape(Rectangle())
         }

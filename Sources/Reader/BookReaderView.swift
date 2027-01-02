@@ -82,6 +82,20 @@ public struct BookReaderView: View {
         case typography
     }
 
+    private enum VoiceSettingsTab: String, CaseIterable, Identifiable {
+        case builtIn
+        case system
+        case custom
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .builtIn: return L10n.t("内置离线", "Built-in")
+            case .system: return L10n.t("系统音色", "System")
+            case .custom: return L10n.t("自定义", "Custom")
+            }
+        }
+    }
+
     @State private var epub: EPUBPublication?
     @State private var pdf: PDFDocument?
     @State private var comicImageURLs: [URL] = []
@@ -112,6 +126,7 @@ public struct BookReaderView: View {
     @State private var showChrome = true
     @State private var showLeftRail = true
     @State private var showSpeechSettings = false
+    @State private var voiceSettingsTab: VoiceSettingsTab = .builtIn
     @State private var previewingMiliVoiceID: String? = nil
     @State private var isTestingCustomTTS = false
     @State private var customTTSTestStatus: String? = nil
@@ -383,10 +398,10 @@ public struct BookReaderView: View {
             .preferredColorScheme(settings.theme == .dark ? .dark : .light)
             #if os(macOS)
             .frame(width: macModalWidth(for: modal), height: macModalHeight(for: modal))
-            .background(settings.theme.popupColor)
-            .presentationBackground(settings.theme.popupColor)
+            .background(settings.theme.backgroundColor)
+            .presentationBackground(settings.theme.backgroundColor)
             #else
-            .presentationBackground(modalPresentationBG(for: modal))
+            .presentationBackground(settings.theme.backgroundColor)
             .presentationDetents(modalDetents(for: modal))
             .presentationDragIndicator(.visible)
             #endif
@@ -584,31 +599,31 @@ public struct BookReaderView: View {
                                 } label: {
                                     HStack(spacing: 10) {
                                         Text(String(format: "%02d", idx + 1))
-                                            .font(.custom("Georgia", size: 11))
-                                            .foregroundStyle(settings.theme.textColor.opacity(0.5))
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(settings.theme.textColor.opacity(idx == chapterIndex ? 0.72 : 0.42))
                                             .frame(width: 22, alignment: .leading)
                                         Text(chapter.title)
-                                            .font(.system(size: 13, weight: idx == chapterIndex ? .semibold : .regular))
+                                            .font(.system(size: 13, weight: idx == chapterIndex ? .bold : .regular))
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
-                                            .foregroundStyle(idx == chapterIndex ? settings.theme.detailColor : settings.theme.textColor)
+                                            .foregroundStyle(idx == chapterIndex ? settings.theme.textColor : settings.theme.textColor.opacity(0.66))
                                         Spacer(minLength: 4)
                                         if isSpeechBarVisible && idx == spokenChapterIndex {
                                             Image(systemName: "speaker.wave.2.fill")
                                                 .font(.system(size: 10))
                                                 .foregroundStyle(settings.theme.detailColor)
-                                        } else if idx == chapterIndex {
-                                            Circle()
-                                                .fill(settings.theme.detailColor)
-                                                .frame(width: 5, height: 5)
                                         }
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(idx == chapterIndex ? settings.theme.selectedColor.opacity(0.65) : .clear)
-                                    )
+                                    .padding(.leading, 12)
+                                    .padding(.trailing, 10)
+                                    .padding(.vertical, 9)
+                                    .overlay(alignment: .leading) {
+                                        if idx == chapterIndex {
+                                            Capsule()
+                                                .fill(settings.theme.detailColor)
+                                                .frame(width: 2.5, height: 18)
+                                        }
+                                    }
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -673,7 +688,12 @@ public struct BookReaderView: View {
             .padding(.vertical, 12)
         }
         .frame(width: 248)
-        .background(settings.theme.sideColor)
+        .background(settings.theme.backgroundColor)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(settings.theme.textColor.opacity(settings.theme.isDark ? 0.11 : 0.10))
+                .frame(width: 1)
+        }
     }
 
     // MARK: - Top Toolbar
@@ -3029,9 +3049,12 @@ public struct BookReaderView: View {
         macOSOrNavStack {
             VStack(spacing: 0) {
                 #if os(macOS)
-                EchoSheetHeader(L10n.t("全书目录", "Table of Contents"), theme: settings.theme) {
-                    Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                EchoSheetHeader(
+                    L10n.t("全书目录", "Table of Contents"),
+                    theme: settings.theme,
+                    onClose: dismissModal
+                ) {
+                    EmptyView()
                 }
                 #endif
 
@@ -3155,7 +3178,7 @@ public struct BookReaderView: View {
             }
             #if !os(macOS)
             .navigationTitle(L10n.t("全书目录", "Table of Contents"))
-            .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+            .toolbarBackground(settings.theme.backgroundColor, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar { Button(L10n.t("关闭", "Close")) { dismissModal() } }
             #endif
@@ -3169,11 +3192,11 @@ public struct BookReaderView: View {
                 #if os(macOS)
                 EchoSheetHeader(
                     L10n.t("全书搜索", "Search"),
-                    subtitle: searchHits.isEmpty ? nil : L10n.t("共 \(searchHits.count) 条命中", "\(searchHits.count) matches"),
-                    theme: settings.theme
+                    subtitle: searchHits.isEmpty ? nil : L10n.t("\(searchHits.count) 条命中", "\(searchHits.count) matches"),
+                    theme: settings.theme,
+                    onClose: dismissModal
                 ) {
-                    Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                    EmptyView()
                 }
                 #endif
                 HStack(spacing: EchoSpace.xs) {
@@ -3185,6 +3208,7 @@ public struct BookReaderView: View {
                 }
                 .padding(.horizontal, EchoSpace.md)
                 .padding(.vertical, EchoSpace.sm)
+                EchoHairlineDivider(theme: settings.theme)
 
                 if isSearching {
                     ProgressView(L10n.t("正在索引与检索…", "Searching…")).padding()
@@ -3220,11 +3244,11 @@ public struct BookReaderView: View {
             #if !os(macOS)
             .navigationTitle(L10n.t("全书搜索", "Search"))
             .toolbar { Button(L10n.t("关闭", "Close")) { dismissModal() } }
-            .toolbarBackground(settings.theme.sideColor, for: .navigationBar)
+            .toolbarBackground(settings.theme.backgroundColor, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             #endif
         }
-        .background(settings.theme.sideColor)
+        .background(settings.theme.backgroundColor)
     }
 
     private var annotationsSheet: some View {
@@ -3239,10 +3263,23 @@ public struct BookReaderView: View {
             } else {
             VStack(spacing: 0) {
                 EchoSheetHeader(
-                    L10n.t("笔记（\(highlights.count)）", "Notes (\(highlights.count))"),
-                    theme: settings.theme
+                    L10n.t("笔记", "Notes"),
+                    subtitle: "\(highlights.count)",
+                    theme: settings.theme,
+                    onClose: dismissModal
                 ) {
-                    Menu(exportMenuTitle) {
+                    if !highlights.isEmpty {
+                        Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
+                            isSelectingHighlights.toggle()
+                            showBatchDeleteConfirm = false
+                            if !isSelectingHighlights {
+                                selectedHighlightIDs.removeAll()
+                            }
+                        }
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: isSelectingHighlights ? .active : .ghost, size: .compact))
+                    }
+
+                    Menu {
                         Button(L10n.t("保存为 .md 文件…", "Save as .md…")) {
                             exportNotesMarkdownMac()
                         }
@@ -3254,34 +3291,18 @@ public struct BookReaderView: View {
                                 : L10n.t("已复制 Markdown 到剪贴板", "Copied Markdown")
                             showInSheetToast(msg)
                         }
+                    } label: {
+                        Text(exportMenuTitle)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(settings.theme.backgroundColor)
+                            .padding(.horizontal, EchoSpace.sm + 2)
+                            .padding(.vertical, 6)
+                            .background(settings.theme.textColor, in: Capsule())
+                            .opacity(isExportDisabled ? 0.38 : 1.0)
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .font(.system(size: 12.5, weight: .medium))
-                    .padding(.horizontal, EchoSpace.sm)
-                    .padding(.vertical, 6)
-                    .background(
-                        settings.theme.isDark ? Color.white.opacity(0.09) : Color.white.opacity(0.46),
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(settings.theme.textColor.opacity(settings.theme.isDark ? 0.16 : 0.14), lineWidth: 0.9)
-                    )
                     .disabled(isExportDisabled)
-
-                    if !highlights.isEmpty {
-                        Button(isSelectingHighlights ? L10n.t("完成", "Done") : L10n.t("多选", "Select")) {
-                            isSelectingHighlights.toggle()
-                            showBatchDeleteConfirm = false
-                            if !isSelectingHighlights {
-                                selectedHighlightIDs.removeAll()
-                            }
-                        }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: isSelectingHighlights ? .active : .secondary, size: .compact))
-                    }
-
-                    Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
                 }
 
                 if let msg = inSheetToast {
@@ -3356,79 +3377,79 @@ public struct BookReaderView: View {
                 }
 
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 14) {
-                            VStack(alignment: .leading, spacing: 6) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: EchoSpace.sm) {
+                            VStack(alignment: .leading, spacing: 5) {
                                 Text(book.title)
-                                    .font(.headline)
+                                    .font(.headline.weight(.bold))
                                     .lineLimit(2)
-                                HStack(spacing: 10) {
-                                    Label(L10n.t("已读 \(progressPercent)%", "\(progressPercent)%"), systemImage: "checkmark.circle")
+                                HStack(spacing: 8) {
+                                    Text(L10n.t("已读 \(progressPercent)%", "\(progressPercent)%"))
+                                        .monospacedDigit()
                                     Text("·")
-                                    Text(L10n.t("共 \(highlights.count) 条笔记", "\(highlights.count) notes"))
+                                    Text(L10n.t("\(highlights.count) 条笔记", "\(highlights.count) notes"))
+                                        .monospacedDigit()
+                                    Text("·")
+                                    Text(formattedReadingDuration)
+                                        .monospacedDigit()
                                 }
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
-                                Label(L10n.t("阅读时长 \(formattedReadingDuration)", "Read \(formattedReadingDuration)"), systemImage: "clock")
-                                    .font(.caption)
-                                    .foregroundStyle(settings.theme.detailColor)
+                                .foregroundStyle(settings.theme.textColor.opacity(0.56))
                             }
                             Spacer(minLength: 8)
                             readerBookCoverThumbnail
-                                .frame(width: 48, height: 66)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                                .frame(width: 40, height: 54)
+                                .clipShape(RoundedRectangle(cornerRadius: EchoRadius.xs, style: .continuous))
+                                .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
                         }
-                        .padding(12)
-                        .background(settings.theme.sideColor.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, EchoSpace.md)
+                        .padding(.vertical, EchoSpace.sm + 2)
 
-                        Text(L10n.t("划线与想法（\(highlights.count)）", "Highlights & Notes (\(highlights.count))"))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(settings.theme.textColor.opacity(0.62))
-                            .padding(.horizontal, 2)
+                        EchoHairlineDivider(theme: settings.theme)
 
                         if highlights.isEmpty {
                             Text(L10n.t("在正文中选中文字即可划线或写想法。", "Select text in the book to highlight or add a note."))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 20)
+                                .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 48)
                         } else {
                             ForEach(highlights) { item in
                                 let isSelected = selectedHighlightIDs.contains(item.id)
                                 let isConfirmingDelete = (pendingDeleteHighlight?.id == item.id)
-                                HStack(alignment: .top, spacing: 10) {
-                                    if isSelectingHighlights {
-                                        Button {
-                                            if isSelected {
-                                                selectedHighlightIDs.remove(item.id)
-                                            } else {
-                                                selectedHighlightIDs.insert(item.id)
+                                VStack(spacing: 0) {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        if isSelectingHighlights {
+                                            Button {
+                                                if isSelected {
+                                                    selectedHighlightIDs.remove(item.id)
+                                                } else {
+                                                    selectedHighlightIDs.insert(item.id)
+                                                }
+                                            } label: {
+                                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                                    .font(.system(size: 18))
+                                                    .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor.opacity(0.32))
+                                                    .padding(.top, 2)
                                             }
-                                        } label: {
-                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                                .font(.system(size: 18))
-                                                .foregroundStyle(isSelected ? settings.theme.detailColor : settings.theme.textColor.opacity(0.35))
-                                                .padding(.top, 2)
+                                            .buttonStyle(.plain)
                                         }
-                                        .buttonStyle(.plain)
-                                    }
 
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack(spacing: 10) {
-                                            Circle()
-                                                .fill(HighlightColor.decode(item.color).color.swiftUIColor)
-                                                .frame(width: 10, height: 10)
-                                            Text(item.chapterTitle)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                            Spacer()
-                                            if !isSelectingHighlights {
-                                                if isConfirmingDelete {
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            HStack(spacing: 8) {
+                                                Circle()
+                                                    .fill(HighlightColor.decode(item.color).color.swiftUIColor)
+                                                    .frame(width: 8, height: 8)
+                                                Text(item.chapterTitle)
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(settings.theme.textColor.opacity(0.68))
+                                                    .lineLimit(1)
+                                                Spacer()
+                                                if !isSelectingHighlights && isConfirmingDelete {
                                                     Button(L10n.t("取消", "Cancel")) {
                                                         pendingDeleteHighlight = nil
                                                     }
-                                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .mini))
+                                                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .ghost, size: .mini))
 
                                                     Button(L10n.t("确认删除", "Delete"), role: .destructive) {
                                                         modelContext.delete(item)
@@ -3439,8 +3460,50 @@ public struct BookReaderView: View {
                                                         showInSheetToast(L10n.t("已删除笔记", "Note deleted"))
                                                     }
                                                     .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .destructiveSolid, size: .mini))
+                                                }
+                                            }
+
+                                            VStack(alignment: .leading, spacing: 7) {
+                                                Text(item.quote)
+                                                    .font(.system(size: 13.5))
+                                                    .lineSpacing(4)
+                                                    .foregroundStyle(settings.theme.textColor)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                                    HStack(spacing: 8) {
+                                                        Rectangle()
+                                                            .fill(settings.theme.textColor.opacity(0.20))
+                                                            .frame(width: 2)
+                                                        Text(item.note)
+                                                            .font(.caption)
+                                                            .foregroundStyle(settings.theme.textColor.opacity(0.64))
+                                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                                    }
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                }
+                                            }
+                                            .contentShape(Rectangle())
+                                            .onTapGesture {
+                                                if isSelectingHighlights {
+                                                    if isSelected {
+                                                        selectedHighlightIDs.remove(item.id)
+                                                    } else {
+                                                        selectedHighlightIDs.insert(item.id)
+                                                    }
                                                 } else {
-                                                    Button(L10n.t("卡片", "Card")) {
+                                                    if item.chapterIndex == chapterIndex {
+                                                        webBridge.scrollToQuote(item.quote)
+                                                    } else {
+                                                        webBridge.scrollToQuote(item.quote)
+                                                        goToChapter(item.chapterIndex)
+                                                    }
+                                                    dismissModal()
+                                                }
+                                            }
+
+                                            if !isSelectingHighlights && !isConfirmingDelete {
+                                                HStack(spacing: EchoSpace.md) {
+                                                    Button {
                                                         let ctx = extractQuoteContext(forQuote: item.quote, inChapter: item.chapterIndex)
                                                         inSheetQuoteCard = QuoteCardPayload(
                                                             quote: item.quote,
@@ -3451,11 +3514,14 @@ public struct BookReaderView: View {
                                                             author: book.author,
                                                             chapterTitle: item.chapterTitle
                                                         )
+                                                    } label: {
+                                                        Label(L10n.t("金句卡", "Card"), systemImage: "photo")
                                                     }
                                                     .buttonStyle(.borderless)
-                                                    .font(.system(size: 12.5, weight: .medium))
+                                                    .font(.caption)
+                                                    .foregroundStyle(settings.theme.textColor.opacity(0.54))
 
-                                                    Button(L10n.t("编辑", "Edit")) {
+                                                    Button {
                                                         editingHighlight = item
                                                         draftNoteText = item.note
                                                         let decoded = HighlightColor.decode(item.color)
@@ -3463,69 +3529,37 @@ public struct BookReaderView: View {
                                                         draftHighlightStyle = decoded.style
                                                         showEditorDeleteConfirm = false
                                                         inSheetEditMode = true
+                                                    } label: {
+                                                        Label(L10n.t("编辑", "Edit"), systemImage: "pencil")
                                                     }
                                                     .buttonStyle(.borderless)
-                                                    .font(.system(size: 12.5, weight: .medium))
-
-                                                    Button(L10n.t("删除", "Delete"), role: .destructive) {
-                                                        pendingDeleteHighlight = item
-                                                    }
-                                                    .buttonStyle(.borderless)
-                                                    .font(.system(size: 12.5, weight: .medium))
-                                                }
-                                            }
-                                        }
-
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Text(item.quote)
-                                                .font(.subheadline)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                            if !item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                                Text(L10n.t("想法：\(item.note)", "Note: \(item.note)"))
                                                     .font(.caption)
-                                                    .padding(8)
-                                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                                    .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-                                            }
-                                        }
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            if isSelectingHighlights {
-                                                if isSelected {
-                                                    selectedHighlightIDs.remove(item.id)
-                                                } else {
-                                                    selectedHighlightIDs.insert(item.id)
+                                                    .foregroundStyle(settings.theme.textColor.opacity(0.54))
+
+                                                    Button(role: .destructive) {
+                                                        pendingDeleteHighlight = item
+                                                    } label: {
+                                                        Label(L10n.t("删除", "Delete"), systemImage: "trash")
+                                                    }
+                                                    .buttonStyle(.borderless)
+                                                    .font(.caption)
+                                                    .foregroundStyle(settings.theme.textColor.opacity(0.48))
+
+                                                    Spacer()
                                                 }
-                                            } else {
-                                                if item.chapterIndex == chapterIndex {
-                                                    webBridge.scrollToQuote(item.quote)
-                                                } else {
-                                                    webBridge.scrollToQuote(item.quote)
-                                                    goToChapter(item.chapterIndex)
-                                                }
-                                                dismissModal()
+                                                .padding(.top, 2)
                                             }
                                         }
                                     }
+                                    .padding(.horizontal, EchoSpace.md)
+                                    .padding(.vertical, EchoSpace.sm + 2)
+                                    .background(isSelected ? settings.theme.textColor.opacity(settings.theme.isDark ? 0.08 : 0.05) : Color.clear)
+
+                                    EchoHairlineDivider(theme: settings.theme)
                                 }
-                                .padding(EchoSpace.sm)
-                                .background(
-                                    isSelected
-                                        ? settings.theme.selectedColor.opacity(settings.theme.isDark ? 0.72 : 0.45)
-                                        : settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.44 : 0.64),
-                                    in: RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: EchoRadius.md, style: .continuous)
-                                        .strokeBorder(
-                                            isSelected ? settings.theme.accent.opacity(0.6) : settings.theme.textColor.opacity(0.10),
-                                            lineWidth: isSelected ? 1.2 : 0.85
-                                        )
-                                )
                             }
                         }
                     }
-                    .padding(EchoSpace.md)
                 }
                 .onDisappear {
                     isSelectingHighlights = false
@@ -3719,7 +3753,7 @@ public struct BookReaderView: View {
             }
             .scrollIndicators(.hidden)
             .navigationTitle(L10n.t("笔记", "Notes"))
-            .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+            .toolbarBackground(settings.theme.backgroundColor, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -3840,11 +3874,12 @@ public struct BookReaderView: View {
             VStack(spacing: 0) {
                 #if os(macOS)
                 EchoSheetHeader(
-                    L10n.t("书签（\(bookmarks.count)）", "Bookmarks (\(bookmarks.count))"),
-                    theme: settings.theme
+                    L10n.t("书签", "Bookmarks"),
+                    subtitle: "\(bookmarks.count)",
+                    theme: settings.theme,
+                    onClose: dismissModal
                 ) {
-                    Button(L10n.t("关闭", "Close")) { dismissModal() }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                    EmptyView()
                 }
                 #endif
 
@@ -3904,7 +3939,7 @@ public struct BookReaderView: View {
                 .scrollIndicators(.hidden)
                 #if !os(macOS)
                 .navigationTitle(L10n.t("书签", "Bookmarks"))
-                .toolbarBackground(settings.theme.popupColor, for: .navigationBar)
+                .toolbarBackground(settings.theme.backgroundColor, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -3921,9 +3956,12 @@ public struct BookReaderView: View {
         return macOSOrNavStack {
             VStack(spacing: 0) {
                 #if os(macOS)
-                EchoSheetHeader(L10n.t("排版与主题", "Appearance"), theme: settings.theme) {
-                    Button(L10n.t("完成", "Done")) { dismissModal() }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                EchoSheetHeader(
+                    L10n.t("排版与主题", "Appearance"),
+                    theme: settings.theme,
+                    onClose: dismissModal
+                ) {
+                    EmptyView()
                 }
                 #endif
             Form {
@@ -4358,65 +4396,65 @@ public struct BookReaderView: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .background(settings.theme.sideColor)
+            .background(settings.theme.backgroundColor)
             #if !os(macOS)
             .navigationTitle(L10n.t("排版与主题", "Appearance"))
             .toolbar { Button(L10n.t("完成", "Done")) { dismissModal() } }
-            .toolbarBackground(settings.theme.sideColor, for: .navigationBar)
+            .toolbarBackground(settings.theme.backgroundColor, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             #endif
             }
         }
     }
 
-    /// 专属「听书与语音设置」弹窗：直达阅声内置离线人声与自定义 `/v1/audio/speech` 接口，100% 统一当前阅读主题配色
+    /// X 极简线框风「听书音色设置」弹窗：左 ✕ 顶栏 + 下划线 Tab（内置离线 | 系统音色 | 自定义）+ 1px 极细分割线平铺
     private var voiceSettingsSheet: some View {
-        let cardFill = settings.theme.backgroundColor.opacity(settings.theme.isDark ? 0.55 : 0.68)
-        let chipFill = settings.theme.textColor.opacity(settings.theme.isDark ? 0.16 : 0.09)
-        return VStack(spacing: 0) {
-            EchoSheetHeader(L10n.t("听书音色设置", "Speech Voices"), theme: settings.theme) {
-                Button(L10n.t("完成", "Done")) { dismissModal() }
-                    .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+        VStack(spacing: 0) {
+            EchoSheetHeader(
+                L10n.t("听书音色", "Speech Voices"),
+                subtitle: MiliOfflineTTS.isAvailable ? L10n.t("内置 8 MB 离线", "8 MB Offline") : nil,
+                theme: settings.theme,
+                onClose: dismissModal
+            ) {
+                EmptyView()
             }
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: EchoSpace.sm) {
-                    // 1. 阅声内置离线自然人声（mili-tts，已内置 8 MB 中英双语模型，零下载开箱即用）
-                    if MiliOfflineTTS.isAvailable {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Label(L10n.t("阅声内置离线人声（2女1男）", "EchoRead Built-in Offline Voices"), systemImage: "waveform.badge.mic")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(settings.theme.textColor)
-                                Spacer()
-                                Text(L10n.t("已内置 · 永久离线", "Built-in · Offline"))
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(settings.theme.detailColor)
-                            }
-                            Text(L10n.t("内置 8 MB 超轻中英双语神经语音（含智能多音字识别），无需联网或下载语音包，飞行模式开箱即用。", "Built-in 8 MB bilingual ZH/EN neural voices with polyphone support. Zero downloads, works offline in airplane mode."))
-                                .font(.caption)
-                                .foregroundStyle(settings.theme.textColor.opacity(0.68))
+            EchoUnderlineTabBar(
+                items: VoiceSettingsTab.allCases,
+                selection: $voiceSettingsTab,
+                theme: settings.theme,
+                horizontalPadding: EchoSpace.md
+            ) { $0.title }
 
-                            VStack(spacing: 8) {
-                                ForEach(MiliOfflineTTS.builtInVoices) { voice in
-                                    let active = speech.selectedVoiceIdentifier == voice.id
-                                    HStack(spacing: 10) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch voiceSettingsTab {
+                    case .builtIn:
+                        if MiliOfflineTTS.isAvailable {
+                            ForEach(MiliOfflineTTS.builtInVoices) { voice in
+                                let active = speech.selectedVoiceIdentifier == voice.id
+                                VStack(spacing: 0) {
+                                    HStack(spacing: EchoSpace.sm) {
                                         Button {
+                                            EchoHaptics.selection()
                                             speech.selectedVoiceIdentifier = voice.id
                                         } label: {
-                                            HStack(spacing: 8) {
-                                                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                                                    .foregroundStyle(active ? settings.theme.detailColor : settings.theme.textColor.opacity(0.45))
-                                                VStack(alignment: .leading, spacing: 2) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                HStack(spacing: 6) {
                                                     Text(voice.shortName)
-                                                        .font(.subheadline.weight(.semibold))
+                                                        .font(.system(size: 14, weight: active ? .bold : .semibold))
                                                         .foregroundStyle(settings.theme.textColor)
-                                                    Text(voice.subtitle)
-                                                        .font(.caption2)
-                                                        .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                                    if active {
+                                                        Image(systemName: "checkmark")
+                                                            .font(.system(size: 11, weight: .bold))
+                                                            .foregroundStyle(settings.theme.detailColor)
+                                                    }
                                                 }
-                                                Spacer()
+                                                Text(voice.subtitle)
+                                                    .font(.caption)
+                                                    .foregroundStyle(settings.theme.textColor.opacity(0.56))
                                             }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
@@ -4434,225 +4472,233 @@ public struct BookReaderView: View {
                                         } label: {
                                             if previewingMiliVoiceID == voice.id {
                                                 ProgressView().controlSize(.small)
-                                                    .frame(width: 44, height: 26)
+                                                    .frame(width: 44, height: 28)
                                             } else {
                                                 Label(L10n.t("试听", "Test"), systemImage: "play.fill")
-                                                    .font(.caption.weight(.semibold))
-                                                    .foregroundStyle(settings.theme.textColor)
-                                                    .padding(.horizontal, 10)
-                                                    .padding(.vertical, 5)
-                                                    .background(chipFill, in: Capsule())
                                             }
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .ghost, size: .compact))
                                         .disabled(previewingMiliVoiceID != nil)
                                     }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 8)
-                                    .background(active ? settings.theme.detailColor.opacity(0.12) : chipFill.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .padding(.horizontal, EchoSpace.md)
+                                    .padding(.vertical, EchoSpace.sm + 2)
+
+                                    EchoHairlineDivider(theme: settings.theme)
                                 }
                             }
-                        }
-                        .padding(14)
-                        .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-
-                    // 2. 聚光灯 + 当前朗读人声
-                    VStack(alignment: .leading, spacing: 12) {
-                        Toggle(L10n.t("聚光灯听读模式（淡化非当前段）", "Spotlight Focus (Dim Other Paragraphs)"), isOn: $settings.speechSpotlightMode)
-                            .font(.subheadline)
-                            .tint(settings.theme.detailColor)
-
-                        Rectangle().fill(settings.theme.textColor.opacity(0.08)).frame(height: 0.5)
-
-                        HStack {
-                            Text(L10n.t("朗读人声", "Voice"))
+                        } else {
+                            Text(L10n.t("当前构建未启用内置离线语音，请切换至「系统音色」或「自定义」。", "Built-in offline engine unavailable in this build."))
                                 .font(.subheadline)
-                                .foregroundStyle(settings.theme.textColor)
-                            Spacer()
-                            Picker("", selection: $speech.selectedVoiceIdentifier) {
-                                if MiliOfflineTTS.isAvailable {
-                                    ForEach(MiliOfflineTTS.builtInVoices) { voice in
-                                        Text(voice.displayName).tag(voice.id)
-                                    }
-                                }
-                                if speech.customTTSConfig.isConfigured {
-                                    ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
-                                        Text(L10n.t("自定义接口 · \(vName)", "Custom · \(vName)")).tag(CustomTTSClient.voiceID(for: vName))
-                                    }
-                                }
-                                Text(L10n.t("系统自动优选", "System Auto")).tag("")
-                                ForEach(ReaderSpeechController.curatedVoices()) { voice in
-                                    Text(voice.displayName).tag(voice.id)
-                                }
-                            }
-                            .labelsHidden()
-                            .tint(settings.theme.detailColor)
-                        }
-                    }
-                    .padding(14)
-                    .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                    // 3. 自定义 TTS 接口（OpenAI /v1/audio/speech）— 清晰带标签高对比表单，支持 `/` 或 `,` 填多音色
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Label(L10n.t("自定义 TTS 接口（OpenAI 兼容）", "Custom TTS API (OpenAI)"), systemImage: "network")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(settings.theme.textColor)
-                            Spacer()
-                            Button {
-                                if speech.customTTSConfig.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    speech.customTTSConfig.endpointURL = "http://127.0.0.1:8880/v1/audio/speech"
-                                }
-                            } label: {
-                                Text(L10n.t("填入本机 8880", "Fill :8880"))
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(settings.theme.detailColor)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(settings.theme.detailColor.opacity(0.12), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
+                                .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                                .padding(EchoSpace.md)
+                            EchoHairlineDivider(theme: settings.theme)
                         }
 
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(L10n.t("接口地址（支持 http://局域网IP:端口）", "Endpoint URL (supports LAN IP:port)"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                            TextField(L10n.t("例：http://10.0.0.10:8880/v1/audio/speech", "e.g. http://192.168.1.10:8880/v1/audio/speech"), text: $speech.customTTSConfig.endpointURL)
-                                #if os(iOS)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #endif
-                                .font(.subheadline)
-                                .foregroundStyle(settings.theme.textColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
-                        }
-
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(L10n.t("模型（Model）", "Model"))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                                TextField("neutts-mini-1", text: $speech.customTTSConfig.model)
-                                    #if os(iOS)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    #endif
-                                    .font(.subheadline)
+                        Toggle(isOn: $settings.speechSpotlightMode) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.t("聚光灯听读模式", "Spotlight Focus"))
+                                    .font(.subheadline.weight(.medium))
                                     .foregroundStyle(settings.theme.textColor)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
-                            }
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(L10n.t("音色（多个用 / 分隔）", "Voices (split by /)"))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                                TextField("mei/hao/wei", text: $speech.customTTSConfig.voice)
-                                    #if os(iOS)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    #endif
-                                    .font(.subheadline)
-                                    .foregroundStyle(settings.theme.textColor)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
+                                Text(L10n.t("朗读时柔和淡化非当前段，自动跳过尾注与页眉", "Dim surrounding text while listening; skips footnotes & headers"))
+                                    .font(.caption)
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.55))
                             }
                         }
+                        .tint(settings.theme.detailColor)
+                        .padding(.horizontal, EchoSpace.md)
+                        .padding(.vertical, EchoSpace.sm + 2)
 
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(L10n.t("API Key（本机/局域网服务可留空）", "API Key (optional for local server)"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(settings.theme.textColor.opacity(0.75))
-                            SecureField(L10n.t("选填", "Optional"), text: $speech.customTTSConfig.apiKey)
-                                .font(.subheadline)
-                                .foregroundStyle(settings.theme.textColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
-                        }
+                        EchoHairlineDivider(theme: settings.theme)
 
-                        HStack(spacing: 10) {
-                            Button {
-                                guard !isTestingCustomTTS else { return }
-                                isTestingCustomTTS = true
-                                customTTSTestStatus = nil
-                                let cfg = speech.customTTSConfig
-                                Task {
-                                    do {
-                                        try await speech.previewCustomTTS(config: cfg)
-                                        customTTSTestStatus = L10n.t("✓ 试听成功，接口正常", "✓ Test succeeded")
-                                    } catch {
-                                        customTTSTestStatus = "✕ \(error.localizedDescription)"
-                                    }
-                                    isTestingCustomTTS = false
-                                }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    if isTestingCustomTTS {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Image(systemName: "play.circle.fill")
-                                    }
-                                    Text(L10n.t("试听测试", "Test Voice"))
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(settings.theme.textColor)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(settings.theme.backgroundColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(settings.theme.textColor.opacity(0.18), lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
-
-                            Button {
-                                let firstID = CustomTTSClient.voiceID(for: speech.customTTSConfig.parsedVoices.first ?? "default")
-                                speech.selectedVoiceIdentifier = firstID
-                                showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
-                            } label: {
-                                Text(CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(speech.customTTSConfig.isConfigured ? settings.theme.backgroundColor : settings.theme.textColor.opacity(0.35))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .background(
-                                        speech.customTTSConfig.isConfigured ? settings.theme.detailColor : chipFill,
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!speech.customTTSConfig.isConfigured)
-                        }
-
-                        if let statusText = customTTSTestStatus {
-                            Text(statusText)
-                                .font(.caption)
-                                .foregroundStyle(statusText.hasPrefix("✓") ? settings.theme.detailColor : .red)
-                        }
-
-                        Text(L10n.t("支持本机或局域网运行的 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或任意 OpenAI 兼容服务。", "Compatible with Kokoro-FastAPI, VoiceStudio, CosyVoice, Fish Speech, GPT-SoVITS, or OpenAI."))
+                        Text(L10n.t("内置 8 MB 超轻中英双语神经模型（25× 实时），飞行模式开箱即用，后台预合成自动调度低功耗能效小核。", "Built-in 8 MB bilingual neural engine (25× realtime). Works offline in airplane mode with efficiency-core prefetching."))
                             .font(.caption)
-                            .foregroundStyle(settings.theme.textColor.opacity(0.6))
+                            .foregroundStyle(settings.theme.textColor.opacity(0.52))
+                            .padding(EchoSpace.md)
+
+                    case .system:
+                        VStack(spacing: 0) {
+                            let isAuto = speech.selectedVoiceIdentifier.isEmpty
+                            Button {
+                                EchoHaptics.selection()
+                                speech.selectedVoiceIdentifier = ""
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(L10n.t("系统自动优选", "System Auto"))
+                                            .font(.subheadline.weight(isAuto ? .bold : .medium))
+                                            .foregroundStyle(settings.theme.textColor)
+                                        Text(L10n.t("自动匹配本机最高品质离线系统人声，极限省电零发热", "Picks the highest-quality local Apple voice for ultra-low power"))
+                                            .font(.caption)
+                                            .foregroundStyle(settings.theme.textColor.opacity(0.55))
+                                    }
+                                    Spacer()
+                                    if isAuto {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(settings.theme.detailColor)
+                                    }
+                                }
+                                .padding(.horizontal, EchoSpace.md)
+                                .padding(.vertical, EchoSpace.sm + 2)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            EchoHairlineDivider(theme: settings.theme)
+
+                            ForEach(ReaderSpeechController.curatedVoices()) { voice in
+                                let active = speech.selectedVoiceIdentifier == voice.id
+                                VStack(spacing: 0) {
+                                    Button {
+                                        EchoHaptics.selection()
+                                        speech.selectedVoiceIdentifier = voice.id
+                                    } label: {
+                                        HStack {
+                                            Text(voice.displayName)
+                                                .font(.subheadline.weight(active ? .bold : .regular))
+                                                .foregroundStyle(settings.theme.textColor)
+                                            Spacer()
+                                            if active {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 12, weight: .bold))
+                                                    .foregroundStyle(settings.theme.detailColor)
+                                            }
+                                        }
+                                        .padding(.horizontal, EchoSpace.md)
+                                        .padding(.vertical, EchoSpace.sm + 1)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    EchoHairlineDivider(theme: settings.theme)
+                                }
+                            }
+                        }
+
+                    case .custom:
+                        VStack(alignment: .leading, spacing: EchoSpace.sm) {
+                            HStack {
+                                Text(L10n.t("OpenAI /v1/audio/speech 兼容接口", "OpenAI /v1/audio/speech Compatible"))
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.62))
+                                Spacer()
+                                Button(L10n.t("填入本机 8880", "Fill :8880")) {
+                                    if speech.customTTSConfig.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        speech.customTTSConfig.endpointURL = "http://127.0.0.1:8880/v1/audio/speech"
+                                    }
+                                }
+                                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .ghost, size: .mini))
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(L10n.t("接口地址", "Endpoint URL"))
+                                    .font(.caption)
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.58))
+                                TextField(L10n.t("例：http://10.0.0.10:8880/v1/audio/speech", "e.g. http://192.168.1.10:8880/v1/audio/speech"), text: $speech.customTTSConfig.endpointURL)
+                                    #if os(iOS)
+                                    .keyboardType(.URL)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    #endif
+                                    .echoThemedInputField(theme: settings.theme)
+                            }
+
+                            HStack(spacing: EchoSpace.xs) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(L10n.t("模型", "Model"))
+                                        .font(.caption)
+                                        .foregroundStyle(settings.theme.textColor.opacity(0.58))
+                                    TextField("neutts-mini-1", text: $speech.customTTSConfig.model)
+                                        #if os(iOS)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        #endif
+                                        .echoThemedInputField(theme: settings.theme)
+                                }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(L10n.t("音色（多个用 / 分隔）", "Voices (split by /)"))
+                                        .font(.caption)
+                                        .foregroundStyle(settings.theme.textColor.opacity(0.58))
+                                    TextField("mei/hao/wei", text: $speech.customTTSConfig.voice)
+                                        #if os(iOS)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        #endif
+                                        .echoThemedInputField(theme: settings.theme)
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(L10n.t("API Key（选填）", "API Key (optional)"))
+                                    .font(.caption)
+                                    .foregroundStyle(settings.theme.textColor.opacity(0.58))
+                                SecureField(L10n.t("本机或局域网服务可留空", "Leave blank for local server"), text: $speech.customTTSConfig.apiKey)
+                                    .echoThemedInputField(theme: settings.theme)
+                            }
+
+                            HStack(spacing: EchoSpace.xs) {
+                                Button {
+                                    guard !isTestingCustomTTS else { return }
+                                    isTestingCustomTTS = true
+                                    customTTSTestStatus = nil
+                                    let cfg = speech.customTTSConfig
+                                    Task {
+                                        do {
+                                            try await speech.previewCustomTTS(config: cfg)
+                                            customTTSTestStatus = L10n.t("✓ 试听成功，接口正常", "✓ Test succeeded")
+                                        } catch {
+                                            customTTSTestStatus = "✕ \(error.localizedDescription)"
+                                        }
+                                        isTestingCustomTTS = false
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if isTestingCustomTTS {
+                                            ProgressView().controlSize(.small)
+                                        } else {
+                                            Image(systemName: "play.fill")
+                                        }
+                                        Text(L10n.t("试听测试", "Test"))
+                                    }
+                                }
+                                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .regular, fullWidth: true))
+                                .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
+
+                                Button {
+                                    let firstID = CustomTTSClient.voiceID(for: speech.customTTSConfig.parsedVoices.first ?? "default")
+                                    speech.selectedVoiceIdentifier = firstID
+                                    showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
+                                } label: {
+                                    Text(CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
+                                }
+                                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .regular, fullWidth: true))
+                                .disabled(!speech.customTTSConfig.isConfigured)
+                            }
+
+                            if let statusText = customTTSTestStatus {
+                                Text(statusText)
+                                    .font(.caption)
+                                    .foregroundStyle(statusText.hasPrefix("✓") ? settings.theme.detailColor : .red)
+                            }
+                        }
+                        .padding(EchoSpace.md)
                     }
-                    .padding(14)
-                    .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .padding(16)
             }
         }
-        .background(settings.theme.sideColor)
+        .background(settings.theme.backgroundColor)
+        .onAppear {
+            if CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) {
+                voiceSettingsTab = .custom
+            } else if !MiliOfflineTTS.isMiliVoiceID(speech.selectedVoiceIdentifier) && !MiliOfflineTTS.isAvailable {
+                voiceSettingsTab = .system
+            } else if !MiliOfflineTTS.isMiliVoiceID(speech.selectedVoiceIdentifier) {
+                voiceSettingsTab = .system
+            } else {
+                voiceSettingsTab = .builtIn
+            }
+        }
         #if os(macOS)
-        .frame(minWidth: 420, minHeight: 500)
+        .frame(minWidth: 420, minHeight: 460)
         #endif
     }
 
@@ -4702,14 +4748,14 @@ public struct BookReaderView: View {
                 .foregroundStyle(settings.theme.textColor)
                 .frame(minHeight: 120)
                 .padding(8)
-                .background(settings.theme.backgroundColor.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(settings.theme.textColor.opacity(0.16)))
+                .background(settings.theme.textColor.opacity(settings.theme.isDark ? 0.07 : 0.05), in: RoundedRectangle(cornerRadius: EchoRadius.sm, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: EchoRadius.sm, style: .continuous).strokeBorder(settings.theme.textColor.opacity(0.14), lineWidth: 0.9))
 
             Spacer(minLength: 0)
         }
-        .padding()
+        .padding(EchoSpace.md)
         .foregroundStyle(settings.theme.textColor)
-        .background(settings.theme.popupColor)
+        .background(settings.theme.backgroundColor)
     }
 
     private func saveDraftNoteAndDismiss(inNotesSheet: Bool = false) {
@@ -4756,26 +4802,34 @@ public struct BookReaderView: View {
                         } label: {
                             Label(L10n.t("返回笔记", "Notes"), systemImage: "chevron.left")
                         }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .secondary, size: .compact))
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .ghost, size: .compact))
+                    } else {
+                        Button {
+                            showEditorDeleteConfirm = false
+                            dismissModal()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(settings.theme.textColor.opacity(0.76))
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     Text(editingHighlight == nil ? L10n.t("添加划线与批注", "Add Highlight & Note") : L10n.t("编辑批注与评论", "Edit Note & Comment"))
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(settings.theme.textColor)
                     Spacer()
                 }
                 .padding(.horizontal, EchoSpace.md)
-                .padding(.vertical, EchoSpace.sm)
-                .background(settings.theme.popupColor)
+                .padding(.vertical, EchoSpace.sm - 1)
+                .background(settings.theme.backgroundColor)
 
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.10))
-                    .frame(height: 1)
+                EchoHairlineDivider(theme: settings.theme)
 
                 noteEditorBody
 
-                Rectangle()
-                    .fill(settings.theme.textColor.opacity(0.10))
-                    .frame(height: 1)
+                EchoHairlineDivider(theme: settings.theme)
 
                 HStack(spacing: EchoSpace.xs) {
                     if showEditorDeleteConfirm, let existing = editingHighlight {
@@ -4834,9 +4888,9 @@ public struct BookReaderView: View {
                 }
                 .padding(.horizontal, EchoSpace.md)
                 .padding(.vertical, EchoSpace.sm)
-                .background(settings.theme.popupColor)
+                .background(settings.theme.backgroundColor)
             }
-            .background(settings.theme.sideColor)
+            .background(settings.theme.backgroundColor)
             #else
             NavigationStack {
                 noteEditorBody

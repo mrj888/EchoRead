@@ -44,9 +44,12 @@ public struct DictionaryLookupSheet: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            EchoSheetHeader(L10n.t("离线查词", "Dictionary"), theme: theme) {
-                Button(L10n.t("关闭", "Close")) { onDismiss() }
-                    .buttonStyle(EchoPillButtonStyle(theme: theme, role: .secondary, size: .compact))
+            EchoSheetHeader(
+                L10n.t("离线查词", "Dictionary"),
+                theme: theme,
+                onClose: onDismiss
+            ) {
+                EmptyView()
             }
 
             ScrollView {
@@ -56,6 +59,8 @@ public struct DictionaryLookupSheet: View {
                         .foregroundStyle(theme.textColor)
                         .textSelection(.enabled)
 
+                    EchoHairlineDivider(theme: theme)
+
                     if let definition {
                         Text(definition)
                             .font(.system(size: 14))
@@ -63,27 +68,23 @@ public struct DictionaryLookupSheet: View {
                             .foregroundStyle(theme.textColor.opacity(0.88))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .echoSectionCard(theme: theme, padding: EchoSpace.sm)
                     } else {
                         VStack(alignment: .leading, spacing: EchoSpace.xs) {
                             Text(L10n.t("本机系统词典中未找到该词条的直接释义。", "No offline definition found in system dictionaries."))
                                 .font(.subheadline)
-                                .foregroundStyle(theme.textColor.opacity(0.75))
+                                .foregroundStyle(theme.textColor.opacity(0.78))
                             Text(L10n.t("提示：可在 macOS「词典」App → 设置中勾选更多离线中英文词典，或尝试只选中单个词语。", "Tip: Enable more offline dictionaries in macOS Dictionary → Settings, or select a single word."))
                                 .font(.caption)
                                 .foregroundStyle(theme.textColor.opacity(0.55))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .echoSectionCard(theme: theme, padding: EchoSpace.sm)
                     }
                 }
                 .padding(EchoSpace.md)
             }
             .scrollIndicators(.hidden)
 
-            Rectangle()
-                .fill(theme.textColor.opacity(0.10))
-                .frame(height: 1)
+            EchoHairlineDivider(theme: theme)
 
             HStack(spacing: EchoSpace.xs) {
                 if let definition {
@@ -96,7 +97,7 @@ public struct DictionaryLookupSheet: View {
                     } label: {
                         Label(copied ? L10n.t("已复制", "Copied") : L10n.t("复制释义", "Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
-                    .buttonStyle(EchoPillButtonStyle(theme: theme, role: .secondary, size: .regular))
+                    .buttonStyle(EchoPillButtonStyle(theme: theme, role: .ghost, size: .regular))
                 }
 
                 Spacer()
@@ -113,10 +114,10 @@ public struct DictionaryLookupSheet: View {
             }
             .padding(.horizontal, EchoSpace.md)
             .padding(.vertical, EchoSpace.sm)
-            .background(theme.popupColor)
+            .background(theme.backgroundColor)
         }
         .foregroundStyle(theme.textColor)
-        .background(theme.sideColor)
+        .background(theme.backgroundColor)
         .tint(theme.detailColor)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .frame(minWidth: 420, idealWidth: 460, minHeight: 300, idealHeight: 380)
