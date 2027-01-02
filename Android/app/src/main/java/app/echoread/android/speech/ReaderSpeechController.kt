@@ -34,6 +34,10 @@ enum class SpeechPlayState {
     IDLE, PLAYING, PAUSED
 }
 
+enum class CustomTTSConnectionStatus {
+    DISCONNECTED, CONNECTING, CONNECTED
+}
+
 data class VoiceOption(
     val id: String,
     val label: String,
@@ -161,6 +165,16 @@ class ReaderSpeechController(private val context: Context) {
     private val _customTTSConfig = MutableStateFlow(CustomTTSConfig.load(context))
     val customTTSConfig: StateFlow<CustomTTSConfig> = _customTTSConfig.asStateFlow()
 
+    private val _customTTSStatus = MutableStateFlow(CustomTTSConnectionStatus.DISCONNECTED)
+    val customTTSStatus: StateFlow<CustomTTSConnectionStatus> = _customTTSStatus.asStateFlow()
+
+    private var customProbeJob: Job? = null
+
+    val isCustomTTSReady: Boolean
+        get() = _customTTSConfig.value.isConfigured &&
+            _customTTSConfig.value.isEnabled &&
+            _customTTSStatus.value == CustomTTSConnectionStatus.CONNECTED
+
     private val _availableVoices = MutableStateFlow<List<VoiceOption>>(emptyList())
     val availableVoices: StateFlow<List<VoiceOption>> = _availableVoices.asStateFlow()
 
@@ -177,7 +191,76 @@ class ReaderSpeechController(private val context: Context) {
         if (MiliTtsEngine.isMiliVoiceId(selectedVoiceName)) {
             MiliTtsEngine.warmUpIfNeeded(context)
         }
+        if (selectedVoiceName == CustomTTSClient.VOICE_ID && !_customTTSConfig.value.isEnabled) {
+            selectedVoiceName = fallbackVoiceId()
+            _uiState.value = _uiState.value.copy(selectedVoiceId = selectedVoiceName)
+        }
+        if (_customTTSConfig.value.isConfigured && _customTTSConfig.value.isEnabled) {
+            refreshCustomTTSConnection()
+        }
         initTts()
+    }
+
+    private fun fallbackVoiceId(): String =
+        if (MiliTtsEngine.isAvailable) MiliTtsEngine.SUQING_VOICE_ID else ""
+
+    fun refreshCustomTTSConnection() {
+        customProbeJob?.cancel()
+        val cfg = _customTTSConfig.value
+        if (!cfg.isConfigured || !cfg.isEnabled) {
+            _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+            if (selectedVoiceName == CustomTTSClient.VOICE_ID) {
+                setVoice(fallbackVoiceId())
+            }
+            return
+        }
+        _customTTSStatus.value = CustomTTSConnectionStatus.CONNECTING
+        customProbeJob = scope.launch {
+            runCatching { CustomTTSClient.checkReachability(cfg) }
+                .onSuccess {
+                    _customTTSStatus.value = CustomTTSConnectionStatus.CONNECTED
+                }
+                .onFailure {
+                    _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+                    if (selectedVoiceName == CustomTTSClient.VOICE_ID) {
+                        setVoice(fallbackVoiceId())
+                    }
+                }
+        }
+    }
+
+    suspend fun connectCustomTTS(draftConfig: CustomTTSConfig): Result<Unit> {
+        customProbeJob?.cancel()
+        if (!draftConfig.isConfigured) {
+            _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+            return Result.failure(IllegalArgumentException(L10n.t("请先填写有效的自定义 TTS 接口地址", "Please enter a valid Custom TTS endpoint URL")))
+        }
+        _customTTSStatus.value = CustomTTSConnectionStatus.CONNECTING
+        return runCatching {
+            CustomTTSClient.checkReachability(draftConfig)
+        }.onSuccess {
+            val enabledCfg = draftConfig.copy(isEnabled = true)
+            updateCustomTTSConfig(enabledCfg)
+            _customTTSStatus.value = CustomTTSConnectionStatus.CONNECTED
+            setVoice(CustomTTSClient.VOICE_ID)
+        }.onFailure {
+            val disabledCfg = draftConfig.copy(isEnabled = false)
+            updateCustomTTSConfig(disabledCfg)
+            _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+            if (selectedVoiceName == CustomTTSClient.VOICE_ID) {
+                setVoice(fallbackVoiceId())
+            }
+        }
+    }
+
+    fun disconnectCustomTTS() {
+        customProbeJob?.cancel()
+        val disabledCfg = _customTTSConfig.value.copy(isEnabled = false)
+        updateCustomTTSConfig(disabledCfg)
+        _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+        if (selectedVoiceName == CustomTTSClient.VOICE_ID) {
+            setVoice(fallbackVoiceId())
+        }
     }
 
     private fun isExternalVoice(voiceId: String): Boolean =
@@ -547,6 +630,13 @@ class ReaderSpeechController(private val context: Context) {
         onSentenceChanged?.invoke(currentIdx)
         SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, true)
 
+        if (selectedVoiceName == CustomTTSClient.VOICE_ID && !isCustomTTSReady) {
+            _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+            val fb = fallbackVoiceId()
+            selectedVoiceName = fb
+            _uiState.value = _uiState.value.copy(selectedVoiceId = fb)
+        }
+
         val voiceId = selectedVoiceName
         if (isExternalVoice(voiceId)) {
             speakCurrentExternal(spokenText, voiceId, currentIdx, token)
@@ -609,6 +699,14 @@ class ReaderSpeechController(private val context: Context) {
                 throw ce
             } catch (e: Exception) {
                 if (generation.get() != token) return@launch
+                if (voiceId == CustomTTSClient.VOICE_ID) {
+                    _customTTSStatus.value = CustomTTSConnectionStatus.DISCONNECTED
+                    val fb = fallbackVoiceId()
+                    if (fb.isNotEmpty() && fb != voiceId) {
+                        setVoice(fb)
+                        return@launch
+                    }
+                }
                 _uiState.value = _uiState.value.copy(
                     state = SpeechPlayState.PAUSED,
                     errorMessage = e.message ?: L10n.t("语音合成失败", "Speech synthesis failed")

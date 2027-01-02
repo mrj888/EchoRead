@@ -8,17 +8,20 @@ public struct CustomTTSConfig: Equatable, Sendable {
     public var model: String
     public var voice: String
     public var apiKey: String
+    public var isEnabled: Bool
 
     public init(
         endpointURL: String = "",
         model: String = "kokoro",
         voice: String = "zf_001",
-        apiKey: String = ""
+        apiKey: String = "",
+        isEnabled: Bool = false
     ) {
         self.endpointURL = endpointURL
         self.model = model
         self.voice = voice
         self.apiKey = apiKey
+        self.isEnabled = isEnabled
     }
 
     public var isConfigured: Bool {
@@ -70,6 +73,7 @@ public struct CustomTTSConfig: Equatable, Sendable {
         static let model = "echoread.customTTS.model"
         static let voice = "echoread.customTTS.voice"
         static let apiKey = "echoread.customTTS.apiKey"
+        static let enabled = "echoread.customTTS.enabled"
     }
 
     public static func load() -> CustomTTSConfig {
@@ -78,7 +82,8 @@ public struct CustomTTSConfig: Equatable, Sendable {
             endpointURL: ud.string(forKey: Keys.endpoint) ?? "",
             model: ud.string(forKey: Keys.model) ?? "kokoro",
             voice: ud.string(forKey: Keys.voice) ?? "zf_001",
-            apiKey: ud.string(forKey: Keys.apiKey) ?? ""
+            apiKey: ud.string(forKey: Keys.apiKey) ?? "",
+            isEnabled: ud.bool(forKey: Keys.enabled)
         )
     }
 
@@ -88,6 +93,7 @@ public struct CustomTTSConfig: Equatable, Sendable {
         ud.set(model.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.model)
         ud.set(voice.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.voice)
         ud.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.apiKey)
+        ud.set(isEnabled, forKey: Keys.enabled)
     }
 }
 
@@ -236,6 +242,18 @@ public enum CustomTTSClient {
         } onCancel: {
             box.finish(.failure(CancellationError()), connection: connection)
         }
+    }
+
+    /// 快速检测自定义 TTS 服务是否真实可达（局域网 2.2s / 公网 3.0s TCP 探活，不消耗合成额度）
+    public static func checkReachability(config: CustomTTSConfig, timeoutSeconds: Double? = nil) async throws {
+        guard let url = config.normalizedSpeechURL(), let host = url.host else {
+            throw CustomTTSError.invalidEndpoint
+        }
+        let isLAN = isPrivateOrLocalHost(host)
+        let defaultPort: UInt16 = (url.scheme?.lowercased() == "https") ? 443 : 80
+        let port = UInt16(clamping: url.port ?? Int(defaultPort))
+        let timeout = timeoutSeconds ?? (isLAN ? 2.2 : 3.0)
+        try await verifyTCPReachability(host: host, port: port, timeoutSeconds: timeout, isLAN: isLAN)
     }
 
     /// 请求 OpenAI `/v1/audio/speech` 标准接口，返回音频字节流（MP3 / WAV / AAC 等 AVAudioPlayer 支持格式）

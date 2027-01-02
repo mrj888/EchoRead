@@ -94,4 +94,32 @@ final class VoiceUpgradeTests: XCTestCase {
         XCTAssertEqual(String(data: wav.subdata(in: 0..<4), encoding: .ascii), "RIFF")
         XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
     }
+
+    @MainActor
+    func testCustomTTSCannotEnableWhenOffLANOrUnreachable() async {
+        let speech = ReaderSpeechController()
+        let prevCfg = speech.customTTSConfig
+        let prevVoice = speech.selectedVoiceIdentifier
+        defer {
+            speech.customTTSConfig = prevCfg
+            speech.selectedVoiceIdentifier = prevVoice
+        }
+
+        // 模拟不在局域网 / 服务未开启的不可达端口
+        speech.customTTSConfig = CustomTTSConfig(
+            endpointURL: "http://127.0.0.1:59999/v1/audio/speech",
+            model: "neutts-mini-1",
+            voice: "mei",
+            apiKey: "",
+            isEnabled: false
+        )
+        let res = await speech.connectCustomTTS()
+        if case .success = res {
+            XCTFail("Unreachable LAN endpoint must NOT succeed or enable")
+        }
+        XCTAssertFalse(speech.customTTSConfig.isEnabled, "Off-LAN endpoint must stay disabled")
+        XCTAssertEqual(speech.customTTSConnectionStatus, .disconnected)
+        XCTAssertFalse(speech.isCustomTTSReady)
+        XCTAssertFalse(CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier))
+    }
 }

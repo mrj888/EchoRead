@@ -1931,7 +1931,7 @@ function populateVoiceSelect() {
   sel.appendChild(optAuto);
 
   const customCfg = getCustomTTSConfig();
-  if (customCfg.url) {
+  if (customCfg.url && db?.settings?.customTTSEnabled && speech.customTTSConnected) {
     const opt = document.createElement('option');
     opt.value = 'custom:openai';
     opt.textContent = t(`自定义 TTS 接口（${customCfg.voice}）`, `Custom TTS API (${customCfg.voice})`);
@@ -2050,8 +2050,20 @@ function speakCurrentSentence() {
   }
 
   if (chosenVoice === 'custom:openai') {
-    speakCurrentWithCustomTTS(spokenText, speech.index, token);
-    return;
+    if (!db.settings.customTTSEnabled || !speech.customTTSConnected) {
+      speech.customTTSConnected = false;
+      const fallback = isMiliAvailable() ? MILI_SUQING_ID : SYSTEM_AUTO_VOICE_ID;
+      db.settings.speechVoiceURI = fallback;
+      persistDB();
+      populateVoiceSelect();
+      if (isMiliAvailable()) {
+        speakCurrentWithOfflineMili(spokenText, MILI_SUQING_ID, speech.index, token);
+        return;
+      }
+    } else {
+      speakCurrentWithCustomTTS(spokenText, speech.index, token);
+      return;
+    }
   }
 
   const u = new SpeechSynthesisUtterance(spokenText);
@@ -2951,8 +2963,11 @@ function showSettingsPanel() {
     testBtn.className = 'chip-btn';
     testBtn.textContent = t('试听测试', 'Test Preview');
     const enableBtn = document.createElement('button');
-    enableBtn.className = `chip-btn${s.speechVoiceURI === 'custom:openai' ? ' active' : ''}`;
-    enableBtn.textContent = s.speechVoiceURI === 'custom:openai' ? t('当前已启用', 'Active') : t('启用此接口', 'Enable');
+    const isCustomActive = Boolean(s.customTTSEnabled && speech.customTTSConnected);
+    enableBtn.className = `chip-btn${isCustomActive ? ' active' : ''}`;
+    enableBtn.textContent = isCustomActive
+      ? t('● 已连接 · 点击断开', '● Connected · Disconnect')
+      : t('○ 未连接 · 启用此接口', '○ Disconnected · Connect');
     const statusSpan = document.createElement('span');
     statusSpan.style.cssText = 'font-size:12px;opacity:0.8;';
 
@@ -2973,17 +2988,49 @@ function showSettingsPanel() {
         testBtn.disabled = false;
       }
     };
-    enableBtn.onclick = () => {
+    enableBtn.onclick = async () => {
       saveCustomCfg();
-      if (!getCustomTTSConfig().url) {
+      if (s.customTTSEnabled && speech.customTTSConnected) {
+        s.customTTSEnabled = false;
+        speech.customTTSConnected = false;
+        if (s.speechVoiceURI === 'custom:openai') {
+          s.speechVoiceURI = isMiliAvailable() ? MILI_SUQING_ID : SYSTEM_AUTO_VOICE_ID;
+        }
+        persistDB();
+        populateVoiceSelect();
+        showToast(t('已断开自定义 TTS，切回内置离线人声', 'Disconnected Custom TTS'));
+        showSettingsPanel();
+        return;
+      }
+      const cfg = getCustomTTSConfig();
+      if (!cfg.url) {
         statusSpan.textContent = t('请先填写接口地址', 'Please enter Endpoint URL');
         return;
       }
-      s.speechVoiceURI = 'custom:openai';
-      persistDB();
-      populateVoiceSelect();
-      showToast(t('已切换为自定义 TTS 接口朗读', 'Switched to Custom TTS API'));
-      showSettingsPanel();
+      enableBtn.disabled = true;
+      enableBtn.textContent = t('连接中…', 'Connecting…');
+      statusSpan.textContent = '';
+      try {
+        await fetchCustomTTSBlob('ok', cfg);
+        s.customTTSEnabled = true;
+        speech.customTTSConnected = true;
+        s.speechVoiceURI = 'custom:openai';
+        persistDB();
+        populateVoiceSelect();
+        showToast(t('● 已连接并启用自定义 TTS', '● Connected to Custom TTS API'));
+        showSettingsPanel();
+      } catch (err) {
+        s.customTTSEnabled = false;
+        speech.customTTSConnected = false;
+        if (s.speechVoiceURI === 'custom:openai') {
+          s.speechVoiceURI = isMiliAvailable() ? MILI_SUQING_ID : SYSTEM_AUTO_VOICE_ID;
+        }
+        persistDB();
+        populateVoiceSelect();
+        enableBtn.disabled = false;
+        enableBtn.textContent = t('○ 未连接 · 启用此接口', '○ Disconnected · Connect');
+        statusSpan.textContent = '✕ ' + (err?.message || err);
+      }
     };
     ttsBtnRow.append(testBtn, enableBtn, statusSpan);
     gCustomTTS.append(inpUrl, inpModel, inpVoice, inpKey, ttsBtnRow);

@@ -7,6 +7,12 @@ import MediaPlayer
 import UIKit
 #endif
 
+public enum CustomTTSConnectionStatus: Equatable, Sendable {
+    case disconnected
+    case connecting
+    case connected
+}
+
 public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
     case off = 0
     case minutes15 = 15
@@ -75,10 +81,26 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
     @Published public var customTTSConfig: CustomTTSConfig = CustomTTSConfig.load() {
         didSet {
+            if customTTSConfig.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                != oldValue.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+               customTTSConnectionStatus == .connected {
+                customTTSConnectionStatus = .disconnected
+                if customTTSConfig.isEnabled {
+                    customTTSConfig.isEnabled = false
+                }
+            }
             customTTSConfig.save()
             clearPrefetchCache()
         }
     }
+    @Published public private(set) var customTTSConnectionStatus: CustomTTSConnectionStatus = .disconnected
+
+    /// 仅当用户主动开启且实时探测已连通时，自定义接口音色才真正可用并出现在音色菜单中
+    public var isCustomTTSReady: Bool {
+        customTTSConfig.isConfigured && customTTSConfig.isEnabled && customTTSConnectionStatus == .connected
+    }
+
+    private var reachabilityProbeTask: Task<Void, Never>?
     @Published public var sleepOption: SleepTimerOption = .off {
         didSet { configureSleepTimer() }
     }
@@ -143,11 +165,87 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         } else if savedVoice.hasPrefix("cloud:") || lowerSaved.contains("tingting") || lowerSaved.contains("meijia")
             || (isMiliVoice && !MiliOfflineTTS.isAvailable) {
             self.selectedVoiceIdentifier = MiliOfflineTTS.isAvailable ? MiliOfflineTTS.suqingVoiceID : ""
+        } else if CustomTTSClient.isCustomVoiceID(savedVoice) && !customTTSConfig.isEnabled {
+            // 按钮未启用时绝不偷偷连局域网，自动回到内置离线人声
+            self.selectedVoiceIdentifier = MiliOfflineTTS.isAvailable ? MiliOfflineTTS.suqingVoiceID : ""
+            if MiliOfflineTTS.isAvailable { MiliOfflineTTS.shared.warmUpIfNeeded() }
         } else {
             self.selectedVoiceIdentifier = savedVoice
             if isMiliVoice {
                 MiliOfflineTTS.shared.warmUpIfNeeded()
             }
+        }
+        if customTTSConfig.isConfigured && customTTSConfig.isEnabled {
+            refreshCustomTTSConnection()
+        }
+    }
+
+    private func fallbackVoiceIdentifier() -> String {
+        MiliOfflineTTS.isAvailable ? MiliOfflineTTS.suqingVoiceID : ""
+    }
+
+    /// 实时检测自定义 TTS 是否真正可达；若不在局域网则自动切为「未连接」并平滑回退内置离线人声
+    public func refreshCustomTTSConnection() {
+        reachabilityProbeTask?.cancel()
+        guard customTTSConfig.isConfigured && customTTSConfig.isEnabled else {
+            customTTSConnectionStatus = .disconnected
+            if CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier) {
+                selectedVoiceIdentifier = fallbackVoiceIdentifier()
+            }
+            return
+        }
+        let snapshot = customTTSConfig
+        customTTSConnectionStatus = .connecting
+        reachabilityProbeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await CustomTTSClient.checkReachability(config: snapshot)
+                guard !Task.isCancelled else { return }
+                self.customTTSConnectionStatus = .connected
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.customTTSConnectionStatus = .disconnected
+                if CustomTTSClient.isCustomVoiceID(self.selectedVoiceIdentifier) {
+                    self.selectedVoiceIdentifier = self.fallbackVoiceIdentifier()
+                }
+            }
+        }
+    }
+
+    /// 点击「启用此接口」时先做真实连通检测，连得上才点亮并启用；不在局域网绝不假启用
+    @discardableResult
+    public func connectCustomTTS() async -> Result<Void, Error> {
+        reachabilityProbeTask?.cancel()
+        guard customTTSConfig.isConfigured else {
+            customTTSConnectionStatus = .disconnected
+            return .failure(CustomTTSError.invalidEndpoint)
+        }
+        let snapshot = customTTSConfig
+        customTTSConnectionStatus = .connecting
+        do {
+            try await CustomTTSClient.checkReachability(config: snapshot)
+            customTTSConfig.isEnabled = true
+            customTTSConnectionStatus = .connected
+            let firstID = CustomTTSClient.voiceID(for: customTTSConfig.parsedVoices.first ?? "default")
+            selectedVoiceIdentifier = firstID
+            return .success(())
+        } catch {
+            customTTSConfig.isEnabled = false
+            customTTSConnectionStatus = .disconnected
+            if CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier) {
+                selectedVoiceIdentifier = fallbackVoiceIdentifier()
+            }
+            return .failure(error)
+        }
+    }
+
+    /// 点击「已连接」主动断开自定义 TTS，并自动回到内置离线人声
+    public func disconnectCustomTTS() {
+        reachabilityProbeTask?.cancel()
+        customTTSConfig.isEnabled = false
+        customTTSConnectionStatus = .disconnected
+        if CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier) {
+            selectedVoiceIdentifier = fallbackVoiceIdentifier()
         }
     }
 
@@ -700,6 +798,14 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
         let spokenText = isEnglishBook ? sentence : Self.correctChinesePronunciation(sentence)
 
+        // 若自定义接口未启用或已断连，直接零转圈平滑降级为内置离线人声
+        if CustomTTSClient.isCustomVoiceID(selectedVoiceIdentifier) && !isCustomTTSReady {
+            customTTSConnectionStatus = .disconnected
+            let fb = fallbackVoiceIdentifier()
+            selectedVoiceIdentifier = fb
+            return
+        }
+
         if isExternalAudioEngineSelected {
             speakCurrentWithExternalEngine(spokenText: spokenText, sentenceIndex: currentIndex, token: token)
             return
@@ -977,6 +1083,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 #if os(iOS)
                 self.endTransitionBackgroundTask()
                 #endif
+                // 局域网/自定义 TTS 中途断连时立刻置为未连接，并自动降级为内置离线人声续播，绝不卡转圈
+                if CustomTTSClient.isCustomVoiceID(voiceID),
+                   case CustomTTSError.unreachable = error {
+                    self.customTTSConnectionStatus = .disconnected
+                    let fb = self.fallbackVoiceIdentifier()
+                    if fb != voiceID {
+                        self.selectedVoiceIdentifier = fb
+                        return
+                    }
+                }
                 self.state = .failed
                 self.errorMessage = error.localizedDescription
                 self.updateNowPlaying(isPlaying: false)

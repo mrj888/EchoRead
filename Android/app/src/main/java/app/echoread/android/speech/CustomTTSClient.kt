@@ -10,6 +10,8 @@ import org.json.JSONObject
 import java.io.File
 import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
@@ -18,7 +20,8 @@ data class CustomTTSConfig(
     val endpointUrl: String = "",
     val model: String = "kokoro",
     val voice: String = "zf_001",
-    val apiKey: String = ""
+    val apiKey: String = "",
+    val isEnabled: Boolean = false
 ) {
     val isConfigured: Boolean
         get() = normalizedSpeechUrl() != null
@@ -57,7 +60,8 @@ data class CustomTTSConfig(
                 endpointUrl = sp.getString("endpoint", "") ?: "",
                 model = sp.getString("model", "kokoro") ?: "kokoro",
                 voice = sp.getString("voice", "zf_001") ?: "zf_001",
-                apiKey = sp.getString("apiKey", "") ?: ""
+                apiKey = sp.getString("apiKey", "") ?: "",
+                isEnabled = sp.getBoolean("enabled", false)
             )
         }
 
@@ -67,6 +71,7 @@ data class CustomTTSConfig(
                 .putString("model", config.model.trim().ifEmpty { "kokoro" })
                 .putString("voice", config.voice.trim().ifEmpty { "zf_001" })
                 .putString("apiKey", config.apiKey.trim())
+                .putBoolean("enabled", config.isEnabled)
                 .apply()
         }
     }
@@ -85,6 +90,40 @@ object CustomTTSClient {
         if (parts[0] == 172 && parts[1] in 16..31) return true
         if (parts[0] == 169 && parts[1] == 254) return true
         return false
+    }
+
+    suspend fun checkReachability(config: CustomTTSConfig): Unit = withContext(Dispatchers.IO) {
+        val urlStr = config.normalizedSpeechUrl()
+            ?: throw IllegalArgumentException(L10n.t("请先填写有效的自定义 TTS 接口地址", "Please enter a valid Custom TTS endpoint URL"))
+        val parsed = URL(urlStr)
+        val host = parsed.host.orEmpty()
+        val isLan = isPrivateOrLocalHost(host)
+        val port = if (parsed.port > 0) parsed.port else if (parsed.protocol.equals("https", true)) 443 else 80
+        val timeoutMs = if (isLan) 2_200 else 3_000
+        val socket = Socket()
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { socket.close() }
+        }
+        try {
+            socket.connect(InetSocketAddress(host, port), timeoutMs)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                if (isLan) {
+                    L10n.t(
+                        "无法连接局域网 TTS 服务（当前可能未在同一局域网）",
+                        "Cannot reach LAN TTS server (you may be off the local network)"
+                    )
+                } else {
+                    L10n.t("自定义 TTS 接口无法连接或超时", "Custom TTS endpoint unreachable or timed out")
+                },
+                e
+            )
+        } finally {
+            cancelHandle?.dispose()
+            runCatching { socket.close() }
+        }
     }
 
     suspend fun synthesizeToFile(

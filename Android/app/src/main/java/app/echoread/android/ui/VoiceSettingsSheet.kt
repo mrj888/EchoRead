@@ -26,6 +26,7 @@ import app.echoread.android.core.L10n
 import app.echoread.android.core.ReaderTheme
 import app.echoread.android.speech.CustomTTSClient
 import app.echoread.android.speech.CustomTTSConfig
+import app.echoread.android.speech.CustomTTSConnectionStatus
 import app.echoread.android.speech.MiliTtsEngine
 import app.echoread.android.speech.ReaderSpeechController
 import app.echoread.android.speech.VoiceOption
@@ -320,14 +321,20 @@ fun VoiceSettingsSheet(
                             }
                     )
 
-                    val draftConfig = CustomTTSConfig(endpointUrl, modelName, voiceName, apiKey)
+                    val customStatus by speech.customTTSStatus.collectAsState()
+                    val isCustomConnected = savedCustom.isEnabled && customStatus == CustomTTSConnectionStatus.CONNECTED
+                    val isCustomConnecting = customStatus == CustomTTSConnectionStatus.CONNECTING
+                    LaunchedEffect(Unit) {
+                        speech.refreshCustomTTSConnection()
+                    }
+                    val draftConfig = CustomTTSConfig(endpointUrl, modelName, voiceName, apiKey, savedCustom.isEnabled)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.bringIntoViewRequester(actionsRequester)
                     ) {
                         OutlinedButton(
-                            enabled = draftConfig.isConfigured && !isTestingCustom,
+                            enabled = draftConfig.isConfigured && !isTestingCustom && !isCustomConnecting,
                             onClick = {
                                 isTestingCustom = true
                                 customTestMsg = null
@@ -347,22 +354,38 @@ fun VoiceSettingsSheet(
                         }
 
                         Button(
-                            enabled = draftConfig.isConfigured,
+                            enabled = draftConfig.isConfigured && !isCustomConnecting,
                             onClick = {
-                                speech.updateCustomTTSConfig(draftConfig)
-                                onSelectVoice(CustomTTSClient.VOICE_ID)
-                                onDismiss()
+                                if (isCustomConnected) {
+                                    speech.disconnectCustomTTS()
+                                    customTestMsg = L10n.t("已断开自定义 TTS，切回内置离线人声", "Disconnected Custom TTS")
+                                } else {
+                                    customTestMsg = null
+                                    scope.launch {
+                                        speech.connectCustomTTS(draftConfig)
+                                            .onSuccess {
+                                                customTestMsg = L10n.t("● 已连接并启用自定义 TTS", "● Connected to Custom TTS")
+                                            }
+                                            .onFailure { err ->
+                                                customTestMsg = "✕ ${err.message ?: L10n.t("无法连接接口", "Unable to connect")}"
+                                            }
+                                    }
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = theme.detailColor,
-                                contentColor = theme.bgColor
+                                containerColor = if (isCustomConnected) theme.detailColor else theme.sideColor,
+                                contentColor = if (isCustomConnected) theme.bgColor else theme.textColor
                             )
                         ) {
                             Text(
-                                if (selectedVoiceId == CustomTTSClient.VOICE_ID) L10n.t("当前已启用", "Active") else L10n.t("保存并启用", "Save & Use"),
+                                when {
+                                    isCustomConnecting -> L10n.t("连接中…", "Connecting…")
+                                    isCustomConnected -> L10n.t("● 已连接 · 点击断开", "● Connected · Disconnect")
+                                    else -> L10n.t("○ 未连接 · 启用此接口", "○ Disconnected · Connect")
+                                },
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = theme.bgColor
+                                color = if (isCustomConnected) theme.bgColor else theme.textColor
                             )
                         }
                     }

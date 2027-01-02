@@ -1294,7 +1294,7 @@ public struct BookReaderView: View {
                 Divider()
             }
 
-            if speech.customTTSConfig.isConfigured {
+            if speech.isCustomTTSReady {
                 ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
                     let vid = CustomTTSClient.voiceID(for: vName)
                     Button {
@@ -1386,12 +1386,6 @@ public struct BookReaderView: View {
                         .font(.caption)
                         .lineLimit(2)
                     Spacer()
-                    if CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) && MiliOfflineTTS.isAvailable {
-                        Button(L10n.t("切回内置离线", "Use Built-in")) {
-                            speech.selectedVoiceIdentifier = MiliOfflineTTS.suqingVoiceID
-                        }
-                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .mini))
-                    }
                     if isCompactLayout {
                         Button { speech.stop() } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -1645,7 +1639,7 @@ public struct BookReaderView: View {
                             Text(voice.displayName).tag(voice.id)
                         }
                     }
-                    if speech.customTTSConfig.isConfigured {
+                    if speech.isCustomTTSReady {
                         ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
                             Text(L10n.t("自定义接口 · \(vName)", "Custom · \(vName)")).tag(CustomTTSClient.voiceID(for: vName))
                         }
@@ -4268,7 +4262,7 @@ public struct BookReaderView: View {
                                 Text(voice.displayName).tag(voice.id)
                             }
                         }
-                        if speech.customTTSConfig.isConfigured {
+                        if speech.isCustomTTSReady {
                             ForEach(speech.customTTSConfig.parsedVoices, id: \.self) { vName in
                                 Text(L10n.t("自定义接口 · \(vName)", "Custom · \(vName)")).tag(CustomTTSClient.voiceID(for: vName))
                             }
@@ -4361,21 +4355,44 @@ public struct BookReaderView: View {
                         .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
 
                         Button {
-                            speech.selectedVoiceIdentifier = CustomTTSClient.voiceIdentifier
-                            showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
+                            if speech.isCustomTTSReady {
+                                speech.disconnectCustomTTS()
+                                customTTSTestStatus = L10n.t("已断开自定义 TTS，切回内置离线人声", "Disconnected Custom TTS")
+                            } else {
+                                customTTSTestStatus = nil
+                                Task {
+                                    let res = await speech.connectCustomTTS()
+                                    switch res {
+                                    case .success:
+                                        customTTSTestStatus = L10n.t("● 已连接自定义 TTS 接口", "● Connected to Custom TTS")
+                                        showToast(L10n.t("已连接并启用自定义 TTS", "Connected to Custom TTS"))
+                                    case .failure(let err):
+                                        customTTSTestStatus = "✕ \(err.localizedDescription)"
+                                    }
+                                }
+                            }
                         } label: {
-                            Text(speech.selectedVoiceIdentifier == CustomTTSClient.voiceIdentifier ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(speech.customTTSConfig.isConfigured ? settings.theme.backgroundColor : settings.theme.textColor.opacity(0.35))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(
-                                    speech.customTTSConfig.isConfigured ? settings.theme.detailColor : settings.theme.textColor.opacity(0.10),
-                                    in: Capsule()
+                            HStack(spacing: 6) {
+                                if speech.customTTSConnectionStatus == .connecting {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Circle()
+                                        .fill(speech.isCustomTTSReady ? Color.green : settings.theme.textColor.opacity(0.32))
+                                        .frame(width: 7, height: 7)
+                                }
+                                Text(
+                                    speech.customTTSConnectionStatus == .connecting
+                                        ? L10n.t("连接中…", "Connecting…")
+                                        : (speech.isCustomTTSReady ? L10n.t("已连接 · 点击断开", "Connected · Disconnect") : L10n.t("未连接 · 启用此接口", "Disconnected · Connect"))
                                 )
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!speech.customTTSConfig.isConfigured)
+                        .buttonStyle(EchoPillButtonStyle(
+                            theme: settings.theme,
+                            role: speech.isCustomTTSReady ? .primary : .secondary,
+                            size: .compact
+                        ))
+                        .disabled(!speech.customTTSConfig.isConfigured || speech.customTTSConnectionStatus == .connecting)
                     }
 
                     if let statusText = customTTSTestStatus {
@@ -4670,14 +4687,45 @@ public struct BookReaderView: View {
                                 .disabled(!speech.customTTSConfig.isConfigured || isTestingCustomTTS)
 
                                 Button {
-                                    let firstID = CustomTTSClient.voiceID(for: speech.customTTSConfig.parsedVoices.first ?? "default")
-                                    speech.selectedVoiceIdentifier = firstID
-                                    showToast(L10n.t("已切换为自定义 TTS 接口朗读", "Switched to Custom TTS"))
+                                    if speech.isCustomTTSReady {
+                                        speech.disconnectCustomTTS()
+                                        customTTSTestStatus = L10n.t("已断开自定义 TTS，切回内置离线人声", "Disconnected Custom TTS")
+                                    } else {
+                                        customTTSTestStatus = nil
+                                        Task {
+                                            let res = await speech.connectCustomTTS()
+                                            switch res {
+                                            case .success:
+                                                customTTSTestStatus = L10n.t("● 已连接自定义 TTS 接口", "● Connected to Custom TTS")
+                                                showToast(L10n.t("已连接并启用自定义 TTS", "Connected to Custom TTS"))
+                                            case .failure(let err):
+                                                customTTSTestStatus = "✕ \(err.localizedDescription)"
+                                            }
+                                        }
+                                    }
                                 } label: {
-                                    Text(CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) ? L10n.t("当前已启用", "Active") : L10n.t("启用此接口", "Use Custom"))
+                                    HStack(spacing: 6) {
+                                        if speech.customTTSConnectionStatus == .connecting {
+                                            ProgressView().controlSize(.small)
+                                        } else {
+                                            Circle()
+                                                .fill(speech.isCustomTTSReady ? Color.green : settings.theme.textColor.opacity(0.35))
+                                                .frame(width: 7, height: 7)
+                                        }
+                                        Text(
+                                            speech.customTTSConnectionStatus == .connecting
+                                                ? L10n.t("连接中…", "Connecting…")
+                                                : (speech.isCustomTTSReady ? L10n.t("已连接 · 断开", "Connected · Disconnect") : L10n.t("未连接 · 启用此接口", "Disconnected · Connect"))
+                                        )
+                                    }
                                 }
-                                .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .regular, fullWidth: true))
-                                .disabled(!speech.customTTSConfig.isConfigured)
+                                .buttonStyle(EchoPillButtonStyle(
+                                    theme: settings.theme,
+                                    role: speech.isCustomTTSReady ? .primary : .secondary,
+                                    size: .regular,
+                                    fullWidth: true
+                                ))
+                                .disabled(!speech.customTTSConfig.isConfigured || speech.customTTSConnectionStatus == .connecting)
                             }
 
                             if let statusText = customTTSTestStatus {
@@ -4693,7 +4741,8 @@ public struct BookReaderView: View {
         }
         .background(settings.theme.backgroundColor)
         .onAppear {
-            if CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) {
+            speech.refreshCustomTTSConnection()
+            if CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) && speech.isCustomTTSReady {
                 voiceSettingsTab = .custom
             } else if !MiliOfflineTTS.isMiliVoiceID(speech.selectedVoiceIdentifier) && !MiliOfflineTTS.isAvailable {
                 voiceSettingsTab = .system
