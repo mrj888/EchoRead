@@ -2,12 +2,17 @@ package app.echoread.android.speech
 
 import android.content.Context
 import app.echoread.android.core.L10n
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 data class CustomTTSConfig(
     val endpointUrl: String = "",
@@ -70,6 +75,18 @@ data class CustomTTSConfig(
 object CustomTTSClient {
     const val VOICE_ID = CustomTTSConfig.VOICE_ID
 
+    fun isPrivateOrLocalHost(host: String): Boolean {
+        val h = host.lowercase().trim().trim('[', ']')
+        if (h == "localhost" || h == "::1" || h.endsWith(".local") || h.endsWith(".lan")) return true
+        val parts = h.split('.').mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return false
+        if (parts[0] == 127 || parts[0] == 10) return true
+        if (parts[0] == 192 && parts[1] == 168) return true
+        if (parts[0] == 172 && parts[1] in 16..31) return true
+        if (parts[0] == 169 && parts[1] == 254) return true
+        return false
+    }
+
     suspend fun synthesizeToFile(
         context: Context,
         text: String,
@@ -80,16 +97,27 @@ object CustomTTSClient {
         val urlStr = config.normalizedSpeechUrl()
             ?: throw IllegalArgumentException(L10n.t("请先填写有效的自定义 TTS 接口地址", "Please enter a valid Custom TTS endpoint URL"))
 
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val parsedUrl = URL(urlStr)
+        val isLan = isPrivateOrLocalHost(parsedUrl.host.orEmpty())
+
+        val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 45_000
+            // 局域网地址 2.5s 快速连接超时，不在局域网时立刻报错停止转圈，绝不长时间卡死
+            connectTimeout = if (isLan) 2_500 else 6_000
+            readTimeout = if (isLan) 10_000 else 20_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "audio/mpeg, audio/wav, audio/*;q=0.9, */*;q=0.5")
             val key = config.apiKey.trim()
             if (key.isNotEmpty()) {
                 setRequestProperty("Authorization", "Bearer $key")
+            }
+        }
+
+        // 切换音色或取消任务时立即断开底层 socket，防止线程阻塞拖死新音色
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching { conn.disconnect() }
             }
         }
 
@@ -127,7 +155,25 @@ object CustomTTSClient {
                 throw IllegalStateException(L10n.t("接口未返回有效音频数据", "Endpoint did not return valid audio data"))
             }
             outFile
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            if (e is SocketTimeoutException || e is ConnectException || e is UnknownHostException) {
+                throw IllegalStateException(
+                    if (isLan) {
+                        L10n.t(
+                            "无法连接局域网 TTS 服务（当前可能未在同一局域网），已停止加载；可切回内置离线人声继续听书。",
+                            "Cannot reach LAN TTS server (you may be off the local network). Switch to Built-in Offline Voices."
+                        )
+                    } else {
+                        L10n.t("自定义 TTS 连接超时或不可达", "Custom TTS timed out or is unreachable")
+                    },
+                    e
+                )
+            }
+            throw e
         } finally {
+            cancelHandle?.dispose()
             conn.disconnect()
         }
     }

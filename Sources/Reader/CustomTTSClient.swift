@@ -1,5 +1,6 @@
 import EchoReadCore
 import Foundation
+import Network
 
 /// 自定义 OpenAI `/v1/audio/speech` 兼容语音接口配置（支持本机/局域网 Kokoro-FastAPI、VoiceStudio、CosyVoice、Fish Speech、GPT-SoVITS 或云端 API）
 public struct CustomTTSConfig: Equatable, Sendable {
@@ -92,6 +93,7 @@ public struct CustomTTSConfig: Equatable, Sendable {
 
 public enum CustomTTSError: LocalizedError {
     case invalidEndpoint
+    case unreachable(isLAN: Bool, detail: String)
     case httpError(statusCode: Int, message: String)
     case emptyAudio
 
@@ -99,6 +101,15 @@ public enum CustomTTSError: LocalizedError {
         switch self {
         case .invalidEndpoint:
             return L10n.t("请先填写有效的自定义 TTS 接口地址（如 http://127.0.0.1:8880/v1/audio/speech）", "Please enter a valid custom TTS endpoint URL.")
+        case .unreachable(let isLAN, let detail):
+            if isLAN {
+                return L10n.t(
+                    "无法连接局域网 TTS 服务（当前可能未在同一局域网），已停止加载；可切回内置离线人声继续听书。",
+                    "Cannot reach LAN TTS server (you may be off the local network). Switch to Built-in Offline Voices to continue."
+                )
+            }
+            let suffix = detail.isEmpty ? "" : "（\(detail)）"
+            return L10n.t("自定义 TTS 连接超时或不可达\(suffix)", "Custom TTS timed out or is unreachable\(suffix)")
         case .httpError(let code, let message):
             let detail = message.isEmpty ? "" : "：\(message.prefix(80))"
             return L10n.t("自定义 TTS 请求失败（HTTP \(code)\(detail)）", "Custom TTS failed (HTTP \(code)\(detail))")
@@ -129,12 +140,103 @@ public enum CustomTTSClient {
         return config.parsedVoices.first ?? "default"
     }
 
-    private static let session: URLSession = {
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 30
-        cfg.timeoutIntervalForResource = 60
+    /// 判断是否为本机或局域网地址（离线/4G 状态下直接快速探活，避免长挂 30~60 秒转圈）
+    public static func isPrivateOrLocalHost(_ host: String) -> Bool {
+        let h = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if h == "localhost" || h == "::1" || h.hasSuffix(".local") || h.hasSuffix(".lan") {
+            return true
+        }
+        let parts = h.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        if parts[0] == 127 || parts[0] == 10 { return true }
+        if parts[0] == 192 && parts[1] == 168 { return true }
+        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
+        if parts[0] == 169 && parts[1] == 254 { return true }
+        return false
+    }
+
+    private static let lanSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.waitsForConnectivity = false
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 15
         return URLSession(configuration: cfg)
     }()
+
+    private static let cloudSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.waitsForConnectivity = false
+        cfg.timeoutIntervalForRequest = 12
+        cfg.timeoutIntervalForResource = 25
+        return URLSession(configuration: cfg)
+    }()
+
+    /// 快速 TCP 端口可达性探活（2.2 秒超时，并即时响应 Task 取消），彻底消除离网点选局域网 TTS 时的长转圈
+    private static func verifyTCPReachability(host: String, port: UInt16, timeoutSeconds: Double, isLAN: Bool) async throws {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        final class ProbeBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            var continuation: CheckedContinuation<Void, Error>?
+            var timer: DispatchSourceTimer?
+
+            func finish(_ result: Result<Void, Error>, connection: NWConnection) {
+                lock.lock()
+                guard !done else {
+                    lock.unlock()
+                    return
+                }
+                done = true
+                let cont = continuation
+                continuation = nil
+                let t = timer
+                timer = nil
+                lock.unlock()
+
+                t?.cancel()
+                connection.stateUpdateHandler = nil
+                connection.cancel()
+                cont?.resume(with: result)
+            }
+        }
+
+        let box = ProbeBox()
+        let probeQueue = DispatchQueue(label: "app.echoread.tts.probe", qos: .userInitiated)
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                box.continuation = continuation
+
+                let timer = DispatchSource.makeTimerSource(queue: probeQueue)
+                timer.schedule(deadline: .now() + timeoutSeconds)
+                timer.setEventHandler {
+                    box.finish(.failure(CustomTTSError.unreachable(isLAN: isLAN, detail: "timeout")), connection: connection)
+                }
+                box.timer = timer
+                timer.resume()
+
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        box.finish(.success(()), connection: connection)
+                    case .failed(let err):
+                        box.finish(.failure(CustomTTSError.unreachable(isLAN: isLAN, detail: err.localizedDescription)), connection: connection)
+                    case .waiting(let err):
+                        // 离线或无路由时立即快败，不傻等系统重连
+                        box.finish(.failure(CustomTTSError.unreachable(isLAN: isLAN, detail: err.localizedDescription)), connection: connection)
+                    case .cancelled:
+                        box.finish(.failure(CancellationError()), connection: connection)
+                    default:
+                        break
+                    }
+                }
+                connection.start(queue: probeQueue)
+            }
+        } onCancel: {
+            box.finish(.failure(CancellationError()), connection: connection)
+        }
+    }
 
     /// 请求 OpenAI `/v1/audio/speech` 标准接口，返回音频字节流（MP3 / WAV / AAC 等 AVAudioPlayer 支持格式）
     public static func synthesize(
@@ -143,12 +245,23 @@ public enum CustomTTSClient {
         config: CustomTTSConfig,
         voiceOverride: String? = nil
     ) async throws -> Data {
-        guard let url = config.normalizedSpeechURL() else {
+        guard let url = config.normalizedSpeechURL(), let host = url.host else {
             throw CustomTTSError.invalidEndpoint
         }
 
+        let isLAN = isPrivateOrLocalHost(host)
+        let defaultPort: UInt16 = (url.scheme?.lowercased() == "https") ? 443 : 80
+        let port = UInt16(clamping: url.port ?? Int(defaultPort))
+
+        // 局域网/本机地址先做 2.2s 极速 TCP 探活，不在局域网时 2 秒内明确报错，绝不一直转圈
+        if isLAN {
+            try await verifyTCPReachability(host: host, port: port, timeoutSeconds: 2.2, isLAN: true)
+        }
+        try Task.checkCancellation()
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.timeoutInterval = isLAN ? 8 : 12
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("audio/mpeg, audio/wav, audio/*;q=0.9, */*;q=0.5", forHTTPHeaderField: "Accept")
         let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,7 +282,17 @@ public enum CustomTTSClient {
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
-        let (data, response) = try await session.data(for: request)
+        let activeSession = isLAN ? lanSession : cloudSession
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await activeSession.data(for: request)
+        } catch let urlErr as URLError {
+            if urlErr.code == .cancelled {
+                throw CancellationError()
+            }
+            throw CustomTTSError.unreachable(isLAN: isLAN, detail: urlErr.localizedDescription)
+        }
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             let msg = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw CustomTTSError.httpError(statusCode: http.statusCode, message: msg)

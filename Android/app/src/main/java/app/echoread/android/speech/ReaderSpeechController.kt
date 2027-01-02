@@ -419,7 +419,13 @@ class ReaderSpeechController(private val context: Context) {
 
     fun setVoice(voiceName: String) {
         val migrated = MiliTtsEngine.migrateLegacyVoiceId(voiceName)
+        val prevState = _uiState.value.state
+        val hadError = _uiState.value.errorMessage != null
         selectedVoiceName = migrated
+        // 立即取消旧音色在途合成与网络请求，防止切音色后卡死在旧连接
+        generation.incrementAndGet()
+        activeSynthJob?.cancel()
+        activeSynthJob = null
         clearPrefetchCache()
         _uiState.value = _uiState.value.copy(selectedVoiceId = migrated, errorMessage = null)
         if (MiliTtsEngine.isMiliVoiceId(migrated)) {
@@ -431,7 +437,7 @@ class ReaderSpeechController(private val context: Context) {
             } catch (_: Exception) {
             }
         }
-        if (_uiState.value.state == SpeechPlayState.PLAYING) {
+        if (prevState == SpeechPlayState.PLAYING || (hadError && segments.isNotEmpty())) {
             speakCurrent()
         }
     }

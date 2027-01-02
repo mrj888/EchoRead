@@ -1386,6 +1386,12 @@ public struct BookReaderView: View {
                         .font(.caption)
                         .lineLimit(2)
                     Spacer()
+                    if CustomTTSClient.isCustomVoiceID(speech.selectedVoiceIdentifier) && MiliOfflineTTS.isAvailable {
+                        Button(L10n.t("切回内置离线", "Use Built-in")) {
+                            speech.selectedVoiceIdentifier = MiliOfflineTTS.suqingVoiceID
+                        }
+                        .buttonStyle(EchoPillButtonStyle(theme: settings.theme, role: .primary, size: .mini))
+                    }
                     if isCompactLayout {
                         Button { speech.stop() } label: {
                             Image(systemName: "xmark.circle.fill")

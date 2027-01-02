@@ -1775,31 +1775,80 @@ function getCustomTTSConfig() {
   };
 }
 
-async function fetchCustomTTSBlob(text, cfg) {
+function isPrivateOrLocalHostUrl(urlStr) {
+  try {
+    const h = new URL(urlStr).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.lan')) return true;
+    const parts = h.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n))) return false;
+    if (parts[0] === 127 || parts[0] === 10) return true;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    if (parts[0] === 169 && parts[1] === 254) return true;
+  } catch (_) {}
+  return false;
+}
+
+async function fetchCustomTTSBlob(text, cfg, options = {}) {
   if (!cfg.url) throw new Error(t('请先填写自定义 TTS 接口地址', 'Please enter a Custom TTS endpoint URL'));
+  const isLan = isPrivateOrLocalHostUrl(cfg.url);
+  const timeoutMs = isLan ? 3500 : 15000;
+  const controller = new AbortController();
+  if (options.trackAsActive) {
+    if (speech.customAbortController) {
+      try { speech.customAbortController.abort(); } catch (_) {}
+    }
+    speech.customAbortController = controller;
+  }
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
   const headers = { 'Content-Type': 'application/json' };
   if (cfg.apiKey) headers['Authorization'] = `Bearer ${cfg.apiKey}`;
-  const resp = await fetch(cfg.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: cfg.model,
-      input: text,
-      voice: cfg.voice,
-      response_format: 'mp3',
-      speed: 1.0,
-    }),
-  });
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    throw new Error(`HTTP ${resp.status}${errText ? '：' + errText.slice(0, 80) : ''}`);
+  try {
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: cfg.model,
+        input: text,
+        voice: cfg.voice,
+        response_format: 'mp3',
+        speed: 1.0,
+      }),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      throw new Error(`HTTP ${resp.status}${errText ? '：' + errText.slice(0, 80) : ''}`);
+    }
+    const blob = await resp.blob();
+    if (!blob || blob.size < 64) throw new Error(t('接口未返回有效音频数据', 'Endpoint did not return valid audio data'));
+    return blob;
+  } catch (err) {
+    if (controller.signal.aborted) {
+      const reason = controller.signal.reason;
+      if (reason && reason.message === 'timeout') {
+        throw new Error(
+          isLan
+            ? t('无法连接局域网 TTS 服务（当前可能未在同一局域网），已停止加载；可切回内置离线人声。', 'Cannot reach LAN TTS server (you may be off the local network). Switch to Built-in Offline Voices.')
+            : t('自定义 TTS 连接超时，请检查接口地址或网络', 'Custom TTS connection timed out')
+        );
+      }
+      throw new Error('aborted');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (options.trackAsActive && speech.customAbortController === controller) {
+      speech.customAbortController = null;
+    }
   }
-  const blob = await resp.blob();
-  if (!blob || blob.size < 64) throw new Error(t('接口未返回有效音频数据', 'Endpoint did not return valid audio data'));
-  return blob;
 }
 
 function stopCustomAudio() {
+  if (speech.customAbortController) {
+    try { speech.customAbortController.abort(); } catch (_) {}
+    speech.customAbortController = null;
+  }
   if (speech.customAudio) {
     try {
       speech.customAudio.pause();
@@ -2126,10 +2175,10 @@ function speakCurrentWithCustomTTS(spokenText, idx, token) {
     return;
   }
 
-  fetchCustomTTSBlob(spokenText, cfg)
+  fetchCustomTTSBlob(spokenText, cfg, { trackAsActive: true })
     .then(playBlob)
     .catch((err) => {
-      if (speech.generation !== token) return;
+      if (speech.generation !== token || err?.message === 'aborted') return;
       showToast(t('自定义 TTS 请求失败：', 'Custom TTS request failed: ') + (err?.message || err));
       pauseSpeech();
     });

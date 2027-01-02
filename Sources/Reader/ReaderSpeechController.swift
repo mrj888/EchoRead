@@ -50,20 +50,27 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             if let player = audioPlayer, player.isPlaying {
                 player.rate = min(max(speedMultiplier, 0.5), 2.0)
                 updateNowPlaying(isPlaying: true)
-            } else if state == .playing {
+            } else if state == .playing || state == .preparing {
                 restartCurrentSentence()
             }
         }
     }
     @Published public var selectedVoiceIdentifier: String = "" {
         didSet {
+            guard selectedVoiceIdentifier != oldValue else { return }
             UserDefaults.standard.set(selectedVoiceIdentifier, forKey: "echoread.speech.voice")
             errorMessage = nil
+            // 立即中断旧音色的在途合成/网络请求，彻底根治切换音色时卡在 `.preparing` 转圈不退出的问题
+            generation += 1
+            activeAudioTask?.cancel()
+            activeAudioTask = nil
             clearPrefetchCache()
             if MiliOfflineTTS.isMiliVoiceID(selectedVoiceIdentifier) {
                 MiliOfflineTTS.shared.warmUpIfNeeded()
             }
-            if state == .playing { restartCurrentSentence() }
+            if state == .playing || state == .preparing || (state == .failed && !segments.isEmpty) {
+                restartCurrentSentence()
+            }
         }
     }
     @Published public var customTTSConfig: CustomTTSConfig = CustomTTSConfig.load() {
@@ -530,10 +537,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
 
     public func togglePlayPause(fallbackText: () -> String) {
         switch state {
-        case .playing:
+        case .playing, .preparing:
             pause()
         case .paused:
             resume()
+        case .failed:
+            if !segments.isEmpty {
+                restartCurrentSentence()
+            } else {
+                start(text: fallbackText())
+            }
         default:
             start(text: fallbackText())
         }
