@@ -1,6 +1,7 @@
 package app.echoread.android.speech
 
 import android.content.Context
+import android.os.Process
 import app.echoread.android.core.L10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -168,29 +169,41 @@ object MiliTtsEngine {
         context: Context,
         clause: String,
         voiceId: String,
-        cacheName: String
+        cacheName: String,
+        isPrefetch: Boolean = false
     ): File = withContext(Dispatchers.IO) {
-        val myToken = cancelToken.get()
-        val trimmed = clause.trim()
-        if (trimmed.isEmpty()) {
-            throw IllegalArgumentException("Empty clause text")
+        val prevPriority = runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
+        if (isPrefetch) {
+            // 后台预合成切至低功耗后台优先级，优先调度到能效小核，降低长时听书发热与掉电
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         }
-        val vIdx = voiceIndex(voiceId)
-        val pcm: ShortArray = synchronized(lock) {
+        try {
+            val myToken = cancelToken.get()
+            val trimmed = clause.trim()
+            if (trimmed.isEmpty()) {
+                throw IllegalArgumentException("Empty clause text")
+            }
+            val vIdx = voiceIndex(voiceId)
+            val pcm: ShortArray = synchronized(lock) {
+                if (cancelToken.get() != myToken) throw CancellationException("Cancelled")
+                val handle = ensureEngineHandleLocked(context.applicationContext)
+                if (cancelToken.get() != myToken) throw CancellationException("Cancelled")
+                MiliTtsNative.nativeSynthesizePcm16(handle, trimmed, vIdx, 1.0f)
+                    ?: throw IllegalStateException(L10n.t("内置离线语音合成失败。", "Offline speech synthesis failed."))
+            }
             if (cancelToken.get() != myToken) throw CancellationException("Cancelled")
-            val handle = ensureEngineHandleLocked(context.applicationContext)
-            if (cancelToken.get() != myToken) throw CancellationException("Cancelled")
-            MiliTtsNative.nativeSynthesizePcm16(handle, trimmed, vIdx, 1.0f)
-                ?: throw IllegalStateException(L10n.t("内置离线语音合成失败。", "Offline speech synthesis failed."))
+            if (pcm.isEmpty()) {
+                throw IllegalStateException(L10n.t("内置离线语音合成返回空音频。", "Offline TTS returned empty audio."))
+            }
+            val cacheDir = File(context.cacheDir, "mili_tts").apply { mkdirs() }
+            val outFile = File(cacheDir, cacheName)
+            writePCM16Wav(pcm, SAMPLE_RATE, outFile)
+            outFile
+        } finally {
+            if (isPrefetch && prevPriority != null) {
+                runCatching { Process.setThreadPriority(prevPriority) }
+            }
         }
-        if (cancelToken.get() != myToken) throw CancellationException("Cancelled")
-        if (pcm.isEmpty()) {
-            throw IllegalStateException(L10n.t("内置离线语音合成返回空音频。", "Offline TTS returned empty audio."))
-        }
-        val cacheDir = File(context.cacheDir, "mili_tts").apply { mkdirs() }
-        val outFile = File(cacheDir, cacheName)
-        writePCM16Wav(pcm, SAMPLE_RATE, outFile)
-        outFile
     }
 
     // MARK: - Text preprocessing & clause splitting

@@ -117,7 +117,9 @@ public final class MiliOfflineTTS: @unchecked Sendable {
         }
     }
 
-    private let queue = DispatchQueue(label: "app.echoread.mili-tts", qos: .userInitiated)
+    /// 基准队列使用 `.utility` 优先调度到能效小核，显著降低长时间离线听书的发热与耗电；
+    /// 首句/即时交互合成通过 `.userInitiated` WorkItem 动态提权，保证首句 ~150ms 秒出声。
+    private let queue = DispatchQueue(label: "app.echoread.mili-tts", qos: .utility)
     private let tokenLock = NSLock()
     private var activeCancelToken: Int = 0
     #if canImport(EchoMiliTTS)
@@ -169,7 +171,9 @@ public final class MiliOfflineTTS: @unchecked Sendable {
     }
 
     /// 合成单句/子句为 24 kHz 16-bit 单声道 PCM WAV
-    public func synthesizeClauseWAV(clause: String, voiceID: String, speed: Float = 1.0) async throws -> Data {
+    /// - Parameter isPrefetch: `true` 时在低功耗 `.utility` 小核执行后台预合成，降低长时间听书发热与耗电；
+    ///   `false` 时以 `.userInitiated` 优先保证首句秒出声。
+    public func synthesizeClauseWAV(clause: String, voiceID: String, speed: Float = 1.0, isPrefetch: Bool = false) async throws -> Data {
         let trimmed = clause.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw EngineError.synthesisFailed("empty text")
@@ -179,7 +183,7 @@ public final class MiliOfflineTTS: @unchecked Sendable {
         let clampedSpeed = min(max(speed, 0.5), 2.0)
 
         return try await withCheckedThrowingContinuation { continuation in
-            queue.async { [weak self] in
+            let workItem = DispatchWorkItem(qos: isPrefetch ? .utility : .userInitiated) { [weak self] in
                 guard let self else {
                     continuation.resume(throwing: EngineError.synthesisFailed("engine released"))
                     return
@@ -210,6 +214,7 @@ public final class MiliOfflineTTS: @unchecked Sendable {
                 continuation.resume(throwing: EngineError.runtimeNotLinked)
                 #endif
             }
+            queue.async(execute: workItem)
         }
     }
 

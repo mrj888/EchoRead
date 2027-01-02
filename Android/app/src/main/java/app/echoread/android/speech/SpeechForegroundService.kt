@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import app.echoread.android.MainActivity
 import app.echoread.android.core.L10n
@@ -19,21 +20,57 @@ import app.echoread.android.core.L10n
  */
 class SpeechForegroundService : Service() {
 
+    private var wakeLock: PowerManager.WakeLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun updateWakeLock(shouldHold: Boolean) {
+        try {
+            if (shouldHold) {
+                val wl = wakeLock ?: (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EchoRead:AudiobookPlayback")
+                    ?.apply { setReferenceCounted(false) }
+                    ?.also { wakeLock = it }
+                if (wl != null && !wl.isHeld) {
+                    // Bounded 4-hour safety timeout; renewed on active playback and released immediately on pause/stop
+                    wl.acquire(4L * 60L * 60L * 1000L)
+                }
+            } else {
+                releaseWakeLock()
+            }
+        } catch (_: Exception) {
+            // Best-effort guard; never crash on OEM power-manager quirks
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        super.onDestroy()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                releaseWakeLock()
                 activeController?.stop()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE -> {
                 activeController?.togglePlayPause()
+                val playingNow = activeController?.uiState?.value?.state == SpeechPlayState.PLAYING
+                updateWakeLock(playingNow)
                 updateNotification(
                     bookTitle = intent.getStringExtra(EXTRA_BOOK) ?: lastBookTitle,
                     chapterTitle = intent.getStringExtra(EXTRA_CHAPTER) ?: lastChapterTitle,
-                    isPlaying = activeController?.uiState?.value?.state == SpeechPlayState.PLAYING
+                    isPlaying = playingNow
                 )
                 return START_STICKY
             }
@@ -43,6 +80,7 @@ class SpeechForegroundService : Service() {
                 val playing = intent?.getBooleanExtra(EXTRA_PLAYING, true) ?: true
                 lastBookTitle = book
                 lastChapterTitle = chapter
+                updateWakeLock(playing)
                 ensureChannel()
                 val notification = buildNotification(book, chapter, playing)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

@@ -2,8 +2,11 @@ package app.echoread.android.speech
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -69,6 +72,84 @@ class ReaderSpeechController(private val context: Context) {
 
     private var isReady = false
     private var pendingStart: (() -> Unit)? = null
+    private val audioManager: AudioManager? =
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private var pausedByTransientFocusLoss = false
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        mainHandler.post {
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (_uiState.value.state == SpeechPlayState.PLAYING) {
+                        pausedByTransientFocusLoss = true
+                        pauseInternal(abandonFocus = false)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (pausedByTransientFocusLoss && _uiState.value.state == SpeechPlayState.PAUSED) {
+                        pausedByTransientFocusLoss = false
+                        resume()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    pausedByTransientFocusLoss = false
+                    if (_uiState.value.state == SpeechPlayState.PLAYING) {
+                        pauseInternal(abandonFocus = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestPlaybackAudioFocus() {
+        val am = audioManager ?: return
+        if (hasAudioFocus) return
+        val granted = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(audioFocusListener, mainHandler)
+                    .build()
+                    .also { audioFocusRequest = it }
+                am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    audioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Exception) {
+            false
+        }
+        hasAudioFocus = granted
+    }
+
+    private fun abandonPlaybackAudioFocus() {
+        val am = audioManager ?: return
+        if (!hasAudioFocus) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
+            }
+        } catch (_: Exception) {
+        } finally {
+            hasAudioFocus = false
+        }
+    }
 
     private var segments: List<String> = emptyList()
     private var currentIdx = 0
@@ -256,24 +337,35 @@ class ReaderSpeechController(private val context: Context) {
     }
 
     fun pause() {
+        pausedByTransientFocusLoss = false
+        pauseInternal(abandonFocus = true)
+    }
+
+    private fun pauseInternal(abandonFocus: Boolean) {
         if (_uiState.value.state != SpeechPlayState.PLAYING) return
         generation.incrementAndGet()
         tts?.stop()
         stopMediaPlayerOnly()
+        if (abandonFocus) {
+            abandonPlaybackAudioFocus()
+        }
         _uiState.value = _uiState.value.copy(state = SpeechPlayState.PAUSED)
         SpeechForegroundService.sync(context, nowPlayingBookTitle, nowPlayingChapterTitle, false)
     }
 
     fun resume() {
         if (_uiState.value.state != SpeechPlayState.PAUSED) return
+        pausedByTransientFocusLoss = false
         speakCurrent()
     }
 
     fun stop() {
+        pausedByTransientFocusLoss = false
         generation.incrementAndGet()
         tts?.stop()
         stopMediaPlayerOnly()
         clearPrefetchCache()
+        abandonPlaybackAudioFocus()
         sleepEndTimeMs = null
         _uiState.value = SpeechUiState(speed = speedMultiplier, selectedVoiceId = selectedVoiceName)
         SpeechForegroundService.stopService(context)
@@ -401,7 +493,12 @@ class ReaderSpeechController(private val context: Context) {
         return clauses.ifEmpty { listOf(prepared) }
     }
 
-    private suspend fun synthesizeClauseAudio(clauseText: String, voiceId: String, key: ClauseKey): File {
+    private suspend fun synthesizeClauseAudio(
+        clauseText: String,
+        voiceId: String,
+        key: ClauseKey,
+        isPrefetch: Boolean = false
+    ): File {
         return if (voiceId == CustomTTSClient.VOICE_ID) {
             CustomTTSClient.synthesizeToFile(
                 context = context,
@@ -415,7 +512,8 @@ class ReaderSpeechController(private val context: Context) {
                 context = context,
                 clause = clauseText,
                 voiceId = voiceId,
-                cacheName = "mili_${MiliTtsEngine.voiceIndex(voiceId)}_${key.sentenceIdx}_${key.clauseIdx}_${System.nanoTime()}.wav"
+                cacheName = "mili_${MiliTtsEngine.voiceIndex(voiceId)}_${key.sentenceIdx}_${key.clauseIdx}_${System.nanoTime()}.wav",
+                isPrefetch = isPrefetch
             )
         }
     }
@@ -431,6 +529,7 @@ class ReaderSpeechController(private val context: Context) {
 
         tts?.stop()
         stopMediaPlayerOnly()
+        requestPlaybackAudioFocus()
 
         _uiState.value = _uiState.value.copy(
             state = SpeechPlayState.PLAYING,
@@ -533,7 +632,7 @@ class ReaderSpeechController(private val context: Context) {
         val target = nextClauseTargets(after, voiceId).firstOrNull { !prefetchedFiles.containsKey(it.first) } ?: return
         if (inFlightPrefetchKey == target.first && inFlightPrefetchVoice == voiceId) return
         inFlightPrefetchDeferred?.cancel()
-        val deferred = scope.async { synthesizeClauseAudio(target.second, voiceId, target.first) }
+        val deferred = scope.async { synthesizeClauseAudio(target.second, voiceId, target.first, isPrefetch = true) }
         inFlightPrefetchKey = target.first
         inFlightPrefetchVoice = voiceId
         inFlightPrefetchDeferred = deferred

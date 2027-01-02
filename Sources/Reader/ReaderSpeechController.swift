@@ -3,6 +3,9 @@ import Combine
 import EchoReadCore
 import Foundation
 import MediaPlayer
+#if os(iOS)
+import UIKit
+#endif
 
 public enum SleepTimerOption: Int, CaseIterable, Identifiable, Sendable {
     case off = 0
@@ -105,6 +108,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     #if os(iOS)
     private var interruptionObserver: NSObjectProtocol?
     private var routeChangeObserver: NSObjectProtocol?
+    private var mediaResetObserver: NSObjectProtocol?
+    private var transitionBgTaskID: UIBackgroundTaskIdentifier = .invalid
     #endif
 
     public override init() {
@@ -114,6 +119,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         synthesizer.usesApplicationAudioSession = true
         installAudioInterruptionObserver()
         installAudioRouteChangeObserver()
+        installMediaServicesResetObserver()
         #endif
         let savedSpeed = UserDefaults.standard.float(forKey: "echoread.speech.speed")
         if savedSpeed >= 0.5 && savedSpeed <= 2.0 {
@@ -164,6 +170,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         }
         #elseif os(iOS)
         if deactivateAudioSession {
+            endTransitionBackgroundTask()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             audioSessionActive = false
         }
@@ -171,6 +178,44 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
     }
 
     #if os(iOS)
+    /// 锁屏跨章节加载或首句未命中预缓冲时申请短时后台任务保活，防止静默间隙被 iOS 挂起。
+    private func beginTransitionBackgroundTask() {
+        guard transitionBgTaskID == .invalid else { return }
+        transitionBgTaskID = UIApplication.shared.beginBackgroundTask(withName: "EchoRead.SpeechTransition") { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.endTransitionBackgroundTask()
+            }
+        }
+    }
+
+    private func endTransitionBackgroundTask() {
+        guard transitionBgTaskID != .invalid else { return }
+        let id = transitionBgTaskID
+        transitionBgTaskID = .invalid
+        UIApplication.shared.endBackgroundTask(id)
+    }
+
+    private func installMediaServicesResetObserver() {
+        mediaResetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasPlaying = (self.state == .playing || self.state == .preparing)
+                self.audioSessionActive = false
+                self.remoteCommandsInstalled = false
+                self.preparedNextPlayer = nil
+                if wasPlaying {
+                    self.beginBackgroundPlaybackProtection()
+                    self.installRemoteCommandsIfNeeded()
+                    self.speakCurrent()
+                }
+            }
+        }
+    }
+
     private func installAudioInterruptionObserver() {
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification,
@@ -503,6 +548,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         synthesizer.stopSpeaking(at: .immediate)
         stopAudioPlayerOnly(clearPrepared: false)
         state = .paused
+        #if os(iOS)
+        endTransitionBackgroundTask()
+        #endif
         endBackgroundPlaybackProtection(deactivateAudioSession: false)
         updateNowPlaying(isPlaying: false)
     }
@@ -652,6 +700,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         utterance.rate = min(max(scaled, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         activeUtterance = utterance
         state = .playing
+        #if os(iOS)
+        endTransitionBackgroundTask()
+        #endif
 
         if wasActive {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
@@ -778,6 +829,10 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             return
         }
         state = .finished
+        #if os(iOS)
+        // 锁屏跨章瞬间申请后台任务兜底，确保下一章文本加载与首句合成不被系统挂起
+        beginTransitionBackgroundTask()
+        #endif
         onChapterFinished?()
     }
 
@@ -833,7 +888,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         return clauses.isEmpty ? [prepared] : clauses
     }
 
-    private func synthesizeClauseAudio(clauseText: String, voiceID: String) async throws -> Data {
+    private func synthesizeClauseAudio(clauseText: String, voiceID: String, isPrefetch: Bool = false) async throws -> Data {
         if CustomTTSClient.isCustomVoiceID(voiceID) {
             return try await CustomTTSClient.synthesize(
                 text: clauseText,
@@ -845,7 +900,8 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         return try await MiliOfflineTTS.shared.synthesizeClauseWAV(
             clause: clauseText,
             voiceID: voiceID,
-            speed: 1.0
+            speed: 1.0,
+            isPrefetch: isPrefetch
         )
     }
 
@@ -888,6 +944,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         if clauseIndex == 0 {
             state = .preparing
         }
+        #if os(iOS)
+        beginTransitionBackgroundTask()
+        #endif
         activeAudioTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -895,13 +954,16 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
                 if let existingTask {
                     data = try await existingTask.value
                 } else {
-                    data = try await self.synthesizeClauseAudio(clauseText: clauseText, voiceID: voiceID)
+                    data = try await self.synthesizeClauseAudio(clauseText: clauseText, voiceID: voiceID, isPrefetch: false)
                 }
                 guard !Task.isCancelled, self.generation == token else { return }
                 self.playSynthesizedAudio(data, key: key, voiceID: voiceID, token: token)
                 self.scheduleNextClausePrefetch(after: key, voiceID: voiceID)
             } catch {
                 guard !Task.isCancelled, self.generation == token else { return }
+                #if os(iOS)
+                self.endTransitionBackgroundTask()
+                #endif
                 self.state = .failed
                 self.errorMessage = error.localizedDescription
                 self.updateNowPlaying(isPlaying: false)
@@ -950,7 +1012,7 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
         inFlightPrefetch?.task.cancel()
         let task = Task<Data, Error> { [weak self] in
             guard let self else { throw CancellationError() }
-            return try await self.synthesizeClauseAudio(clauseText: target.1, voiceID: voiceID)
+            return try await self.synthesizeClauseAudio(clauseText: target.1, voiceID: voiceID, isPrefetch: true)
         }
         inFlightPrefetch = (key: target.0, voiceID: voiceID, task: task)
 
@@ -1001,6 +1063,9 @@ public final class ReaderSpeechController: NSObject, ObservableObject, AVSpeechS
             updateNowPlaying(isPlaying: true)
         }
         player.play()
+        #if os(iOS)
+        endTransitionBackgroundTask()
+        #endif
         prepareImmediateNextPlayerIfCached(after: key, voiceID: voiceID)
 
         audioProgressTimer?.invalidate()
